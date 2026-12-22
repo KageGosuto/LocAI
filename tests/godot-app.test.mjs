@@ -60,6 +60,7 @@ it("the picture beside the chat is live", async () => {
   for (let i = 0; i < 9; i++) { await win.evaluate(() => { location.hash = "/access"; }); await img.waitFor({ state: "detached" }); await win.evaluate((g) => { location.hash = `/godot/${g}`; }, id); await img.waitFor({ timeout: 8000 }); }
   await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture after many visits", 20000);
   await win.evaluate(() => { location.hash = "/access"; }); await until(async () => !(await godot()).watched, "every stream to end", 5000);
+  await win.evaluate((g) => { location.hash = `/godot/${g}`; }, id); await img.waitFor();
 });
 it("the person takes over in Godot's own window and hands it back", async () => {
   await win.getByRole("button", { name: "Take over" }).click();
