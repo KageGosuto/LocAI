@@ -4,16 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       agents_only: { type: boolean, default: false, description: "Test only the agents" }
+      scene_only: { type: boolean, default: false, description: "Test only the 3D scenes" }
       only: { type: string, default: "", description: "Only the agent jobs whose name has these words" }
   push:
     branches: [main]
-    paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/toolcalls.ts", "server/mcp.ts", "server/browse-tools.ts", "server/screen-tools.ts", "server/page.ts", "server/office-tools.ts", "server/charts.ts", "server/sandbox.ts", "tests/browser-models.mjs", "tests/screen-models.mjs", "server/agents.ts", "tests/agents-models.mjs"]
+    paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/toolcalls.ts", "server/mcp.ts", "server/browse-tools.ts", "server/screen-tools.ts", "server/page.ts", "server/office-tools.ts", "server/charts.ts", "server/sandbox.ts", "tests/browser-models.mjs", "tests/screen-models.mjs", "server/agents.ts", "tests/agents-models.mjs", "tests/scene-models.mjs", "server/scene-tools.ts"]
 permissions:
   contents: read
 concurrency: { group: "models-${{ github.ref }}", cancel-in-progress: false }
 jobs:
   tools:
-    if: ${{ !inputs.agents_only }}
+    if: ${{ !inputs.agents_only && !inputs.scene_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -36,7 +37,23 @@ jobs:
         if: ${{ !cancelled() && !contains(matrix.model, ' ') }}
         run: node tests/screen-models.mjs "${{ matrix.model }}"
         env: { LOCAI_DATA: "/tmp/locai-models" }
+  scene:
+    if: ${{ !inputs.agents_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["qwen3:1.7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "gemma3:4b", "granite4:3b", "phi4-mini:3.8b"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build:server
+      - run: node tests/scene-models.mjs "${{ matrix.model }}"
   agents:
+    if: ${{ !inputs.scene_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:

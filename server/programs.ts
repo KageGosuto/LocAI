@@ -15,6 +15,8 @@ export interface ProgramState {
   doing: string; waiting: boolean; ask: ProgramAsk | null;
   /** The native window, for a program that has one worth capturing. */
   handle?: string;
+  /** False when it runs here without a window, so there is nothing to take over. */
+  window?: boolean;
   problem: string;
 }
 interface Hooks {
@@ -81,6 +83,7 @@ export class Program {
   // Taking turns
   async take() {
     if (!this.state.running) throw new AppError(`${this.state.name} isn't running.`);
+    if (this.state.window === false) throw new AppError(`${this.state.name} can't open its window on this computer, so only models can use it.`);
     this.update({ by: "you", doing: "" });
     await this.hooks.show(true);
   }

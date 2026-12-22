@@ -1,6 +1,7 @@
 import { Aloud, Dictate, hear, isSound } from "./listen";
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Telescope, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Box, Cuboid, Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Telescope, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SceneEditor } from "./scene";
 import { Solid } from "./solid";
 import { DeckMade } from "./study";
 import { DataChart } from "./datachart";
@@ -109,6 +110,8 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
     {p.view ? null : code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{(p.kind === "make" && k === "prompt" && "Description") || names[k] || k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
     {p.view?.chart && <DataChart c={p.view.chart} />}
     {p.view?.solid && <Solid s={p.view.solid} />}
+    {p.view?.scene && !onPhone && <a className="btn" href={`#/3d/${p.view.scene.id}`}><Box size={15} />Open {p.view.scene.name}</a>}
+    {p.view?.blender && !onPhone && <a className="btn" href={`#/blender/${encodeURIComponent(p.view.blender.name)}`}><Cuboid size={15} />Open {p.view.blender.name}</a>}
     {p.view?.deck && <DeckMade d={p.view.deck} />}
     {p.media?.length > 0 && <Shown list={p.media} />}
     {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
@@ -158,7 +161,7 @@ interface File2 { name: string; type: string; data: string; preview?: string }
 export function ChatPage() {
   const { arg, go, status } = useApp();
   const [chat, setChat] = useState<any>(null);
-  const [draft, setDraft] = useState({ model: localStorage.getItem("model") || "", options: {} as any, project: "" });
+  const [draft, setDraft] = useState({ model: localStorage.getItem("model") || "", options: {} as any, project: "", scene: "", blender: "" });
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File2[]>([]);
   const [picked, setPicked] = useState<any[]>([]);
@@ -169,7 +172,7 @@ export function ChatPage() {
   const [panel, setPanel] = useState(false);
   const [web, setWeb] = useState(false), [beside, setBeside] = useState("");
   const [piece, setPiece] = useState<Piece | null>(null), writing = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { const show = (e: Event) => { setPiece((e as CustomEvent).detail); setPanel(false); setWeb(false); }; window.addEventListener("open-piece", show); return () => window.removeEventListener("open-piece", show); }, []);
+  useEffect(() => { const show = (e: Event) => { setPiece((e as CustomEvent).detail); setPanel(false); setWeb(false); setBeside(""); }; window.addEventListener("open-piece", show); return () => window.removeEventListener("open-piece", show); }, []);
   const [sending, act] = useAction();
   const stream = useRef<EventSource | null>(null);
   const open = useRef("");
@@ -179,6 +182,8 @@ export function ChatPage() {
   // A project page opens a new chat that belongs to it.
   useEffect(() => { const t = sessionStorage.getItem("write"); if (!t || arg) return; sessionStorage.removeItem("write"); setText(t); writing.current?.focus(); }, [arg]);
   useEffect(() => { const project = sessionStorage.getItem("project"); if (project && !arg) { sessionStorage.removeItem("project"); setDraft((d) => ({ ...d, project })); } }, [arg]);
+  // The 3D page opens a new chat that works on its scene, and the scene stays beside it.
+  useEffect(() => { const s = sessionStorage.getItem("scene"); if (s && !arg) { sessionStorage.removeItem("scene"); setDraft((d) => ({ ...d, scene: s })); setBeside("scene"); } const b = sessionStorage.getItem("blender"); if (b && !arg) { sessionStorage.removeItem("blender"); setDraft((d) => ({ ...d, blender: b })); setBeside("blender"); } }, [arg]);
   const project: string = (chat ? chat.project : draft.project) || "", home = useData<any[]>(project ? "projects" : null, ["projects"]).data?.find((p) => p.id === project);
   const move = (id: string) => { if (!chat) return setDraft((d) => ({ ...d, project: id })); setChat({ ...chat, project: id }); void patch(`chats/${chat.id}`, { project: id || null }).catch((e) => toast(e.message, true)); };
 
@@ -239,7 +244,7 @@ export function ChatPage() {
     let id = chat?.id;
     if (!id) {
       if (!model) throw new Error("Choose a model first.");
-      id = (await post("chats", { model, options, project: project || null })).id;
+      id = (await post("chats", { model, options, project: project || null, scene: draft.scene || undefined, blender: draft.blender || undefined })).id;
       const c = await get(`chats/${id}`);
       open.current = id;
       setChat(c);
@@ -271,8 +276,10 @@ export function ChatPage() {
   const shownFor = useRef("");
   const browsing = !!run && !!window.desktop && path.at(-1)?.parts.some((p: any) => p?.kind === "browse");
   useEffect(() => { if (browsing && shownFor.current !== run) { shownFor.current = run; setPanel(false); setPiece(null); setBeside(""); setWeb(true); } }, [browsing, run]);
-
-  const using = (!!run && !onPhone && [...(path.at(-1)?.parts || [])].reverse().find((p: any) => p?.name?.startsWith("game_") && p.status !== "declined") && "godot") || "";
+  // So does the 3D scene of the chat, also when a model has just started one.
+  const made: string = path.at(-1)?.parts.findLast((p: any) => p?.view?.scene)?.view.scene.id || "", scene: string = onPhone ? "" : (chat ? made || chat.scene : draft.scene) || "", drawnFor = useRef("");
+  useEffect(() => { if (run && made && !onPhone && drawnFor.current !== run) { drawnFor.current = run; setPanel(false); setPiece(null); setWeb(false); setBeside("scene"); } }, [run, made]);
+  const usingName: string = (!!run && !onPhone && [...(path.at(-1)?.parts || [])].reverse().find((p: any) => /^(game|blender)_/.test(p?.name || "") && p.status !== "declined")?.name) || "", using = usingName.startsWith("game_") ? "godot" : usingName ? "blender" : "", side = beside === "scene" && !scene ? "" : beside;
   useEffect(() => { if (using && shownFor.current !== run + using) { shownFor.current = run + using; setPanel(false); setPiece(null); setBeside(using); } }, [using, run]);
 
   // Follow the answer unless the person has scrolled up to read.
@@ -282,10 +289,12 @@ export function ChatPage() {
 
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (isSound(f)) { await act(async () => { toast(`Writing down what is said in ${f.name}`); const t = await hear(f); if (!t) throw new Error(`No words were heard in ${f.name}.`); const data = await base64(new Blob([t])); setFiles((x) => [...x, { name: `${f.name}.txt`, type: "text/plain", data }]); }); continue; } if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
-  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web || piece || beside ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web || piece || side ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
     <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}{home && <a className="home" href={`#/projects/${home.id}`} title="Open this chat's project"><FolderOpen size={14} /><span>{home.name}</span></a>}<span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
       {window.desktop && <Icon label="Browser" aria-pressed={web && !beside && !(panel && !chat?.agent)} onClick={() => { setWeb((panel && !chat?.agent) || !!beside || !web); setBeside(""); setPanel(false); setPiece(null); }}><Globe size={17} /></Icon>}
+      {scene && <Icon label="3D scene" aria-pressed={beside === "scene" && !panel && !piece} onClick={() => { setBeside(beside !== "scene" || panel || piece ? "scene" : ""); setPanel(false); setPiece(null); setWeb(false); }}><Box size={17} /></Icon>}
+      {!onPhone && (chat ? chat.blender || beside === "blender" : draft.blender) && <Icon label="Blender" aria-pressed={beside === "blender" && !panel && !piece} onClick={() => { setBeside(beside !== "blender" || panel || piece ? "blender" : ""); setPanel(false); setPiece(null); setWeb(false); }}><Cuboid size={17} /></Icon>}
       {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => { setPanel(!panel); setPiece(null); }}><SlidersHorizontal size={17} /></Icon>}</header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
       {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} last={!run && !chat.agent && m.id === chat.leaf} on={on} />)}</div>
@@ -300,6 +309,6 @@ export function ChatPage() {
         <SkillButton all={pick.all} add={addSkill} /><Dictate write={(t) => { setText((x) => (x.trim() ? `${x.trimEnd()} ${t}` : t)); writing.current?.focus(); }} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}{!chat?.agent && <button type="button" className={`btn study ${study ? "on" : ""}`} aria-pressed={study} title="Searches, reads several pages and writes a report with its sources. This takes minutes." onClick={() => { if (!study && !status?.settings.webAccess) return toast("Research reads the web. Turn on web access first, with the button next to this one."); setStudy(!study); }}><Telescope size={15} />Research</button>}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
-    {panel && !chat?.agent ? <Options o={options} set={setOptions} project={project} move={move} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : beside ? <ProgramSide id={beside} chat={chat?.id || ""} close={() => setBeside("")} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
+    {panel && !chat?.agent ? <Options o={options} set={setOptions} project={project} move={move} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : side === "scene" ? <SceneEditor key={scene} id={scene} close={() => setBeside("")} /> : side ? <ProgramSide id={side} chat={chat?.id || ""} close={() => setBeside("")} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
   </main>;
 }

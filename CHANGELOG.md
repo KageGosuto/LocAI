@@ -2,13 +2,17 @@
 
 ## Next
 
+- A 3D page for building models by hand: shapes, drawn outlines, editing of points, edges and faces, joining, cutting, rounding, colors, patterns and pictures. It opens GLB, glTF, OBJ, STL, FBX, DAE, 3MF and PLY files, and saves GLB, OBJ, STL and 3MF.
+- Models can build in a 3D scene with the same tools while you watch. Every step shows who made it and can be undone.
+- Blender, the full 3D program, comes with LocAI and has its own page. Models can build, animate and make finished pictures and films in it while you watch live. LocAI asks before a model uses it, unless you allow it for good, and **Take over** gives you Blender's own window until you hand it back. LocAI includes the official Blender 5.3.1 unchanged, as a separate program under the GNU GPL. Its exact source code: https://download.blender.org/source/blender-5.3.1.tar.xz
+- A scene from the 3D page can go on in Blender, and models from both pages can be put into a Godot game.
 - The Android app connects from anywhere, over mobile data or any Wi-Fi. This is built in with the open source project iroh, so it needs no other app and no account. Only phones you let in get through. If you already use the phone link, turn it on first on the Phone page, under Away from home.
 - A Godot page. The Godot game engine now comes with LocAI, so there is nothing else to install. Start a game there or open a Godot project of your own.
 - Models can make games in Godot: scenes, nodes, scripts, keys and settings. They play what they built, read the errors and fix them. You watch live beside the chat, take over in Godot's own window and hand it back.
 - Models ask before they use Godot. You can allow it for one answer or always, on the question itself or on the Access page.
 - Games play sealed off from your files, LocAI and the internet. Export them for the web or as a Windows program.
 - Two small original games to start from, and a skill that helps models make games of their own.
-- Watch Godot live in the Android app: its window, which model is working and what it does right now. The phone can only watch. Taking over is done on the computer.
+- Watch Godot and Blender live in the Android app: the window, which model is working and what it does right now. The phone can only watch. Taking over is done on the computer.
 - Meshy in the list of well-known tool servers, so your models can make 3D models with your Meshy account. It works online and uses your Meshy credits.
 - FastWan 2.2 5B on the Create page. It makes clips from words or from a picture, at least two seconds long.
 - Sound effects take a bit over half as long without a graphics card, and the Create page now says how long that is.

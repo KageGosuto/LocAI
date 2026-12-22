@@ -23,9 +23,12 @@ import { modelSees, parseRef } from "./llm.ts";
 import { bundleAbout, openBundle } from "./bundles.ts";
 import * as mcp from "./mcp.ts";
 import { mediaFile } from "./media.ts";
+import * as scenes from "./scenes.ts";
+import { starters } from "./starters.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
 import { deleteModel, forgetModels, localModels } from "./models.ts";
 import * as godot from "./godot.ts";
+import * as blender from "./blender.ts";
 import { getProgram } from "./programs.ts";
 import { watch, watchable } from "./watch.ts";
 import { accessLog, applySettings, clearAccessLog, programAccess } from "./access.ts";
@@ -42,6 +45,8 @@ import * as train from "./training.ts";
 
 export const router = new Router();
 /** Opening another game or closing Godot would pull it out from under a model that is working. */
+/** Nothing on the Blender page may pull the project away from a model or from the person's own window. */
+const free = () => { const s = blender.program.state; if (s.run) throw new AppError("A model is working in Blender. Stop it first."); if (s.running && s.by === "you") throw new AppError("You have Blender open in its own window. Hand it back first."); blender.program.update({ chat: "", model: "" }); };
 const notBusy = () => { if (godot.program.state.run) throw new AppError("A model is working in Godot. Stop it first."); };
 
 const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: unknown[]) => {
@@ -57,7 +62,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
     version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: godot.godotReady() ? ["godot"] : [],
+    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: [...(blender.blenderReady() ? ["blender"] : []), ...(godot.godotReady() ? ["godot"] : [])],
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();
@@ -193,6 +198,19 @@ router
   .on("POST /api/godot/games/:id/export", async (c) => ({ job: godot.exportGame(c.params.id, (await c.json()).to).job }))
   .on("POST /api/godot/games/:id/files", async (c) => godot.addToGame(c.params.id, c.query.get("name") || "", await c.raw(500e6)))
   .on("POST /api/godot/close", () => { notBusy(); return godot.closeGodot(); })
+  .on("GET /api/blender", () => ({ ...blender.blenderState(), access: programAccess("blender") }))
+  .on("POST /api/blender/projects", async (c) => { free(); return { name: await blender.useProject(String((await c.json()).name || "Project"), true) }; })
+  .on("POST /api/blender/projects/:name/open", async (c) => { free(); return { name: await blender.useProject(c.params.name) }; })
+  .on("PATCH /api/blender/projects/:name", async (c) => { free(); return blender.renameProject(c.params.name, (await c.json()).name); })
+  .on("POST /api/blender/projects/:name/copy", (c) => { free(); return blender.copyProject(c.params.name); })
+  .on("DELETE /api/blender/projects/:name", (c) => { free(); return blender.deleteProject(c.params.name); })
+  .on("GET /api/blender/projects/:name/picture", (c) => { const f = blender.pictureOf(c.params.name); if (!fs.existsSync(f)) throw new AppError("There is no picture yet.", 404); sendFile(c.req, c.res, f, "image/jpeg"); })
+  .on("GET /api/blender/projects/:name/file", async (c) => { if (c.query.get("as") === "glb") { free(); await blender.useProject(c.params.name); const b = await blender.asGlb(); c.res.writeHead(200, { "content-type": "model/gltf-binary", "content-length": b.length, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(c.params.name)}.glb` }); c.res.end(b); return; } const f = blender.projectFile(c.params.name); c.res.setHeader("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(c.params.name)}.blend`); sendFile(c.req, c.res, f, "application/octet-stream"); })
+  .on("POST /api/blender/files", async (c) => { free(); return { name: await blender.bringFile(String(c.query.get("name") || "Model.blend"), await c.raw(2e9)) }; })
+  .on("POST /api/blender/scenes/:id", async (c) => { free(); return { name: await blender.bringFile(`${scenes.sceneName(c.params.id)}.glb`, Buffer.from(scenes.makeFiles(c.params.id, "glb")[0].data)) }; })
+  .on("POST /api/blender/projects/:name/game", async (c) => { const b = await c.json(); free(); await blender.useProject(c.params.name); return godot.addToGame(String(b.game || ""), `models/${c.params.name}.glb`, await blender.asGlb()); })
+  .on("POST /api/scenes/:id/game", async (c) => godot.addToGame(String((await c.json()).game || ""), `models/${scenes.sceneName(c.params.id)}.glb`, Buffer.from(scenes.makeFiles(c.params.id, "glb")[0].data)))
+  .on("POST /api/blender/close", () => { free(); return blender.closeBlender(); })
   // Browser
   .on("GET /api/browser", () => web.browserState())
   .on("GET /api/browser/places", (c) => web.places(c.query.get("q") || ""))
@@ -217,6 +235,23 @@ router
     if (m.save) c.res.setHeader("content-disposition", "attachment");
     sendFile(c.req, c.res, m.file, m.mime);
   })
+  // 3D scenes
+  .on("GET /api/scenes", () => scenes.listScenes())
+  .on("GET /api/scene-starters", () => starters.map(({ id, name, about }) => ({ id, name, about })))
+  .on("POST /api/scenes", async (c) => { const b = await c.json(), s = starters.find((x) => x.id === b.starter), made = scenes.createScene({ name: b.name || s?.name, unit: b.unit }); if (s) await s.build(made.id); return made; })
+  .on("GET /api/scenes/:id", (c) => scenes.getScene(c.params.id))
+  .on("PATCH /api/scenes/:id", async (c) => scenes.renameScene(c.params.id, String((await c.json()).name || "")))
+  .on("DELETE /api/scenes/:id", (c) => scenes.deleteScene(c.params.id))
+  .on("POST /api/scenes/:id/copy", (c) => scenes.copyScene(c.params.id))
+  .on("POST /api/scenes/:id/changes", async (c) => { const b = await c.json(); return scenes.applyChanges(c.params.id, b.list, String(b.label || "Change"), "", String(b.key || "")); })
+  .on("POST /api/scenes/:id/step", async (c) => { const b = await c.json(); return b.to === "undo" ? scenes.undo(c.params.id) : b.to === "redo" ? scenes.redo(c.params.id) : scenes.goToStep(c.params.id, Number(b.to)); })
+  .on("GET /api/scenes/:id/small", (c) => sendFile(c.req, c.res, scenes.smallFile(c.params.id), "image/png"))
+  .on("PUT /api/scenes/:id/small", async (c) => scenes.keepSmall(c.params.id, await c.raw(4e6)))
+  .on("POST /api/scenes/:id/open", async (c) => { const name = c.query.get("name") || "model.glb"; return scenes.bringIn(c.params.id, name, scenes.readModel(name, await c.raw(400e6), scenes.getDoc(c.params.id).unit)); })
+  .on("GET /api/scenes/:id/save", (c) => { const f = scenes.oneFile(scenes.makeFiles(c.params.id, c.query.get("as") || "glb", c.query.get("only")?.split(",").filter(Boolean))); c.res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`, "x-content-type-options": "nosniff", "cache-control": "no-store" }); c.res.end(f.data); })
+  .on("GET /api/scene-meshes/:id", (c) => sendFile(c.req, c.res, scenes.meshFile(c.params.id), "application/json"))
+  .on("POST /api/scene-pictures", async (c) => { const from = c.query.get("creation"); return from ? scenes.pictureFromCreation(from) : scenes.keepPicture(await c.raw(40e6)); })
+  .on("GET /api/scene-pictures/:id", (c) => { const p = scenes.pictureFile(c.params.id); sendFile(c.req, c.res, p.file, p.mime); })
   // Pages that a model wrote
   .on("POST /api/pages", async (c) => keepPage((await c.json()).html))
   .on("GET /api/pages/:id", (c) => sendPage(c.res, c.params.id))

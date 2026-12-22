@@ -16,7 +16,7 @@
     "serve": "npm run build && node dist/headless.mjs",
     "start": "npm run build && electron .",
     "test": "npm run build:server && node scripts/test.mjs",
-    "dist:win": "npm run build && npm run licenses && node scripts/godot.mjs win && electron-builder --win zip --x64 --publish never && node scripts/installer.mjs",
+    "dist:win": "npm run build && npm run licenses && node scripts/blender.mjs win && node scripts/godot.mjs win && electron-builder --win zip --x64 --publish never && node scripts/installer.mjs",
     "dist:linux": "npm run build && node scripts/godot.mjs linux && electron-builder --linux --x64",
     "licenses": "node scripts/licenses.mjs"
   },
@@ -93,6 +93,10 @@
       {
         "from": "LICENSE",
         "to": "LICENSE-LocAI.txt"
+      },
+      {
+        "from": "blender",
+        "to": "blender-link"
       }
     ],
     "win": {
@@ -100,6 +104,10 @@
         {
           "from": "node_modules/@koromix/koffi-win32-x64/win32_x64",
           "to": "koffi/win32_x64"
+        },
+        {
+          "from": "vendor/blender/win",
+          "to": "blender"
         },
         {
           "from": "node_modules/@number0/iroh-win32-x64-msvc",

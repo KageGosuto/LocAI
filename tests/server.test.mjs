@@ -701,3 +701,52 @@ test("a model builds a 3D object, and mistakes in it are explained", async () =>
   assert.match((await make([hole])).result, /nothing to cut/); assert.match((await make([{ shape: "box", width: 5 }])).result, /depth is missing|height is missing/);
   assert.match((await make([{ shape: "outline", height: 4, points: [[0, 0], [0, 10], [20, 0]] }])).result, /20 x 10 x 4/);
 });
+
+test("a 3D scene is made, changed, undone, saved and opened, by hand and by a model", async () => {
+  const of = (id) => api("GET", `/api/scenes/${id}`), size = (x) => x.map((n) => Math.round(n * 1000) / 1000);
+  const { id } = await api("POST", "/api/scenes", { name: "Yard" }), change = (list, label = "Change") => api("POST", `/api/scenes/${id}/changes`, { list, label });
+  const a = await change([{ op: "add", things: [{ name: "Block", shape: { kind: "box", width: 2, depth: 2, height: 1 }, at: [0, 0, 0] }, { name: "Pin", shape: { kind: "cylinder", diameter: 1, height: 3 }, at: [0, 0, -1] }] }], "Add two shapes"); assert.equal(a.made.length, 2);
+  await change([{ op: "combine", how: "cut", ids: a.made }], "Cut"); let s = await of(id); assert.deepEqual(s.doc.things.map((t) => t.name), ["Block"]); assert.ok(s.doc.things[0].mesh);
+  assert.equal((await api("POST", `/api/scenes/${id}/step`, { to: "undo" })).doc?.things.length ?? (await of(id)).doc.things.length, 2);
+  await api("POST", `/api/scenes/${id}/step`, { to: "redo" }); assert.equal((await of(id)).doc.things.length, 1);
+  await assert.rejects(change([{ op: "remove", ids: ["0000000000000000"] }])); await assert.rejects(change([{ op: "explode" }])); await assert.rejects(api("GET", "/api/scenes/nothing"));
+  const file = async (as) => { const r = await fetch(`${base}/api/scenes/${id}/save?as=${as}`, { headers: H }); assert.equal(r.status, 200, as); return Buffer.from(await r.arrayBuffer()); };
+  for (const as of ["glb", "obj", "stl", "3mf"]) assert.ok((await file(as)).length > 500, as);
+  const two = await api("POST", "/api/scenes", { name: "Copy" }), glb = await file("glb"); await api("POST", `/api/scenes/${two.id}/open?name=yard.glb`, glb); assert.equal((await of(two.id)).doc.things.filter((t) => t.mesh).length, 1);
+  await assert.rejects(api("POST", `/api/scenes/${two.id}/open?name=yard.glb`, Buffer.from("not a model at all")));
+  for (const st of await api("GET", "/api/scene-starters")) { const n = await api("POST", "/api/scenes", { starter: st.id }); assert.ok((await of(n.id)).doc.things.length > 5, st.name); }
+
+  // A model works in the scene of its chat. It needs no access to the computer for that, only for files.
+  await api("PATCH", "/api/settings", { access: "off", accessFolders: [files], accessAsk: "never" });
+  const chat = await api("POST", "/api/chats", { model: ref, scene: id }), ask = async (text) => (await follow((await api("POST", `/api/chats/${chat.id}/send`, { text })).run)).parts.filter((p) => p.type === "tool");
+  let [p] = await ask(call("scene_add", { objects: [{ name: "Ball", shape: "ball", radius: 0.25, at: [0, 0, 1], color: "red" }] }));
+  assert.equal(p.status, "done", p.result); assert.equal(p.view.scene.id, id); assert.ok(offered().includes("scene_add") && !offered().includes("scene_save") && !offered().includes("create_3d_model"));
+  s = await of(id); const ball = s.doc.things.find((t) => t.name === "Ball"); assert.equal(ball.shape.diameter, 0.5); assert.match(s.doc.skins.find((x) => x.id === ball.skins[0]).color, /^#[a-f0-9]{6}$/);
+  assert.ok(s.steps.at(-1).who, "the history says that a model did it");
+  [p] = await ask(call("scene_change", { objects: [{ name: "the ball", move: [1, 0, 0], times: 2 }] })); assert.equal(p.status, "done", p.result); s = await of(id); assert.deepEqual(size(s.doc.things.find((t) => t.name === "Ball").at), [1, 0, 1]);
+  [p] = await ask(call("scene_shape", { name: "Ball", action: "smooth" })); assert.equal(p.status, "done", p.result);
+  // Rounding a whole box, and a move that a model gives twice: as the new place and as the distance.
+  [p] = await ask(call("scene_add", { objects: [{ name: "Crate", shape: "box", width: 1, depth: 1, height: 1, at: [9, 9, 0] }] })); assert.equal(p.status, "done", p.result);
+  [p] = await ask(call("scene_shape", { name: "Crate", action: "bevel", amount: 0.2, steps: 4 })); assert.equal(p.status, "done", p.result); assert.match(p.result, /size \[1, 1, 1\]/);
+  [p] = await ask(call("scene_change", { objects: [{ name: "Crate", at: [9, 9, 0.5], move: [0, 0, 0.5] }] })); assert.match(p.result, /at \[9, 9, 0\.5\]/);
+  // The usual slips: a hole without a depth or cut with a ring, a unit in the number, a word that is no color, and millimetres.
+  [p] = await ask(call("scene_add", { objects: [{ name: "Hole", shape: "ring", diameter: "40 cm", at: [9, 9, 0], cut_from: "Crate", color: "none" }] })); assert.equal(p.status, "done", p.result);
+  { const d = (await of(id)).doc, m = await api("GET", `/api/scene-meshes/${d.things.find((t) => t.name === "Crate").mesh}`), round = new Set(); for (let i = 0; i < m.p.length; i += 3) if (Math.abs(Math.hypot(m.p[i], m.p[i + 1]) - 0.2) < 0.01) round.add(m.p[i + 2].toFixed(2)); assert.ok(round.size >= 2, "the hole goes through both sides"); assert.ok(!d.things.some((t) => t.name === "Hole")); }
+  [p] = await ask(call("scene_add", { objects: [{ name: "Pane", shape: "box", width: 1000, depth: 20, height: 500, at: [0, 5000, 0], color: "transparent" }] })); assert.match(p.result, /Pane is 1000 metres large/);
+  { const d = (await of(id)).doc, t = d.things.find((x) => x.name === "Pane"); assert.equal(d.skins.find((x) => x.id === t.skins[0]).clear, 0.7); }
+  [p] = await ask(call("scene_do", { action: "delete", names: ["Pane"] })); assert.equal(p.status, "done", p.result);
+  [p] = await ask(call("scene_do", { action: "delete", names: ["Crate"] })); assert.equal(p.status, "done", p.result);
+  [p] = await ask(call("scene_do", { action: "copy", names: ["Ball"], move: [0, 1, 0], count: 3 })); assert.equal(p.status, "done", p.result); assert.equal((await of(id)).doc.things.length, 5);
+  [p] = await ask(call("scene_do", { action: "undo" })); assert.equal(p.status, "done", p.result); assert.equal((await of(id)).doc.things.length, 2);
+  [p] = await ask(call("scene_change", { objects: [{ name: "Chimney", color: "red" }] })); assert.equal(p.status, "failed"); assert.match(p.result, /Block, Ball/);
+  await change([{ op: "set", ids: [(await of(id)).doc.things[0].id], name: "Base" }], "Rename"); [p] = await ask(call("scene_do", { action: "undo" })); assert.equal(p.status, "failed", "a model leaves the person's own steps alone");
+  [p] = await ask(call("scene_save", { path: "yard.glb" })); assert.notEqual(p.status, "done", "no files without access");
+  await api("PATCH", "/api/settings", { access: "edit", accessFolders: [files] });
+  [p] = await ask(call("scene_save", { path: "yard" })); assert.equal(p.status, "done", p.result); assert.ok(fs.existsSync(path.join(files, "yard.glb")));
+  [p] = await ask(call("scene_save", { path: path.join(root, "out.glb") })); assert.notEqual(p.status, "done", "not outside the chosen folders");
+  [p] = await ask(call("scene_open", { path: "yard.glb" })); assert.equal(p.status, "done", p.result);
+  // Without a scene the tools stay out of the way until the talk is about one.
+  const plain = await api("POST", "/api/chats", { model: ref }), say = async (text) => follow((await api("POST", `/api/chats/${plain.id}/send`, { text })).run);
+  await say("hello"); assert.ok(!offered().some((x) => x.startsWith("scene_"))); await say("make a 3D scene of a harbour"); assert.ok(offered().includes("scene_add") && !offered().includes("create_3d_model"));
+  fs.rmSync(path.join(files, "yard.glb"), { force: true });
+});

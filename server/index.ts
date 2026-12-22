@@ -13,6 +13,7 @@ import { killAll, childPids } from "./jobs.ts";
 import { closeLink, cutLink, linkState, openLink, type ScreenSource } from "./link.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
+import { closeBlender } from "./blender.ts";
 import { sendGame, shutGodot } from "./godot.ts";
 import { setPlayer, type Player } from "./godot-tools.ts";
 import { openHands, type Hands } from "./screen-tools.ts";
@@ -70,7 +71,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
       stopAllRuns();
       closeBrowser();
       await Promise.race([closeMcp(), new Promise((r) => setTimeout(r, 1500))]);
-      await shutGodot();
+      await Promise.all([shutGodot(), closeBlender()]);
       killAll();
       server.closeAllConnections();
       server.close();

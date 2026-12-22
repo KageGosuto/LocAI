@@ -2,6 +2,8 @@
 
 LocAI is built on the open-source libraries below. Electron and Chromium carry their own notices next to LocAI's program file. Pyodide (MPL-2.0, source at https://github.com/pyodide/pyodide) includes Python 3.14 (Python Software Foundation License).
 
+Beside LocAI, in resources/blender, is the official Blender 5.3.1, unchanged. It is a separate program with its own files, by the Blender Foundation and its contributors, under the GNU General Public License version 3 or later. Its licenses are in resources/blender/license. The exact source code of this version is at https://download.blender.org/source/blender-5.3.1.tar.xz, and further copies are at https://download.blender.org/source/. The small script in resources/blender-link that lets LocAI work in Blender is under the GNU General Public License version 3 or later too, and its source is that file. Everything else of LocAI stays under its own license.
+
 The Android app also contains AndroidX, the Kotlin standard library, OkHttp and Okio by Square, ZXing, ZXing Android Embedded, kotlinx.coroutines, JNA and iroh by n0. All of them are under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 
 Godot Engine 4.8 (MIT, source at https://github.com/godotengine/godot/tree/4.8-stable) comes along unchanged as a separate program in the folder resources/godot, with its license in LICENSE.txt and the notices of the parts it is built from in COPYRIGHT.txt.
@@ -1701,6 +1703,10 @@ the full license text.
 MIT OR Apache-2.0
 
 ## @number0/iroh-linux-x64-gnu 2.0.0
+
+MIT
+
+## @number0/iroh-linux-x64-musl 2.0.0
 
 MIT
 

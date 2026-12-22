@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../../ui/src/ui";
 import { Gestures } from "./gestures";
 
-export interface Watched { id: string; name: string; running: boolean; starting: boolean; project: string; by: "model" | "you"; chat: string; chatTitle: string; model: string; working: boolean; doing: string; waiting: boolean; asks: string }
+export interface Watched { id: string; name: string; running: boolean; starting: boolean; project: string; by: "model" | "you"; chat: string; chatTitle: string; model: string; working: boolean; doing: string; waiting: boolean; window: boolean; asks: string }
 
 /** One line about what is going on. */
 export const news = (s: Watched) => (s.asks ? "A model asks for your OK" : s.starting ? "Opening" : !s.running ? "Not open" : s.by === "you" ? "Someone is using it at the computer" : s.doing || (s.working ? "A model is working in it" : "Open, nobody is working in it"));
@@ -60,7 +60,7 @@ export function WatchPage({ id, close, open }: { id: string; close: () => void; 
     <div className="glass" ref={stage} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); hands.current.down(at(e)); }}
       onPointerMove={(e) => hands.current.move(at(e))} onPointerUp={(e) => hands.current.up(e.pointerId)} onPointerCancel={() => hands.current.cancel()}>
       <canvas ref={canvas} aria-label={`${s?.name || "The program"}, live`} hidden={!s?.running || !seen} />
-      {(!s || lost || !s.running || !seen) && <div className="cover">{lost ? <><span className="spin" />Connecting to the computer again</> : !s || s.starting ? <><span className="spin" />Opening</> : !s.running ? <><p>{s.name} isn't open on the computer.</p><p>It shows up here when a model works in it, or when you open it there.</p></> : <><span className="spin" />Waiting for the first picture</>}</div>}
+      {(!s || lost || !s.running || !seen) && <div className="cover">{lost ? <><span className="spin" />Connecting to the computer again</> : !s || s.starting ? <><span className="spin" />Opening</> : !s.running ? <><p>{s.name} isn't open on the computer.</p><p>It shows up here when a model works in it, or when you open it there.</p></> : !s.window ? <p>{s.name} can't open its window on that computer, so there is no live picture. Models can still work in it.</p> : <><span className="spin" />Waiting for the first picture</>}</div>}
     </div>
     {(s?.running || s?.asks) && <footer role="status"><div className="grow"><b>{news(s)}</b>{s.working && <small>{s.model}{s.chatTitle ? ` in ${s.chatTitle}` : ""}{s.waiting ? ". It waits until the program is handed back" : ""}</small>}</div>{s.working && s.chat && <button type="button" className="btn" onClick={() => open(s.chat)}>{s.asks ? "Answer" : "Open chat"}</button>}</footer>}
   </main>;

@@ -11,7 +11,7 @@ concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -21,6 +21,10 @@ jobs:
       - run: npm run build
       - run: npm run build:phone
       - run: npx install-electron
+      # Blender is large, so its official package is kept between runs. The script checks its fingerprint each time.
+      - uses: actions/cache@v5
+        with: { path: vendor/downloads, key: "blender-${{ hashFiles('blender/version.json') }}" }
+      - run: node scripts/blender.mjs win
       - run: node scripts/godot.mjs
       - run: npm test
       - run: choco install nsis -y --no-progress

@@ -73,6 +73,24 @@ You choose the level beside the message box. It applies to every chat, and lower
 
 LocAI asks before every change, deletion and command unless you choose otherwise, and the **Access** page lists everything models did. Password and key folders stay closed to the file tools at every level. Commands and Python run with your own permissions and can't be fenced in, so they exist only at the last level. Tool servers (MCP) that run on your computer can do anything their author wrote, so they need the last level unless you allow one at every level. Online ones work only while web access is on.
 
+## 3D
+
+**3D** is a page for building models: basic shapes, outlines you draw, and tools that change single points, edges and faces. Join shapes, cut one out of another, round edges, and give everything colors, patterns or your own pictures. Every step is kept, so you can go back to any of them.
+
+- **Models build with the same tools.** Choose **Ask a model** in a scene, or ask for a 3D scene in any chat. They can only change the scene, and you can undo each step they took. Small models manage single objects and simple scenes; expect to correct proportions by hand.
+- **Files:** opens GLB, glTF, OBJ, STL, FBX, DAE, 3MF and PLY. Saves GLB (which Godot and most game engines open), OBJ, STL and 3MF. A model needs file access to open or save one.
+- Figures with bones open in the pose they are saved in, without their animation.
+
+## Blender
+
+LocAI comes with the official [Blender](https://www.blender.org), unchanged, as a separate program. The **Blender** page keeps your projects and shows live what a model does in them.
+
+- **Models ask first.** One yes covers one answer. Choose **Always allow** if they needn't ask, or turn it off on the Access page. Running a script of their own inside Blender still needs whole computer access.
+- **Take over** brings up Blender's own window. The model waits until you hand it back.
+- **What models can do there**: build and shape objects, add lights and cameras, animate, add skeletons, and make finished pictures and films. Small models manage simple scenes.
+
+Blender is free software under the GNU GPL and belongs to its own makers. Its exact source code is at the address in [blender/version.json](blender/version.json). The script in `blender/` that connects it to LocAI is under the GPL too. The rest of LocAI is under the MIT license.
+
 ## The browser
 
 **Browser** is a web browser inside LocAI that you and your models share. It is Chromium, with tabs, saved pages, history and find on page, and its sign-ins stay separate from your other browsers. You can use it without any model.

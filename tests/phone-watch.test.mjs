@@ -72,12 +72,15 @@ it("the phone says when someone took over at the computer", async () => {
   assert.deepEqual(phone.errors.filter((e) => !/Failed to load resource/.test(e)), []);
 });
 
-test("Blender shows the same way, and can't be changed from the phone", { skip: skip || (!fs.existsSync(blenderAt) && "Blender isn't here. Run node scripts/blender.mjs"), timeout: 170000 }, async () => {
+test("Blender shows the same way, and can't be changed from the phone", { skip: skip || (!fs.existsSync(blenderAt) && "Blender isn't here. Run node scripts/blender.mjs"), timeout: 280000 }, async () => {
   const blender = async () => (await api("GET", "blender")).state;
   await p.click(".drawer .icon >> nth=0"); await p.click('[aria-label="New chat"]');
   await p.fill(".composer textarea", `In Blender:\n${call("blender_add", { objects: [{ name: "Hut", shape: "box", width: 3, depth: 2, height: 1.6, color: "brown" }, { name: "Moon", shape: "sphere", diameter: 1, at: [4, 3, 0], color: "yellow" }] })}`);
   await p.click(".composer >> text=Send");
   await p.click(".tool.waiting >> text=Allow for this answer"); await p.click(".live-now >> text=Blender");
+  await until(async () => (await blender()).running, "Blender to open", 150000);
+  // Without a graphics driver Blender has no window here, and the phone says so instead of waiting for a picture.
+  if ((await blender()).window === false) { console.log("Blender has no window here"); await p.waitForSelector("text=can't open its window on that computer"); assert.equal(await p.locator(".watch button >> text=Take over").count(), 0); return; }
   await p.waitForSelector(".watch canvas:not([hidden])", { timeout: 90000 });
   await until(async () => (await blender()).running && !(await blender()).run, "the model to finish", 60000);
   await until(() => p.evaluate(() => { const c = document.querySelector("canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; const seen = new Set(); for (let i = 0; i < d.length; i += 4004) seen.add(`${d[i]},${d[i + 1]},${d[i + 2]}`); return c.width > 600 && seen.size > 5; }), "a picture of Blender", 30000);
