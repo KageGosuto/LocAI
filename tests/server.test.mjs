@@ -725,6 +725,11 @@ test("a 3D scene is made, changed, undone, saved and opened, by hand and by a mo
   assert.ok(s.steps.at(-1).who, "the history says that a model did it");
   [p] = await ask(call("scene_change", { objects: [{ name: "the ball", move: [1, 0, 0], times: 2 }] })); assert.equal(p.status, "done", p.result); s = await of(id); assert.deepEqual(size(s.doc.things.find((t) => t.name === "Ball").at), [1, 0, 1]);
   [p] = await ask(call("scene_shape", { name: "Ball", action: "smooth" })); assert.equal(p.status, "done", p.result);
+  // Rounding a whole box, and a move that a model gives twice: as the new place and as the distance.
+  [p] = await ask(call("scene_add", { objects: [{ name: "Crate", shape: "box", width: 1, depth: 1, height: 1, at: [9, 9, 0] }] })); assert.equal(p.status, "done", p.result);
+  [p] = await ask(call("scene_shape", { name: "Crate", action: "bevel", amount: 0.2, steps: 4 })); assert.equal(p.status, "done", p.result); assert.match(p.result, /size \[1, 1, 1\]/);
+  [p] = await ask(call("scene_change", { objects: [{ name: "Crate", at: [9, 9, 0.5], move: [0, 0, 0.5] }] })); assert.match(p.result, /at \[9, 9, 0\.5\]/);
+  [p] = await ask(call("scene_do", { action: "delete", names: ["Crate"] })); assert.equal(p.status, "done", p.result);
   [p] = await ask(call("scene_do", { action: "copy", names: ["Ball"], move: [0, 1, 0], count: 3 })); assert.equal(p.status, "done", p.result); assert.equal((await of(id)).doc.things.length, 5);
   [p] = await ask(call("scene_do", { action: "undo" })); assert.equal(p.status, "done", p.result); assert.equal((await of(id)).doc.things.length, 2);
   [p] = await ask(call("scene_change", { objects: [{ name: "Chimney", color: "red" }] })); assert.equal(p.status, "failed"); assert.match(p.result, /Block, Ball/);

@@ -1,8 +1,8 @@
 // What models can do in a 3D scene. Each call is one step that the person can undo. Objects go by their names, because small models lose track of codes.
 import fs from "node:fs";
 import path from "node:path";
-import { facesOn, sides, type Side } from "../scene/mesh.ts";
-import { dot, inverse, put, sub, type V3 } from "../scene/math.ts";
+import { edges, facesOn, normal, sides, type Mesh, type Side } from "../scene/mesh.ts";
+import { add, dot, inverse, put, sub, type V3 } from "../scene/math.ts";
 import { find, patterns, readV3, withInside, world, type Doc, type Thing } from "../scene/doc.ts";
 import { kinds, numbers, type Kind } from "../scene/shapes.ts";
 import { allowedPath } from "./access.ts";
@@ -106,6 +106,11 @@ function floating(d: Doc, ids: string[]) {
 }
 const after = (id: string, ids: string[], head: string) => { const d = getDoc(id), some = ids.map((i) => find(d, i)).filter(Boolean) as Thing[], air = floating(d, ids); return `${head}\n${some.slice(0, 40).map((t) => describe(d, t)).join("\n")}${air.length ? `\nNote: ${air.slice(0, 8).join(", ")} ${air.length === 1 ? "touches" : "touch"} nothing and ${air.length === 1 ? "hangs" : "hang"} in the air. If that isn't meant, correct the place with scene_change.` : ""}`; };
 
+/** Edges where two sides meet at a corner that can be seen. */
+const sharp = (m: Mesh) => { const l = [...edges(m)].filter(([, f]) => f.length === 2 && dot(normal(m, m.f[f[0]]), normal(m, m.f[f[1]])) < 0.87).map(([k]) => k); if (!l.length) throw new AppError("This shape has no sharp edges to round."); return l; };
+/** Small models often say the same step twice, as a new place and as a distance. Only one of them counts then. */
+export const goes = (now: V3, at?: V3, move?: V3): V3 => (!at ? add(now, move ?? [0, 0, 0]) : move && at.every((v, k) => Math.abs(v - now[k]) < 1e-6) ? add(at, move) : at);
+
 const ending = (p: unknown) => { const s = String(p ?? "").trim().replace(/^(["'])(.*)\1$/, "$2"), e = path.extname(s).slice(1).toLowerCase(); if (!s) throw new AppError("Give the file a name."); return saves.includes(e) ? s : !e || /^(gltf|fbx|blend|dae)$/.test(e) ? `${s.slice(0, s.length - (e ? e.length + 1 : 0))}.glb` : `${s}.glb`; };
 export function scenePreview(name: string, a: any) {
   if (name === "scene_save") { const p = allowedPath(ending(a.path), true); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
@@ -145,7 +150,7 @@ export async function runScene(name: string, a: any, ctx: ToolContext): Promise<
       if (Object.keys(numbersIn).length) { if (t.shape && Object.keys(numbersIn).every((k) => k in numbers[t.shape!.kind])) l.push({ op: "set", ids: [t.id], shape: numbersIn }); else { const b = sizeOf(d, [t.id]), now = b ? sub(b.max, b.min) : [1, 1, 1]; l.push({ op: "fit", id: t.id, size: [numbersIn.width ?? numbersIn.diameter ?? now[0], numbersIn.depth ?? numbersIn.diameter ?? now[1], numbersIn.height ?? now[2]] }); } }
       if (x.size !== undefined && Array.isArray(x.size)) l.push({ op: "fit", id: t.id, size: num3(x.size, "size") });
       const at = x.at ?? x.position, w = world(d, t.id), back = inverse(world(d, t.in)), place: any = { id: t.id };
-      if (at !== undefined || x.move !== undefined) { const m = num3(x.move, "move"), to = at !== undefined ? readV3(at, "at", [w[12], w[13], w[14]]) : ([w[12], w[13], w[14]] as V3); place.at = put(back, [to[0] + m[0], to[1] + m[1], to[2] + m[2]]); }
+      if (at !== undefined || x.move !== undefined) place.at = put(back, goes([w[12], w[13], w[14]], at !== undefined ? num3(at, "at") : undefined, x.move !== undefined ? num3(x.move, "move") : undefined));
       if (x.turn !== undefined || x.rotation !== undefined) place.turn = num3(x.turn ?? x.rotation, "turn");
       const by = Number(x.times ?? x.scale); if (Number.isFinite(by) && by > 0) place.scale = t.scale.map((v) => v * by); else if (Array.isArray(x.scale)) place.scale = num3(x.scale, "scale");
       if (Object.keys(place).length > 1) l.push({ op: "place", list: [place] });
@@ -178,7 +183,7 @@ export async function runScene(name: string, a: any, ctx: ToolContext): Promise<
     if (act === "color") l.push({ op: "look", ids: [t.id], look: readLook(a) ?? {}, faces: side === "all" ? undefined : pick });
     else if (act === "extrude") { if (amount === undefined) throw new AppError("Say in amount how far."); l.push({ op: "edit", id: t.id, do: "extrude", pick, by: amount }); }
     else if (act === "inset") l.push({ op: "edit", id: t.id, do: "inset", pick, by: Math.abs(amount ?? small * 0.15) });
-    else if (act === "bevel") l.push({ op: "edit", id: t.id, do: "bevel", pick: side === "all" ? [] : pick, by: Math.abs(amount ?? small * 0.08), steps, ...(side === "all" ? { mode: "edges" } : {}) });
+    else if (act === "bevel") l.push({ op: "edit", id: t.id, do: "bevel", ...(side === "all" ? { mode: "edges" as const, pick: sharp(m) } : { pick }), by: Math.abs(amount ?? small * 0.08), steps });
     else if (act === "smooth") for (let i = 0; i < Math.min(3, steps); i++) l.push({ op: "edit", id: t.id, do: "smooth" });
     else if (act === "subdivide") l.push({ op: "edit", id: t.id, do: "subdivide", pick: side === "all" ? [] : pick });
     else if (act === "thicken") l.push({ op: "edit", id: t.id, do: "thicken", by: Math.abs(amount ?? small * 0.1) });
