@@ -217,6 +217,38 @@ test("answers can be stopped, retried and edited into branches", async () => {
   assert.match((await api("GET", `/api/chats/${c.id}/export?format=md`)).text, /quick comparison/);
   assert.ok((await api("GET", "/api/chats?q=quick%20comparison")).some((x) => x.id === c.id));
 });
+test("several models answer in one chat and know who said what", async () => {
+  fs.writeFileSync(path.join(root, "mine/second.gguf"), Buffer.concat([tinyGguf(), Buffer.alloc(32)]));
+  await api("POST", "/api/models/file", { path: path.join(root, "mine/second.gguf") });
+  const list = await api("GET", "/api/models"), two = `local:${list.find((m) => `local:${m.id}` !== ref && /second/.test(m.name + m.path)).id}`, nameOf = (r) => list.find((m) => `local:${m.id}` === r).name;
+  const c = await api("POST", "/api/chats", { model: ref, options: { models: [ref, two] } }), path2 = async () => { const x = await api("GET", `/api/chats/${c.id}`), by = new Map(x.messages.map((m) => [m.id, m])), out = []; for (let m = by.get(x.leaf); m; m = by.get(m.parent)) out.unshift(m); return out; };
+  const ask = async (b) => { const n = llm.seen().length, kinds = []; await follow((await api("POST", `/api/chats/${c.id}/send`, b)).run, (e) => { if (["start", "done", "end"].includes(e.type)) kinds.push(e.type); }); return { kinds, sent: llm.seen().slice(n) }; };
+  await api("PATCH", "/api/settings", { access: "off", webAccess: false });
+  let r = await ask({ text: "sorts" });
+  assert.deepEqual(r.kinds, ["start", "done", "start", "end"]);
+  assert.deepEqual((await path2()).map((m) => m.meta.ref), [undefined, ref, two]);
+  assert.deepEqual(r.sent[1].messages.map((m) => m.role), ["system", "user"]);
+  assert.match(r.sent[1].messages[1].content, new RegExp(`sorts[^]*\\[${nameOf(ref).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} replied\\][^]*your turn`)); assert.match(r.sent[1].messages[0].content, /Other models take part/);
+  // Next turn: each model's own answer is its own, the other's is quoted, and roles still take turns.
+  r = await ask({ text: "hello" });
+  assert.deepEqual(r.sent[0].messages.map((m) => m.role), ["system", "user", "assistant", "user"]);
+  assert.match(r.sent[0].messages[3].content, /replied\][^]*\[The user says\]\n\nhello/);
+  // One model alone, a model added after an answer, and answers that don't see each other.
+  await api("PATCH", `/api/chats/${c.id}`, { options: { models: [ref, two], answering: [two] } });
+  await ask({ text: "only you" }); assert.equal((await path2()).at(-1).meta.ref, two);
+  await ask({ after: (await path2()).at(-1).id, models: [ref] }); assert.deepEqual((await path2()).slice(-2).map((m) => m.meta.ref), [two, ref]);
+  await api("PATCH", `/api/chats/${c.id}`, { options: { models: [ref, two], separate: true } });
+  r = await ask({ text: "apart" }); assert.ok(!/your turn/.test(JSON.stringify(r.sent[1].messages)));
+  await api("PATCH", `/api/chats/${c.id}`, { options: { models: [ref, two] } });
+  // Answering again brings back the models that came after it.
+  const before = await path2(); await ask({ retry: before.at(-2).id });
+  const after2 = await path2(); assert.deepEqual(after2.slice(-2).map((m) => m.meta.ref), [ref, two]); assert.notEqual(after2.at(-1).id, before.at(-1).id); assert.equal(after2.length, before.length);
+  // Stopping ends the whole turn.
+  const slow = await api("POST", `/api/chats/${c.id}/send`, { text: "slow please" }); let n = 0;
+  await follow(slow.run, async () => { if (++n === 5) await api("POST", `/api/runs/${slow.run}/stop`, {}); });
+  assert.equal((await path2()).at(-1).meta.ref, ref);
+  assert.equal(typeof (await api("GET", `/api/together?models=${ref},${two}`)).fits, "boolean");
+});
 test("attached documents reach the model", async () => {
   const col = await api("POST", "/api/collections", { name: "Notes" });
   await api("POST", `/api/collections/${col.id}/documents?name=a.md`, Buffer.from("The boiler pressure should stay near 1.5 bar.\n\nThe garden gate code changes monthly."));
@@ -286,6 +318,10 @@ test("a tool server can ask the person, use the model, and offer items and promp
   assert.equal((await talk(call("Pinger__compose", {}), "decline")).p.status, "failed");
   assert.match((await talk(`${call("list_resources", { server: "Pinger" })}`, "accept")).p.result, /test:\/\/menu/);
   assert.match((await talk(`${call("read_resource", { server: "Pinger", uri: "test://menu" })}`, "accept")).p.result, /soup/);
+  // The server doesn't say whose call a question is for, so with two chats using it the second question goes to nobody.
+  const c1 = await api("POST", "/api/chats", { model: ref }), r1 = (await api("POST", `/api/chats/${c1.id}/send`, { text: call("Pinger__book", {}) })).run; let other;
+  const m1 = await follow(r1, async (e) => { if (e.part?.ask && !other) { other = (await talk(call("Pinger__book", {}), "accept", { name: "Bob" })).p.result; await api("POST", `/api/runs/${r1}/reply`, { call: e.part.id, action: "accept", values: { name: "Ann" } }); } });
+  assert.match(other, /not booked/); assert.match(m1.parts.find((x) => x.type === "tool").result, /booked for Ann/);
   const o = await api("GET", "/api/mcp-offers"); assert.equal(o.prompts[0].name, "haiku");
   assert.match((await api("POST", "/api/mcp-prompt", { server: o.prompts[0].server, name: "haiku" })).text, /haiku about rain/);
   assert.equal(Buffer.from((await api("POST", "/api/mcp-resource", { server: o.resources[0].server, uri: "test://menu" })).data, "base64").toString(), "soup and bread");
@@ -335,6 +371,7 @@ test("an agent works alone, keeps its memory and stays out of the chat list", as
   assert.match(system, /You are Tidy/); assert.match(system, /Keep things in order/); assert.match(system, /blue folders/); assert.doesNotMatch(system, /working on a task alone/);
   assert.ok(!(await api("GET", "/api/chats")).some((x) => x.id === c.id || x.id === a.runs[0].chat));
   a = await about(id); assert.deepEqual(a.chats.map((x) => x.title), ["hello"]);
+  await assert.rejects(api("POST", `/api/chats/${c.id}/send`, { after: (await api("GET", `/api/chats/${c.id}`)).leaf, models: [ref] }), /Only the agent/);
   await api("POST", `/api/agents/${id}/seen`); assert.equal((await about(id)).unseen, 0);
   await api("DELETE", `/api/agents/${id}`);
   await assert.rejects(about(id), /not found/); await assert.rejects(api("GET", `/api/chats/${c.id}`), /not found/);

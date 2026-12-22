@@ -167,6 +167,21 @@ export async function loadModel(id: string, options: LoadOptions = {}): Promise<
   return p;
 }
 
+/** Roughly what a model takes in memory: its file, plus room for the chat. */
+const takes = (m: { size: number }) => m.size * 1.1 + 0.6e9;
+/** Memory that models can share. Without a real graphics card that is most of the main memory. */
+async function room() {
+  const hw = await hardware(), video = hw.gpus.filter((g) => g.vendor !== "intel" || g.total > 4e9).reduce((n, g) => n + g.total, 0);
+  return video > 2e9 ? video * 0.95 : hw.ram * 0.7;
+}
+const size = (id: string) => { try { return takes(findModel(id)); } catch { return 0; } };
+export const isLoaded = (id: string) => loaded.get(id)?.status === "ready";
+/** Whether these models can stay loaded side by side, or have to take turns in memory. */
+export async function together(ids: string[]) {
+  const need = ids.reduce((n, id) => n + takes(findModel(id)), 0), have = await room(), most = Math.max(1, settings().maxLoadedModels);
+  return { fits: ids.length < 2 || (need <= have && ids.length <= most), need, have, most };
+}
+
 async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   if (m.problem) throw new AppError(m.problem);
   if (m.format !== "gguf") throw new AppError("Chat needs a GGUF model. Convert this one on the Export page first.");
@@ -176,6 +191,12 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
     const idle = [...loaded.values()].filter((l) => !l.busy).sort((a, b) => a.lastUsed - b.lastUsed)[0];
     if (!idle) throw new AppError("Every loaded model is busy. Wait for one to finish, or raise the limit in Settings.");
     await unloadModel(idle.id);
+  }
+  // Squeezing in next to an idle model would push this one onto the processor, which is slower than swapping them.
+  const have = await room();
+  for (const l of [...loaded.values()].filter((l) => !l.busy && l.status === "ready").sort((a, b) => a.lastUsed - b.lastUsed)) {
+    if ([...loaded.keys()].reduce((n, id) => n + size(id), takes(m)) <= have) break;
+    if (!l.busy) await unloadModel(l.id);
   }
   const port = await freePort();
   const key = randomBytes(24).toString("hex");

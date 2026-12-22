@@ -9,6 +9,8 @@
 - Servers that need Node.js or uv work without installing either first.
 - You choose which of a server's tools models may use. With many tools, a model searches for the one it needs.
 - Programs that act as tool servers now need whole computer access, unless you allow one at every level. Servers you added before keep working as they did.
+- Several models can take part in one chat. Add models at the top, tick who answers next, or ask another model to reply to an answer. They share the same history and access, and know who said what. They can also answer without seeing each other's replies.
+- LocAI swaps models when they don't fit in memory together, and tells you when that makes answers slower.
 - Looking for a file also finds near matches, so a model that describes a file instead of naming it still finds it.
 - A model that repeats a failing call is told to try something else.
 
