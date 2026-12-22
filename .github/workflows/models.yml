@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       agents_only: { type: boolean, default: false, description: "Test only the agents" }
+      only: { type: string, default: "", description: "Only the agent jobs whose name has these words" }
   push:
     branches: [main]
     paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/toolcalls.ts", "server/mcp.ts", "server/browse-tools.ts", "server/screen-tools.ts", "server/page.ts", "server/office-tools.ts", "server/charts.ts", "server/sandbox.ts", "tests/browser-models.mjs", "tests/screen-models.mjs", "server/agents.ts", "tests/agents-models.mjs"]
@@ -49,3 +50,4 @@ jobs:
       - run: npm ci
       - run: npm run build:server
       - run: node tests/agents-models.mjs "${{ matrix.model }}"
+        env: { ONLY: "${{ inputs.only }}" }
