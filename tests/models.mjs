@@ -8,6 +8,8 @@ import path from "node:path";
 import { makeExcel, readOffice, startServer } from "../dist-test/testing.mjs";
 
 const [name, ...more] = process.argv.slice(2).join(" ").split(/\s+/), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-models-"))), files = path.join(root, "Papers");
+// Bigger thinking models would spend all the time they get on thinking when there is no graphics card.
+const calm = name === "qwen3:4b" ? { thinking: false } : {};
 const s = await startServer({ dataDir: process.env.LOCAI_DATA || path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`, H = { cookie: "locai=tok" };
 const api = async (m, p, b) => { const raw = b instanceof Buffer, r = await fetch(base + p, { method: m, headers: { ...H, ...(b && !raw ? { "content-type": "application/json" } : {}) }, body: raw ? b : b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(`${p}: ${j.error}`); return j; };
 const until = async (f, min, what) => { for (const t = Date.now(); Date.now() - t < min * 60000; ) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 1000)); } throw new Error(`Timed out: ${what}`); };
@@ -79,7 +81,7 @@ const rows = [];
 for (const [tool, text, good, { research, notool, ...options } = {}] of jobs) {
   reset(); if (research) process.env.LOCAI_SEARCH = `http://127.0.0.1:${web.address().port}`; else delete process.env.LOCAI_SEARCH;
   await api("PATCH", "/api/settings", { access: "full", accessFolders: [files], accessAsk: "never", mcpAsk: false, webAccess: true });
-  const began = Date.now(), c = await api("POST", "/api/chats", { model: `local:${m.id}`, options: { sampling: { temperature: 0.2, max_tokens: 1500 }, ...options } });
+  const began = Date.now(), c = await api("POST", "/api/chats", { model: `local:${m.id}`, options: { ...calm, sampling: { temperature: 0.2, max_tokens: 1500 }, ...options } });
   const { run } = await api("POST", `/api/chats/${c.id}/send`, { text, ...(research ? { research } : {}) });
   const limit = setTimeout(() => void api("POST", `/api/runs/${run}/stop`, {}).catch(() => {}), 240000);
   await until(async () => !(await api("GET", `/api/chats/${c.id}`)).run, 12, "answer");

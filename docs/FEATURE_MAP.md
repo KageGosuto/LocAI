@@ -1,12 +1,12 @@
 # Unsloth Desktop feature map and LocAI coverage
 
-LocAI 0.3 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It also writes down speech and does web research. It doesn't yet cover characters.
+LocAI 0.4 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It also writes down speech and does web research. It doesn't yet cover characters.
 
 This map comes from reading Unsloth's public repository at commit [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060) and its [Desktop](https://unsloth.ai/docs/desktop) and [Studio](https://unsloth.ai/docs/new/studio) documentation, on 22 December 2026. LocAI's code, screens, text and icon were written from scratch. None of Unsloth's Studio code, which is under AGPL-3.0, was copied.
 
 ## Coverage
 
-| Area | Unsloth Desktop | LocAI 0.3 | Missing in LocAI |
+| Area | Unsloth Desktop | LocAI 0.4 | Missing in LocAI |
 |---|---|---|---|
 | Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac | Other engines, NPU, manual split across cards |
 | Find and manage models | Hugging Face browser, local folders, other apps' models | Yes, with resume and checksum. Sources are Hugging Face, GitHub, the Ollama library, links and files. Also finds Ollama, LM Studio and Hugging Face cache models | Model cards, trending lists |

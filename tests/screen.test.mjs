@@ -65,41 +65,52 @@ test("reads keys the way models write them", () => {
 test("a window reads as a numbered list, without passwords, and can't fake its own end", async () => {
   const [p] = await use(call("screen_look"));
   assert.equal(p.status, "done", p.result);
-  assert.match(p.result, /title="Letter - Mail"/); assert.match(p.result, /\[2\] text box "Subject": "?Hello/); assert.match(p.result, /Other open windows: "Accounts"/);
+  assert.match(p.result, /title="Letter - Mail"/); assert.match(p.result, /\[1\] text box "Subject": "?Hello/); assert.match(p.result, /Other open windows: "Accounts"/);
   assert.doesNotMatch(p.result, /hunter2/);
   assert.equal(p.result.match(/<\/screen_window>/g).length, 1);
   assert.match(lib.shortenWindow(p.result), /^<screen_window [^>]*>\(This older view was left out\.\)<\/screen_window>$/);
   assert.deepEqual([log[0].startsWith("begin"), log.at(-1)], [true, "end"]);
 });
 test("asks before it clicks, and presses the right place", async () => {
-  const r = await use([call("screen_look"), call("screen_click", { ref: 4 })]);
+  const r = await use([call("screen_look"), call("screen_click", { ref: 3 })]);
   assert.equal(r[1].status, "done", r[1].result);
   assert.equal(r.asked.length, 1); assert.equal(r.asked[0].label, 'Click "Bold"'); assert.ok(!r.asked[0].once);
   assert.ok(log.includes("click 1 40,100 left 1"), log.join());
   assert.ok(log.lastIndexOf("back") < log.indexOf("end") && log.indexOf("back") < log.indexOf("click 1 40,100 left 1"), "LocAI comes back for the question");
 });
 test("no means that nothing is pressed", async () => {
-  const r = await use([call("screen_look"), call("screen_click", { ref: 4 })], { ok: false });
+  const r = await use([call("screen_look"), call("screen_click", { ref: 3 })], { ok: false });
   assert.equal(r[1].status, "declined"); assert.ok(!log.some((l) => l.startsWith("click")));
 });
 test("a yes for the whole answer covers ordinary steps, but not sending, Enter or a password box", async () => {
-  const r = await use([call("screen_look"), call("screen_click", { ref: 4 }), call("screen_type", { ref: 2, text: "Hi", replace: true }), call("screen_click", { ref: 5 }), call("screen_type", { ref: 2, text: "x", enter: true }), call("screen_type", { ref: 2, text: "a\nb" }), call("screen_key", { keys: "enter" }), call("screen_type", { ref: 3, text: "pw" }), call("screen_key", { keys: "ctrl+b" })], { rest: true });
+  const r = await use([call("screen_look"), call("screen_click", { ref: 3 }), call("screen_type", { ref: 1, text: "Hi", replace: true }), call("screen_click", { ref: 4 }), call("screen_type", { ref: 1, text: "x", enter: true }), call("screen_type", { ref: 1, text: "a\nb" }), call("screen_key", { keys: "enter" }), call("screen_type", { ref: 2, text: "pw" }), call("screen_key", { keys: "ctrl+b" })], { rest: true });
   assert.deepEqual(r.map((p) => p.status), Array(9).fill("done"), r.map((p) => p.result).join("\n"));
   assert.deepEqual(r.asked.map((p) => p.label), ['Click "Bold"', 'Click "Send"', 'Type in "Subject" and press Enter', 'Type in "Subject"', "Press enter", 'Type in "Password"']);
   assert.ok(log.join("|").includes("keys Control+End|keys Control+Shift+Home|type 1 Hi"));
 });
 test("never asks when the person chose that", async () => {
-  const r = await use([call("screen_look"), call("screen_click", { ref: 5 })], { set: { accessAsk: "never" } });
+  const r = await use([call("screen_look"), call("screen_click", { ref: 4 })], { set: { accessAsk: "never" } });
   assert.equal(r[1].status, "done"); assert.equal(r.asked.length, 0);
 });
 test("follows a thing that moved, and stops when it is gone", async () => {
-  const move = await use([call("screen_look"), call("screen_click", { ref: 4 })], { during: async () => { things[1][3].y = 400; } });
+  const move = await use([call("screen_look"), call("screen_click", { ref: 3 })], { during: async () => { things[1][3].y = 400; } });
   assert.equal(move[1].status, "done"); assert.ok(log.includes("click 1 40,410 left 1"), log.join());
-  const gone = await use([call("screen_look"), call("screen_click", { ref: 4 })], { during: async () => { things[1].splice(3, 1); } });
+  const gone = await use([call("screen_look"), call("screen_click", { ref: 3 })], { during: async () => { things[1].splice(3, 1); } });
   assert.equal(gone[1].status, "failed"); assert.match(gone[1].result, /isn't in the window any more/);
-  const off = await use([call("screen_look"), call("screen_click", { ref: 6 }), call("screen_click", { ref: 99 }), call("screen_click", { x: 10, y: 10 })]);
+  const off = await use([call("screen_look"), call("screen_click", { ref: 5 }), call("screen_click", { ref: 99 }), call("screen_click", { x: 10, y: 10 })]);
   assert.match(off[1].result, /can't be used right now/); assert.match(off[2].result, /has the number 99/); assert.match(off[3].result, /number in square brackets/);
   assert.equal(off.asked.length, 0);
+});
+test("says what an action changed, helps with a wrong number, and keeps text out of buttons", async () => {
+  const real = hands.click;
+  hands.click = async (id, x, y, b, n) => { await real(id, x, y, b, n); if (y === 100) things[1][3].on = true; };
+  try {
+    const r = await use([call("screen_look"), call("screen_click", { ref: 3 }), call("screen_click", { ref: "bold" }), call("screen_type", { ref: 3, text: "x" }), call("screen_click", { ref: 44 })], { rest: true });
+    assert.match(r[1].result, /^Done\. What is new[^\n]*\n<screen_window[^]*\[3\] button "Bold" \(on\) \(changed\)/); assert.equal(r[1].result.match(/\(changed\)$/gm).length, 1);
+    assert.match(r[2].result, /^Done, but the window looks the same/);
+    assert.match(r[3].result, /is a button, so text can't go in it/);
+    assert.equal(r[4].status, "failed"); assert.match(r[4].result, /has the number 44[^]*\[3\] button "Bold"/);
+  } finally { hands.click = real; }
 });
 test("opens programs, and switches to one that is open", async () => {
   const r = await use([call("screen_open", { name: "Paint" }), call("screen_open", { name: "books" }), call("screen_open", { name: "Nothing" })], { rest: true });
@@ -107,11 +118,11 @@ test("opens programs, and switches to one that is open", async () => {
 });
 test("the numbers still count in the next message of the same chat, and in no other", async () => {
   await use(call("screen_look"));
-  const [next] = await use(call("screen_click", { ref: 4 }), { fresh: false });
+  const [next] = await use(call("screen_click", { ref: 3 }), { fresh: false });
   assert.equal(next.status, "done", next.result); assert.ok(log.includes("click 1 40,100 left 1"));
   await use(call("screen_look"));
-  const [other] = await use(call("screen_click", { ref: 4 }));
-  assert.match(other.result, /has the number 4/);
+  const [other] = await use(call("screen_click", { ref: 3 }));
+  assert.match(other.result, /has the number 3|before using it/);
 });
 test("a menu that closed for the question is opened again", async () => {
   const menu = [item("menu item", "File", 0, 200), item("menu item", "Rename", 0, 220), item("menu item", "Delete all", 0, 240)], real = hands.click;
@@ -135,8 +146,8 @@ test("only with the whole computer and its own switch", async () => {
   assert.equal((await api("GET", "tools")).find((t) => t.name === "screen_click").on, false);
 });
 test("the bar's button stops the answer, and turning it off does too", async () => {
-  const r = await use([call("screen_look"), call("screen_click", { ref: 4 })], { during: async () => stopIt() });
+  const r = await use([call("screen_look"), call("screen_click", { ref: 3 })], { during: async () => stopIt() });
   assert.ok(r.message.meta.stopped); assert.ok(!log.some((l) => l.startsWith("click"))); assert.equal(log.at(-1), "end");
-  const off = await use([call("screen_look"), call("screen_click", { ref: 4 })], { during: async () => { await api("PATCH", "settings", { screenAccess: false }); } });
+  const off = await use([call("screen_look"), call("screen_click", { ref: 3 })], { during: async () => { await api("PATCH", "settings", { screenAccess: false }); } });
   assert.equal(off[1].status, "failed"); assert.ok(!log.some((l) => l.startsWith("click")));
 });

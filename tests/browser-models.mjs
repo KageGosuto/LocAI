@@ -7,6 +7,8 @@ import path from "node:path";
 import { openApp, page, posted, until } from "./browser-app.mjs";
 
 const name = process.argv[2], menu = '<nav><a href="/">Home</a> <a href="/lamps">Lamps</a> <a href="/help">Help</a></nav>';
+// Bigger thinking models would spend all the time they get on thinking when there is no graphics card.
+const calm = name === "qwen3:4b" ? { thinking: false } : {};
 let basket = [];
 const html = (r, t, b) => { r.writeHead(200, { "content-type": "text/html" }); r.end(page(t, menu + b)); };
 const sites = {
@@ -34,7 +36,7 @@ jobs.push(["code on an attached table", "Work out the exact sum of the visitors 
 const rows = [];
 for (const [job, text, ok, good, attachments = []] of jobs) {
   posted.length = 0; basket = [];
-  const began = Date.now(), c = await api("POST", "chats", { model: `local:${m.id}`, options: { sampling: { temperature: 0.2, max_tokens: 1500 } } });
+  const began = Date.now(), c = await api("POST", "chats", { model: `local:${m.id}`, options: { ...calm, sampling: { temperature: 0.2, max_tokens: 1500 } } });
   const { run } = await api("POST", `chats/${c.id}/send`, { text, attachments }), asked = [];
   const limit = setTimeout(() => void api("POST", `runs/${run}/stop`, {}).catch(() => {}), 300000);
   await until(async () => {

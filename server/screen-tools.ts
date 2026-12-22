@@ -66,13 +66,17 @@ export const describeScreen = () => (policy().screenAccess && policy().access ==
 const useful = new Set(["button", "text box", "checkbox", "list", "choice", "link", "item", "menu item", "option", "slider", "number box", "tab", "tree item", "row", "page"]);
 const clean = (s: string) => s.replace(/\s+/g, " ").replace(/<(\/?)\s*(screen_window)/gi, "‹$1$2").trim();
 const said = (i: Item) => (i.secret ? "(hidden)" : clean(i.value || ""));
-/** Lists a window in reading order. The number of a thing is its place among all of them, so it stays the same however much is shown. */
-export function listWindow(w: Win, items: Item[], others: Win[], find = "") {
-  const lines = items.map((i, n) => {
-    const name = clean(i.name), value = said(i);
-    if (!useful.has(i.kind)) return name || value ? (name || value).slice(0, 300) : "";
-    return `[${n + 1}] ${i.kind} "${(name || "no name").slice(0, 150)}"${value && value !== name ? `: ${value.slice(0, i.focus ? 1500 : 300)}` : ""}${i.on === undefined ? "" : i.on ? " (on)" : i.kind === "checkbox" ? " (off)" : ""}${i.off ? " (can't be used now)" : ""}${i.focus ? " (typing goes here)" : ""}`;
-  });
+/** The things that have a number. A thing's number is its place among these, so it stays the same however much is shown. */
+const numbered = (items: Item[]) => items.filter((i) => useful.has(i.kind));
+function line(i: Item) {
+  const name = clean(i.name), value = said(i);
+  if (!useful.has(i.kind)) return name || value ? (name || value).slice(0, 300) : "";
+  return `${i.kind} "${(name || "no name").slice(0, 150)}"${value && value !== name ? `: ${value.slice(0, i.focus ? 1500 : 300)}` : ""}${i.on === undefined ? "" : i.on ? " (on)" : i.kind === "checkbox" ? " (off)" : ""}${i.off ? " (can't be used now)" : ""}`;
+}
+/** Lists a window in reading order. Small models miss what a click did, so new and changed lines can be marked. */
+export function listWindow(w: Win, items: Item[], others: Win[], find = "", old?: Set<string>) {
+  let n = 0;
+  const lines = items.map((i) => { const l = line(i); return l && `${useful.has(i.kind) ? `[${++n}] ` : ""}${l}${i.focus ? " (typing goes here)" : ""}${old && !old.has(l) ? " (changed)" : ""}`; });
   const want = find.toLowerCase(), kept = lines.filter((l, n) => l && (!find || l.toLowerCase().includes(want)) && l !== lines[n - 1]);
   let body = "", left = 0;
   for (const l of kept) if (body.length + l.length < 7000) body += `${l}\n`; else left++;
@@ -86,6 +90,7 @@ export function again(items: Item[], old: Item): Item | undefined {
   return items.filter((i) => like(i, old)).sort((a, b) => Math.hypot(a.x - old.x, a.y - old.y) - Math.hypot(b.x - old.x, b.y - old.y))[0];
 }
 const under = (items: Item[], x: number, y: number) => items.filter((i) => useful.has(i.kind) && x >= i.x && y >= i.y && x <= i.x + i.w && y <= i.y + i.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+const noText = new Set(["button", "checkbox", "menu item", "link", "tab", "option"]);
 const opens = new Set(["menu item", "choice"]), inside = new Set(["menu item", "item", "option"]);
 /** Remembers what opened a menu. It closes when LocAI comes forward with a question, and has to be opened again after the answer. */
 export function opened(was: Menu | null, win: string, thing: Item | undefined, old: Item[], now: Item[]): Menu | null {
@@ -117,12 +122,19 @@ function take(ctx: ToolContext, h: Hands) {
 }
 const whole = (v: unknown) => { const n = Number(String(v ?? "").replace(/[^\d.-]/g, "")); return v === undefined || v === null || v === "" || !Number.isFinite(n) ? undefined : n; };
 
+/** Shows the window along with the error, which saves the model a step and gives it numbers that work. */
+async function lost(h: Hands, me: Mine, why: string): Promise<never> {
+  me.items = await h.read(me.win!.id);
+  throw new AppError(`${why} Nothing was done. This is the window now:\n${listWindow(me.win!, me.items, (await h.windows()).filter((w) => w.id !== me.win!.id))}`);
+}
 /** What a click or an entry is aimed at, in the window as it is right now. */
 async function aim(h: Hands, me: Mine, a: any, press = false): Promise<{ thing?: Item; at: readonly [number, number] }> {
   const ref = whole(a.ref), x = whole(a.x), y = whole(a.y);
   if (ref !== undefined) {
-    const old = me.items[ref - 1];
-    if (!old || !useful.has(old.kind)) throw new AppError(`Nothing in the window has the number ${ref}. Use screen_look to see it again.`);
+    const all = numbered(me.items), called = typeof a.ref === "string" && !/\d/.test(a.ref) ? clean(a.ref).toLowerCase() : "";
+    // Some models give the name of a thing in place of its number.
+    const old = called ? all.find((i) => clean(i.name).toLowerCase() === called) : all[ref - 1];
+    if (!old) return lost(h, me, !all.length ? "Look at a window before using it." : called ? `Nothing in the window is called "${called}".` : `Nothing in the window has the number ${ref}.`);
     let now = again(await h.read(me.win!.id), old);
     if (!now && me.menu?.win === me.win!.id && inside.has(old.kind)) {
       if (!press) return { thing: old, at: middle(old) };
@@ -133,7 +145,7 @@ async function aim(h: Hands, me: Mine, a: any, press = false): Promise<{ thing?:
       }
       now = again(await h.read(me.win!.id), old);
     }
-    if (!now) throw new AppError(`"${clean(old.name) || old.kind}" isn't in the window any more. Use screen_look to see it again.`);
+    if (!now) return lost(h, me, `"${clean(old.name) || old.kind}" isn't in the window any more.`);
     return { thing: now, at: middle(now) };
   }
   if (x === undefined || y === undefined) throw new AppError('The call needs "ref", the number shown in square brackets.');
@@ -164,6 +176,7 @@ export async function planScreen(name: string, a: any, ctx: ToolContext): Promis
   if (name === "screen_type" && typeof a.text !== "string") throw new AppError('The call is missing "text".');
   const to = name === "screen_click" || whole(a.ref) !== undefined ? await aim(h, me, a) : undefined, t = to?.thing, what = t ? clean(t.name) || t.kind : "";
   if (t?.off) throw new AppError(`"${what}" can't be used right now. Something else may need to be filled in first.`);
+  if (name === "screen_type" && t && noText.has(t.kind)) throw new AppError(`"${what}" is a ${t.kind}, so text can't go in it. Use screen_click to press it.`);
   if (name === "screen_type") {
     const sends = a.enter === true || /[\r\n]/.test(a.text);
     return act(`Type${what ? ` in "${what.slice(0, 60)}"` : ""}${a.enter ? " and press Enter" : ""}`, `${what || "keyboard"} in ${me.win.title}`,
@@ -173,14 +186,19 @@ export async function planScreen(name: string, a: any, ctx: ToolContext): Promis
     !t ? `${where} LocAI can't tell what is at this place.` : soundsReal(t.name) ? `${where} This may buy, send, change or delete something for real.` : ""), was: t };
 }
 
-async function report(ctx: ToolContext, h: Hands, me: Mine, what = "", a: any = {}) {
+async function report(ctx: ToolContext, h: Hands, me: Mine, what = "", a: any = {}, acted = false) {
   ctx.signal.throwIfAborted();
   const { win, others } = await pick(h, a.window);
   if (a.window) await h.front(win.id);
+  const same = acted && me.win?.id === win.id, old = same ? new Set(me.items.map(line)) : undefined;
   me.win = win;
   me.items = await h.read(win.id);
-  if (ctx.sees) { me.shot = await h.picture(win.id); ctx.attach?.(saveMedia(me.shot.data, me.shot.mime, "screen.jpg")); }
-  return `${what ? `${what}\n` : ""}${listWindow(win, me.items, others, String(a.find || ""))}`;
+  // Without a picture the list still works.
+  me.shot = ctx.sees ? await h.picture(win.id).catch(() => null) : null;
+  if (me.shot) ctx.attach?.(saveMedia(me.shot.data, me.shot.mime, "screen.jpg"));
+  const fresh = old ? me.items.map(line).filter((l) => l && !old.has(l)).length : 0;
+  if (acted) what = !old ? "Done. Another window is in front now." : fresh || old.size !== new Set(me.items.map(line)).size ? `Done.${fresh && fresh <= 12 ? ' What is new says "(changed)".' : ""}` : "Done, but the window looks the same. Don't do the same again without a reason.";
+  return `${what ? `${what}\n` : ""}${listWindow(win, me.items, others, String(a.find || ""), fresh <= 12 ? old : undefined)}`;
 }
 
 export async function runScreen(name: string, a: any, ctx: ToolContext, plan: Plan & { was?: Item }): Promise<string> {
@@ -221,7 +239,7 @@ export async function runScreen(name: string, a: any, ctx: ToolContext, plan: Pl
     }
   }
   await sleep(700);
-  const text = await report(ctx, h, me);
+  const text = await report(ctx, h, me, "", {}, true);
   me.menu = opened(me.menu, id, pressed, old, me.items);
   return text;
 }
