@@ -12,6 +12,7 @@
 - Games play sealed off from your files, LocAI and the internet. Export them for the web or as a Windows program.
 - Two small original games to start from, and a skill that helps models make games of their own.
 - Watch Godot and Blender live in the Android app: the window, which model is working and what it does right now. The phone can only watch. Taking over is done on the computer.
+- Meshy in the list of well-known tool servers, so your models can make 3D models with your Meshy account. It works online and uses your Meshy credits.
 - FastWan 2.2 5B on the Create page. It makes clips from words or from a picture, at least two seconds long.
 - Sound effects take a bit over half as long without a graphics card, and the Create page now says how long that is.
 
