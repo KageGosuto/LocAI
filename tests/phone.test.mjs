@@ -7,6 +7,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { openApp, skip as noApp, until } from "./browser-app.mjs";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
+import { readLink } from "./fake-phone.mjs";
 import { openPhone } from "./phone-page.mjs";
 
 const skip = noApp || (!fs.existsSync("dist-phone/index.html") && "The phone interface isn't built. Run npm run build:phone"), win32 = process.platform === "win32";
@@ -38,6 +39,8 @@ test("pairs by code, with a yes on the computer", { skip, timeout: 60000 }, asyn
   await win.waitForSelector(".qr svg");
   await shot(win, "pc-code");
   const link = (await win.evaluate(() => fetch("/api/phone/pair", { method: "POST" }).then((r) => r.json()))).link;
+  // The part for connecting from anywhere loads inside the desktop app too.
+  assert.match(readLink(link).far, /^[0-9a-f]{64}$/); assert.equal((await api("GET", "phone")).far.problem, "");
   await p.waitForSelector("text=Scan the code"); await shot(p, "phone-start");
   await p.click("text=Can't scan?"); await p.fill("textarea", link); await p.click("text=Connect >> nth=-1");
   const code = (await p.waitForSelector(".pair-code")).textContent();

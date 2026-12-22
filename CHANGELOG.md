@@ -2,6 +2,7 @@
 
 ## Next
 
+- The Android app connects from anywhere, over mobile data or any Wi-Fi. This is built in with the open source project iroh, so it needs no other app and no account. Only phones you let in get through. A switch on the Phone page turns it off.
 - A Godot page. The Godot game engine now comes with LocAI, so there is nothing else to install. Start a game there or open a Godot project of your own.
 - Models can make games in Godot: scenes, nodes, scripts, keys and settings. They play what they built, read the errors and fix them. You watch live beside the chat, take over in Godot's own window and hand it back.
 - Models ask before they use Godot. You can allow it for one answer or always, on the question itself or on the Access page.

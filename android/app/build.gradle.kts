@@ -24,11 +24,13 @@ android {
         keyAlias = System.getenv("LOCAI_KEY_ALIAS")
         keyPassword = System.getenv("LOCAI_KEY_PASSWORD")
     }
-    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.findByName("own") } }
+    // Phones have ARM processors. The emulator for the tests doesn't.
+    defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
+    buildTypes { debug { ndk { abiFilters += "x86_64" } }; release { isMinifyEnabled = false; signingConfig = signingConfigs.findByName("own") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     sourceSets["main"].assets.srcDir(pages)
     buildFeatures { buildConfig = true }
-    packaging { resources.excludes += "META-INF/{AL2.0,LGPL2.1}" }
+    packaging { jniLibs.useLegacyPackaging = true; resources.excludes += "META-INF/{AL2.0,LGPL2.1}" }
     dependenciesInfo { includeInApk = false; includeInBundle = false }
 }
 tasks.named("preBuild") { doFirst { check(pages.resolve("index.html").exists()) { "Run npm run build:phone first. It makes the pages that the app shows." } } }
@@ -38,4 +40,6 @@ dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("computer.iroh:iroh-android:2.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
 }

@@ -7,7 +7,7 @@ on:
       ANDROID_KEYSTORE: { required: false }
       ANDROID_KEYSTORE_PASSWORD: { required: false }
   pull_request:
-    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/cert.ts", "server/watch.ts", "server/programs.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
+    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/far.ts", "server/cert.ts", "server/watch.ts", "server/programs.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
 permissions:
   contents: read
 concurrency: { group: "android-${{ github.ref }}", cancel-in-progress: true }

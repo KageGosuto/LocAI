@@ -37,3 +37,4 @@ export * as godot from "./godot.ts";
 export { checkScript, gamePath, godotReady } from "./godot.ts";
 export { godotTools, readSteps, runGame, tidy } from "./godot-tools.ts";
 export { programAccess } from "./access.ts";
+export { farPorts } from "./far.ts";

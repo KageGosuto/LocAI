@@ -12,9 +12,10 @@ import type { TLSSocket } from "node:tls";
 import { WebSocketServer, type WebSocket } from "ws";
 import { fingerprint, makeCert, pemPrint, readable } from "./cert.ts";
 import { AppError, announce, errText, kvGet, kvSet, notFound, secretGet, secretSet, VERSION } from "./core.ts";
+import { closeFar, farAddress, farReady, farState, isFarId, openFar, sortFar } from "./far.ts";
 import { listen, readBody, sendJson } from "./http.ts";
 
-export interface Phone { id: string; name: string; screen: boolean; added: number; seen: number }
+export interface Phone { id: string; name: string; screen: boolean; added: number; seen: number; /** Its key for connecting from anywhere. */ far?: string }
 /** One phone looking at the screen. LocAI's window process supplies it, because only that can see the screen. */
 export interface ScreenView { message(m: any): void; close(): void }
 export interface ScreenSource {
@@ -26,10 +27,10 @@ export interface ScreenSource {
 }
 
 const PORT = Number(process.env.LOCAI_PHONE_PORT) || 8790, PAIR_TIME = 3 * 60_000;
-interface Saved { on: boolean; awake: boolean; port: number; phones: Phone[] }
-const saved = (): Saved => ({ on: false, awake: true, port: PORT, phones: [], ...kvGet<Partial<Saved>>("link", {}) });
+interface Saved { on: boolean; awake: boolean; far: boolean; port: number; phones: Phone[] }
+const saved = (): Saved => ({ on: false, awake: true, far: true, port: PORT, phones: [], ...kvGet<Partial<Saved>>("link", {}) });
 const tell = () => { announce("phone"); source?.connected?.(saved().phones.filter((p) => lines.get(p.id)?.size).map((p) => p.name)); };
-const save = (b: Partial<Saved>) => { kvSet("link", { ...saved(), ...b }); tell(); };
+const save = (b: Partial<Saved>) => { kvSet("link", { ...saved(), ...b }); sortFar(); tell(); };
 
 let local = { port: 0, token: "" }, source: ScreenSource | undefined;
 let server: https.Server | null = null, finder: dgram.Socket | null = null, problem = "", print = "", turn = 0;
@@ -76,6 +77,9 @@ function track(c: TLSSocket, who: string) {
   c.on("close", () => { all.delete(c); if (!all.size) tell(); });
 }
 const known = (p: string) => saved().phones.find((x) => x.id === p);
+/** From anywhere, only paired phones get as far as this link. While the person adds a phone, the new one does too. */
+const mayFar = (far: string) => !!pairing || !!asking || saved().phones.some((p) => p.far === far);
+const startFar = () => (server && saved().far ? openFar(saved().port, mayFar, () => announce("phone")) : closeFar());
 
 /** Hands a request to LocAI's own server on this computer and the answer back as it comes. */
 function pass(req: IncomingMessage, res: ServerResponse, url: URL, body: Buffer | null) {
@@ -103,7 +107,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (!phone) return sendJson(res, 401, { error: "This phone isn't paired with this computer.", unpaired: true });
   // A phone that has just paired is still on the connection it asked with.
   track(req.socket as TLSSocket, who);
-  if (req.method === "GET" && url.pathname === "/hello") return sendJson(res, 200, { name: os.hostname(), version: VERSION, addresses: addresses(), port: saved().port, screen: phone.screen, screenProblem: source ? source.problem() : "This LocAI runs without a window, so it can't show the screen." });
+  if (req.method === "GET" && url.pathname === "/hello") {
+    // A phone paired before this way existed says its key here, over a connection that has proved who it is.
+    const far = req.headers["x-locai-far"];
+    if (isFarId(far) && far !== phone.far) save({ phones: saved().phones.map((p) => (p.id === who ? { ...p, far } : p)) });
+    return sendJson(res, 200, { name: os.hostname(), version: VERSION, addresses: addresses(), port: saved().port, screen: phone.screen, screenProblem: source ? source.problem() : "This LocAI runs without a window, so it can't show the screen.", far: farAddress() });
+  }
   if (!open(req.method || "", url.pathname)) return sendJson(res, 403, { error: "This can only be changed in LocAI on the computer." });
   let body = req.method === "POST" || req.method === "PATCH" ? await readBody(req, 40e6) : null;
   // A phone may say yes to a step, but letting models use a program from now on is decided at the computer.
@@ -114,23 +123,23 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 async function pair(req: IncomingMessage, res: ServerResponse, who: string) {
   const b = JSON.parse((await readBody(req, 4000)).toString() || "{}"), given = Buffer.from(String(b.secret || ""), "base64url");
   if (!pairing || Date.now() > pairing.until || given.length !== pairing.secret.length || !timingSafeEqual(given, pairing.secret)) return sendJson(res, 403, { error: "This code has expired. Show a new one in LocAI on the computer." });
-  // One code lets one phone ask once.
   const { secret } = pairing;
-  endPairing();
   const name = String(b.name || "").replace(/[^\p{L}\p{N} .,'()_+-]/gu, "").trim().slice(0, 40) || "Phone";
   const answer = await new Promise<{ ok: boolean; screen: boolean }>((done) => {
     const timer = setTimeout(() => asking?.answer(false), PAIR_TIME);
     asking = { id: who, name, code: pairCode(secret, who), answer: (ok, screen) => { clearTimeout(timer); asking = null; done({ ok, screen: !!screen }); announce("phone"); } };
     res.on("close", () => { if (asking?.id === who) asking.answer(false); });
-    announce("phone");
+    // One code lets one phone ask once.
+    endPairing();
   });
+  if (!answer.ok) setTimeout(sortFar, 2000);
   if (res.destroyed) return;
   if (!answer.ok) return sendJson(res, 403, { error: "This was declined on the computer." });
   const now = Date.now();
-  save({ phones: [...saved().phones.filter((p) => p.id !== who), { id: who, name, screen: answer.screen, added: now, seen: now }] });
+  save({ phones: [...saved().phones.filter((p) => p.id !== who), { id: who, name, screen: answer.screen, added: now, seen: now, ...(isFarId(b.far) ? { far: b.far } : {}) }] });
   sendJson(res, 200, { name: os.hostname() });
 }
-function endPairing() { if (pairing) clearTimeout(pairing.timer); pairing = null; announce("phone"); }
+function endPairing() { if (pairing) clearTimeout(pairing.timer); pairing = null; sortFar(); announce("phone"); }
 
 function showScreen(ws: WebSocket, phone: Phone) {
   const refuse = (why: string) => { ws.send(JSON.stringify({ t: "end", why })); ws.close(); };
@@ -188,6 +197,7 @@ async function start() {
   f.bind(saved().port, "0.0.0.0");
   finder = f;
   announce("phone");
+  await startFar();
 }
 function stop() {
   turn++;
@@ -198,20 +208,22 @@ function stop() {
   server?.closeAllConnections(); server?.close();
   try { finder?.close(); } catch { /* Already closed. */ }
   server = finder = null;
+  void closeFar();
 }
 
 export function openLink(at: { port: number; token: string }, screen?: ScreenSource) { local = at; source = screen; if (saved().on) void start(); }
 export const closeLink = stop;
 
 export const linkState = () => ({
-  on: saved().on, awake: saved().awake, running: !!server, problem, port: saved().port, addresses: addresses(), away: addresses().some((a) => a.startsWith("100.")), screenProblem: source ? source.problem() : "LocAI runs without a window here, so phones can only chat.",
-  phones: saved().phones.map((p) => ({ ...p, online: !!lines.get(p.id)?.size, watching: view?.phone === p.id })),
+  on: saved().on, awake: saved().awake, far: { on: saved().far, ...farState() }, running: !!server, problem, port: saved().port, addresses: addresses(), away: addresses().some((a) => a.startsWith("100.")), screenProblem: source ? source.problem() : "LocAI runs without a window here, so phones can only chat.",
+  phones: saved().phones.map(({ far, ...p }) => ({ ...p, far: !!far, online: !!lines.get(p.id)?.size, watching: view?.phone === p.id })),
   pairing: pairing ? { until: pairing.until } : null, asking: asking && { name: asking.name, code: asking.code },
 });
 /** Whether a paired phone may connect at any time, so that LocAI and the computer should be up for it. */
 export const expected = () => saved().on && saved().phones.length > 0;
 export const wakeful = () => expected() && saved().awake;
 export const setWakeful = (awake: boolean) => save({ awake });
+export async function setFar(far: boolean) { save({ far }); await startFar(); announce("phone"); }
 export async function setLink(on: boolean) {
   if (on === saved().on && !!server === on) return;
   save({ on });
@@ -219,14 +231,16 @@ export async function setLink(on: boolean) {
   if (on) await start();
 }
 /** Text for the QR code. It holds a secret that works once, for a few minutes. */
-export function startPairing() {
+export async function startPairing() {
   if (!server) throw new AppError(problem || "Turn on the phone link first.");
   asking?.answer(false);
   endPairing();
+  // The code is better when it already says how to get here from anywhere.
+  if (saved().far) await farReady(5000);
   const secret = randomBytes(16);
   pairing = { secret, until: Date.now() + PAIR_TIME, timer: setTimeout(endPairing, PAIR_TIME) };
   announce("phone");
-  return { link: `LOCAI1.${Buffer.from(JSON.stringify({ n: os.hostname(), a: addresses(), p: saved().port, f: print, s: secret.toString("base64url") })).toString("base64url")}`, until: pairing.until };
+  return { link: `LOCAI1.${Buffer.from(JSON.stringify({ n: os.hostname(), a: addresses(), p: saved().port, f: print, s: secret.toString("base64url"), ...(farAddress() && { i: farAddress()!.id, r: farAddress()!.relay }) })).toString("base64url")}`, until: pairing.until };
 }
 export const cancelPairing = () => { asking?.answer(false); endPairing(); };
 export function answerPairing(ok: boolean, screen: boolean, code: string) {

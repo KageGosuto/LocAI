@@ -24,7 +24,7 @@ export async function openApp(dataDir, profile, sites) {
   });
   await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
   const { _electron } = await import("playwright-core");
-  const app = await _electron.launch({ executablePath: exe, args: [...(process.platform === "linux" ? ["--no-sandbox", "--enable-unsafe-swiftshader"] : []), `--proxy-server=http://127.0.0.1:${proxy.address().port}`, `--user-data-dir=${profile}`, "."], env: { ...process.env, LOCAI_DATA: dataDir } });
+  const app = await _electron.launch({ executablePath: exe, args: [...(process.platform === "linux" ? ["--no-sandbox", "--enable-unsafe-swiftshader"] : []), `--proxy-server=http://127.0.0.1:${proxy.address().port}`, `--user-data-dir=${profile}`, "."], env: { ...process.env, LOCAI_RELAY: process.env.LOCAI_RELAY ?? "none", LOCAI_DATA: dataDir } });
   const win = await until(() => app.windows().find((w) => w.url().startsWith("http://127.0.0.1")), "the window", 30000);
   await win.waitForSelector(".side");
   const api = (m, p, b) => win.evaluate(async ([m, p, b]) => { const r = await fetch(`/api/${p}`, { method: m, headers: b ? { "content-type": "application/json" } : {}, body: b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }, [m, p, b]);
