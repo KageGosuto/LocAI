@@ -49,7 +49,7 @@ else if (m.kind === "speech") {
 } else list.push(await make(m.kind === "music" ? { prompt: "Slow warm piano with soft strings", seconds: 10 } : { prompt: "Heavy rain on a tin roof", seconds: 3 }));
 
 // The browser that LocAI's window is built on has to be able to play what was made.
-const files = http.createServer((q, r) => { if (q.url === "/") return r.end("<!doctype html>"); r.setHeader("content-type", { ".png": "image/png", ".webm": "video/webm", ".wav": "audio/wav" }[path.extname(q.url)] || "text/plain"); r.end(fs.readFileSync(path.join(root, "create/made", path.basename(q.url)))); });
+const files = http.createServer((q, r) => { if (q.url === "/") return r.end("<!doctype html>"); if (!list.some((c) => q.url === `/${c.file}`)) { r.statusCode = 404; return r.end(); } r.setHeader("content-type", { ".png": "image/png", ".webm": "video/webm", ".wav": "audio/wav" }[path.extname(q.url)] || "text/plain"); r.end(fs.readFileSync(path.join(root, "create/made", path.basename(q.url)))); });
 await new Promise((ok) => files.listen(0, "127.0.0.1", ok));
 const browser = await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : {}), page = await browser.newPage();
 await page.goto(`http://127.0.0.1:${files.address().port}/`);
@@ -61,7 +61,7 @@ for (const c of list) {
       const v = document.createElement("video"); v.muted = true; v.src = url; v.preload = "auto";
       await new Promise((ok, bad) => { v.onloadeddata = ok; v.onerror = () => bad(new Error(v.error?.message || "can't play")); });
       const frames = [];
-      for (const at of [0, 0.9]) { v.currentTime = Math.max(0.01, v.duration * at); await new Promise((ok) => { v.onseeked = ok; }); frames.push(small(v, v.videoWidth, v.videoHeight)); }
+      for (const at of [0, 0.9]) { v.currentTime = Math.max(0.01, (Number.isFinite(v.duration) ? v.duration : 1) * at); await new Promise((ok) => { v.onseeked = ok; }); frames.push(small(v, v.videoWidth, v.videoHeight)); }
       return { width: v.videoWidth, height: v.videoHeight, seconds: v.duration, frames };
     }
     const a = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await (await fetch(url)).arrayBuffer()), d = a.getChannelData(0);
