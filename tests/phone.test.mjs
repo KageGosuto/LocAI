@@ -57,8 +57,9 @@ test("chats with the computer's model, which reads and writes files there after 
   await p.locator(".composer >> text=Send").waitFor();
   await send('call write_file {"path":"new.txt","content":"from the phone"}');
   await p.click(".tool.waiting >> text=Allow >> nth=-1");
-  await until(() => fs.existsSync(path.join(root, "Notes", "new.txt")), "the file");
-  assert.equal(fs.readFileSync(path.join(root, "Notes", "new.txt"), "utf8"), "from the phone");
+  // The file is there a moment before its text is.
+  const made = path.join(root, "Notes", "new.txt");
+  await until(() => fs.existsSync(made) && fs.readFileSync(made, "utf8") === "from the phone", "the file and its text");
   await p.locator(".composer >> text=Send").waitFor(); await shot(p, "phone-chat");
   await p.click(".composer .access"); await p.waitForSelector("text=Do this in LocAI on the computer.");
   await p.click('[aria-label="Chats"]'); await p.waitForSelector(".drawer .chats li"); await shot(p, "phone-chats");
