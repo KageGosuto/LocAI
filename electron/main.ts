@@ -1,0 +1,67 @@
+// The desktop window. It starts the server in this process and shows its pages.
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell, Tray, nativeImage } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+let win: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let server: { port: number; url: string; close(): Promise<void> } | null = null;
+let quitting = false;
+
+const stateFile = () => path.join(app.getPath("userData"), "window.json");
+const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return { width: 1280, height: 820 }; } };
+const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
+
+function open() {
+  if (win) { win.show(); win.focus(); return; }
+  const s = readState();
+  win = new BrowserWindow({
+    ...s, minWidth: 860, minHeight: 560, show: false, icon: icon(), title: "LocAI", autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? "#17212b" : "#f3f6f8",
+    webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: process.platform !== "linux" },
+  });
+  if (s.maximized) win.maximize();
+  win.once("ready-to-show", () => win?.show());
+  win.on("close", () => { if (win) fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); });
+  win.on("closed", () => { win = null; });
+  const mine = `http://127.0.0.1:${server!.port}/`;
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: "deny" }; });
+  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(mine)) { e.preventDefault(); if (/^https?:/.test(url)) void shell.openExternal(url); } });
+  win.webContents.session.setPermissionRequestHandler((_w, p, done) => done(p === "clipboard-sanitized-write"));
+  void win.loadURL(server!.url);
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", open);
+  app.on("window-all-closed", () => { /* Training and the API keep going. Quit from the tray. */ });
+  app.on("activate", open);
+  app.on("before-quit", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    quitting = true;
+    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => app.quit());
+  });
+  void app.whenReady().then(async () => {
+    try {
+      Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]) : null);
+      const { startServer } = await import(pathToFileURL(path.join(__dirname, "server.mjs")).href);
+      const locked = safeStorage.isEncryptionAvailable();
+      server = await startServer({
+        dataDir: process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data"),
+        cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
+      });
+      ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] }); return r.filePaths[0] || null; });
+      ipcMain.handle("show-folder", (_e, p: string) => { if (typeof p === "string" && fs.existsSync(p) && fs.statSync(p).isDirectory()) void shell.openPath(p); });
+      open();
+      tray = new Tray(icon().resize({ width: 16, height: 16 }));
+      tray.setToolTip("LocAI");
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: open }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
+      tray.on("click", open);
+    } catch (e) {
+      dialog.showErrorBox("LocAI couldn't start", e instanceof Error ? e.message : String(e));
+      quitting = true;
+      app.quit();
+    }
+  });
+}

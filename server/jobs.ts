@@ -1,0 +1,88 @@
+// Long tasks: engine installs, training, exports and recipe runs share one table and one event stream.
+import { type ChildProcess, spawn } from "node:child_process";
+import { AppError, announce, bus, db, isWin, newId, notFound } from "./core.ts";
+
+export interface Job { id: string; kind: string; name: string; status: string; config: any; state: any; error?: string; created: number; finished?: number }
+const parse = (r: any): Job => ({ ...r, config: JSON.parse(r.config), state: JSON.parse(r.state), error: r.error ?? undefined, finished: r.finished ?? undefined });
+
+export function createJob(kind: string, name: string, config: unknown, state: unknown = {}) {
+  const id = newId();
+  db.prepare("INSERT INTO jobs(id,kind,name,status,config,state,created) VALUES(?,?,?,?,?,?,?)").run(id, kind, name, "running", JSON.stringify(config), JSON.stringify(state), Date.now());
+  announce("jobs");
+  return getJob(id);
+}
+export function getJob(id: string) {
+  const r = db.prepare("SELECT * FROM jobs WHERE id=?").get(id);
+  if (!r) throw notFound("That task");
+  return parse(r);
+}
+export const listJobs = (kind?: string) =>
+  (kind ? db.prepare("SELECT * FROM jobs WHERE kind=? ORDER BY created DESC").all(kind) : db.prepare("SELECT * FROM jobs ORDER BY created DESC LIMIT 200").all()).map(parse);
+
+export function patchJob(id: string, patch: { status?: string; state?: any; error?: string }) {
+  const j = getJob(id);
+  const status = patch.status ?? j.status;
+  const ended = ["done", "failed", "cancelled", "stopped"].includes(status);
+  const state = { ...j.state, ...patch.state };
+  db.prepare("UPDATE jobs SET status=?, state=?, error=?, finished=? WHERE id=?").run(status, JSON.stringify(state), patch.error ?? j.error ?? null, ended ? (j.finished ?? Date.now()) : null, id);
+  bus.emit(`job:${id}`, { type: "state", status, state, error: patch.error ?? j.error });
+  if (patch.status && patch.status !== j.status) announce("jobs");
+}
+export function addMetric(id: string, step: number, data: unknown) {
+  db.prepare("INSERT INTO metrics VALUES(?,?,?)").run(id, step, JSON.stringify(data));
+  bus.emit(`job:${id}`, { type: "metric", step, data });
+}
+export const metrics = (id: string) => (db.prepare("SELECT step, data FROM metrics WHERE job=? ORDER BY rowid").all(id) as any[]).map((m) => ({ step: m.step, ...JSON.parse(m.data) }));
+
+const logs = new Map<string, string[]>();
+export const jobLog = (id: string) => logs.get(id) || [];
+export function addLog(id: string, line: string) {
+  const l = logs.get(id) || [];
+  l.push(line.slice(0, 2000));
+  if (l.length > 1500) l.splice(0, 500);
+  logs.set(id, l);
+  bus.emit(`job:${id}`, { type: "log", line: line.slice(0, 2000) });
+}
+
+const children = new Set<ChildProcess>();
+export const childOf = new Map<string, ChildProcess>();
+export function track(c: ChildProcess) {
+  children.add(c);
+  c.once("exit", () => children.delete(c));
+  return c;
+}
+export function killTree(c: ChildProcess) {
+  if (c.exitCode !== null || !c.pid) return;
+  if (isWin) spawn("taskkill", ["/pid", String(c.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+  else { try { process.kill(-c.pid, "SIGKILL"); } catch { c.kill("SIGKILL"); } }
+}
+export const killAll = () => [...children].forEach(killTree);
+
+/** Runs a program, sending each output line to onLine. Rejects with the last lines when it fails. */
+export function runLines(file: string, args: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv; onLine?: (l: string) => void; jobId?: string; signal?: AbortSignal }) {
+  return new Promise<void>((ok, bad) => {
+    const c = track(spawn(file, args, { cwd: o.cwd, env: { ...process.env, ...o.env }, windowsHide: true, detached: !isWin, stdio: ["pipe", "pipe", "pipe"] }));
+    if (o.jobId) childOf.set(o.jobId, c);
+    const tail: string[] = [];
+    const feed = (s: NodeJS.ReadableStream) => {
+      let rest = "";
+      s.setEncoding("utf8" as any);
+      s.on("data", (d: string) => {
+        const lines = (rest + d).split(/\r?\n|\r/);
+        rest = lines.pop()!;
+        for (const l of lines) if (l.trim()) { tail.push(l); if (tail.length > 12) tail.shift(); o.onLine?.(l); }
+      });
+      s.on("end", () => { if (rest.trim()) { tail.push(rest); o.onLine?.(rest); } });
+    };
+    feed(c.stdout!); feed(c.stderr!);
+    c.stdin!.on("error", () => {});
+    const stop = () => killTree(c);
+    o.signal?.addEventListener("abort", stop, { once: true });
+    c.once("error", (e) => bad(new AppError(`${file} couldn't start. ${e.message}`)));
+    c.once("close", (code) => {
+      if (o.jobId) childOf.delete(o.jobId);
+      o.signal?.removeEventListener("abort", stop);
+      code === 0 ? ok() : bad(new AppError(tail.slice(-4).join("\n") || `The program stopped with code ${code}.`));
+    });
+  });
+}

@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as t from "../dist-test/testing.mjs";
+
+test("CSV keeps quotes, commas and line breaks inside fields", () => {
+  assert.deepEqual(t.parseCsv('q,a\r\n"one, ""two""","line\nbreak"\r\nx,\r\n'), [{ q: 'one, "two"', a: "line\nbreak" }, { q: "x", a: "" }]);
+});
+test("common dataset shapes are recognised", () => {
+  assert.deepEqual(t.detect([{ conversations: [{ from: "human", value: "hi" }] }]), { kind: "chat", messages: "conversations" });
+  assert.equal(t.detect([{ Instruction: "a", Output: "b" }]).assistant, "Output");
+  assert.equal(t.detect([{ foo: 1 }]), null);
+});
+test("rows become messages, and unusable rows are dropped", () => {
+  const chat = { kind: "chat", messages: "m" };
+  assert.deepEqual(t.convert({ m: [{ from: "human", value: "q" }, { from: "gpt", value: "a" }] }, chat).messages.map((x) => x.role), ["user", "assistant"]);
+  assert.equal(t.convert({ m: [{ from: "human", value: "q" }] }, chat), null);
+  assert.equal(t.convert({ q: "x", a: "" }, { kind: "columns", user: "q", assistant: "a" }), null);
+});
+test("quantization names are read from file names", () => {
+  for (const [f, q] of [["Qwen3-8B-UD-Q4_K_XL.gguf", "UD-Q4_K_XL"], ["m-Q8_0.gguf", "Q8_0"], ["a.IQ2_XXS.gguf", "IQ2_XXS"], ["a-BF16.gguf", "BF16"], ["a-Q4_K_M-00001-of-00003.gguf", "Q4_K_M"], ["plain.gguf", undefined]]) assert.equal(t.quantFromName(f), q, f);
+});
+const names = ["cudart-llama-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-13.5-x64.zip", "llama-b1-bin-win-cuda-12.4-x64.zip", "llama-b1-bin-win-cuda-13.5-x64.zip", "llama-b1-bin-win-cpu-x64.zip", "llama-b1-bin-win-cpu-arm64.zip", "llama-b1-bin-win-vulkan-x64.zip", "llama-b1-bin-ubuntu-x64.tar.gz", "llama-b1-bin-ubuntu-vulkan-x64.tar.gz"].map((name) => ({ name }));
+const hw = (o) => ({ platform: "win32", arch: "x64", cuda: 0, gpus: [], ram: 32e9, ...o });
+test("the engine build matches the computer", () => {
+  const pick = (h, w = "auto") => t.pickAssets(names, hw(h), w)?.assets.map((a) => a.name);
+  const nv = [{ vendor: "nvidia" }];
+  assert.deepEqual(pick({ gpus: nv, cuda: 13.6 }), [names[3].name, names[1].name]);
+  assert.deepEqual(pick({ gpus: nv, cuda: 12.8 }), [names[2].name, names[0].name]);
+  assert.deepEqual(pick({ gpus: nv, cuda: 11.8 }), [names[6].name]);
+  assert.deepEqual(pick({ gpus: [{ vendor: "amd" }] }), [names[6].name]);
+  assert.deepEqual(pick({}), [names[4].name]);
+  assert.deepEqual(pick({ platform: "linux" }), [names[7].name]);
+  assert.equal(t.pickAssets([], hw({}), "auto"), null);
+});
+test("broken tool arguments are repaired", () => {
+  for (const s of ['{"a":1}', '{"a":1,}', '```json\n{"a":1}\n```', '"{\\"a\\":1}"', '{"a":1', 'call: {"a":1} done']) assert.deepEqual(t.parseArgs(s), { a: 1 }, s);
+  assert.throws(() => t.parseArgs("nonsense"));
+});
+test("private addresses are blocked", () => {
+  for (const ip of ["127.0.0.1", "10.1.1.1", "172.20.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1"]) assert.ok(t.isPrivate(ip), ip);
+  for (const ip of ["8.8.8.8", "172.32.0.1", "2606:4700::1111"]) assert.ok(!t.isPrivate(ip), ip);
+});
+test("tool calls survive the round trip to the model", () => {
+  const w = t.toWire([{ role: "user", parts: [{ type: "text", text: "q" }] }, { role: "assistant", parts: [{ type: "text", text: "let me see" }, { type: "tool", id: "1", name: "n", args: "{}", result: "r" }, { type: "text", text: "done" }] }], false);
+  assert.deepEqual(w.map((m) => m.role), ["user", "assistant", "tool", "assistant"]);
+  assert.equal(w[1].tool_calls[0].id, w[2].tool_call_id);
+});
+test("recipes are checked before they run", () => {
+  const r = (steps) => ({ model: "m", steps, keep: [] });
+  t.checkRecipe(r([{ name: "a", kind: "write", prompt: "{{text}}" }, { name: "b", kind: "join", prompt: "{{a}}" }]), ["text"]);
+  assert.throws(() => t.checkRecipe(r([{ name: "a", kind: "write", prompt: "{{b}}" }]), ["text"]), /b/);
+  assert.equal(t.fill("{{ a }} and {{b}}", { a: 1, b: { c: 2 } }), '1 and {"c":2}');
+});
+test("text is split without losing any of it", () => {
+  const words = Array.from({ length: 2000 }, (_, i) => `w${i}`);
+  const got = new Set(t.split(words.join(" ")).join(" ").split(" "));
+  assert.ok(words.filter((w) => !got.has(w)).length === 0);
+});
+test("training settings are validated and survive YAML", () => {
+  const c = t.checkConfig({ model: "x", epochs: 2 });
+  assert.deepEqual(t.fromYaml(t.toYaml(c)), c);
+  assert.throws(() => t.checkConfig({ rank: 0 }), /Rank/);
+  assert.throws(() => t.checkConfig({ evalSteps: 5 }), /Testing/);
+  assert.throws(() => t.fromYaml("rank: many"));
+});
+test("memory fit", () => {
+  const card = { gpus: [{ vendor: "nvidia", total: 12e9 }] };
+  assert.equal(t.fit(5e9, hw(card)), "gpu"); assert.equal(t.fit(20e9, hw(card)), "split"); assert.equal(t.fit(90e9, hw(card)), "too-big"); assert.equal(t.fit(5e9, hw({})), "cpu");
+});
+test("search results and pages become plain text", () => {
+  const [h] = t.parseDuck('<h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa">A &amp; <b>B</b></a></h2><a class="result__snippet" href="x">Some <b>text</b></a>');
+  assert.deepEqual(h, { title: "A & B", url: "https://example.com/a", text: "Some text" });
+  assert.equal(t.htmlToText("<script>x</script><h1>T</h1><p>a&nbsp;b</p>"), "## T\na b");
+});

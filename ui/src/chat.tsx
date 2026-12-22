@@ -1,0 +1,214 @@
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, Wrench, X } from "lucide-react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
+import { Markdown } from "./markdown";
+import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
+
+export function ChatList() {
+  const { arg, go } = useApp();
+  const [q, setQ] = useState("");
+  const { data } = useData<any[]>(`chats?q=${encodeURIComponent(q)}`, ["chats"]);
+  const [gone, setGone] = useState<any>(null);
+  return <div className="chats grow">
+    <div className="row"><label className="search"><Search size={14} /><input type="search" placeholder="Search chats" aria-label="Search chats" value={q} onChange={(e) => setQ(e.target.value)} /></label><Icon label="New chat" onClick={() => go("chat")}><Plus size={17} /></Icon></div>
+    <ul>{data?.map((c) => <li key={c.id} className={c.id === arg ? "on" : ""}><a href={`#/chat/${c.id}`} aria-current={c.id === arg ? "page" : undefined}>{c.title}</a>
+      <Icon label={c.pinned ? "Unpin" : "Pin"} className={c.pinned ? "lit" : ""} onClick={() => void patch(`chats/${c.id}`, { pinned: !c.pinned })}><Pin size={13} /></Icon>
+      <Icon label="Delete chat" onClick={() => setGone(c)}><Trash2 size={13} /></Icon></li>)}</ul>
+    {gone && <Confirm title="Delete this chat?" text={`"${gone.title}" and its messages will be gone for good.`} action="Delete chat" close={() => setGone(null)} run={async () => { await del(`chats/${gone.id}`); if (arg === gone.id) go("chat"); }} />}
+  </div>;
+}
+
+const toolNames: [string, string][] = [["web_search", "Search the web"], ["read_page", "Read web pages"], ["run_python", "Run Python"], ["run_command", "Run commands"], ["mcp", "Connected tools"]];
+
+function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () => void }) {
+  const { status } = useApp();
+  const presets = useData<any[]>("presets");
+  const cols = useData<any[]>("collections", ["documents"]);
+  const s = o.sampling || {};
+  const sam = (k: string, v: number) => set({ ...o, sampling: { ...s, [k]: v } });
+  const [name, setName] = useState("");
+  const [, act] = useAction();
+  const flip = (k: string, list: string[] = []) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
+  return <aside className="options" aria-label="Chat options">
+    <header><h2>Chat options</h2><Icon label="Close options" onClick={close}><X size={17} /></Icon></header>
+    <Field label="Instructions" help="The model follows these for the whole chat."><textarea rows={4} value={o.system ?? status?.settings.systemPrompt ?? ""} onChange={(e) => set({ ...o, system: e.target.value })} /></Field>
+    <Switch label="Think before answering" help="For models that can reason step by step." on={o.thinking !== false} set={(b) => set({ ...o, thinking: b ? undefined : false })} />
+    <fieldset><legend>Tools</legend>{toolNames.map(([k, l]) => <Switch key={k} label={l} on={!!o.tools?.includes(k)} set={() => set({ ...o, tools: flip(k, o.tools) })} />)}<p className="help">Python and commands run on this computer with your permissions. LocAI asks you before each one unless you change that in Settings.</p></fieldset>
+    <fieldset><legend>Documents</legend>{cols.data?.length ? cols.data.map((c) => <Switch key={c.id} label={c.name} on={!!o.collections?.includes(c.id)} set={() => { const collections = flip(c.id, o.collections); set({ ...o, collections, tools: collections.length ? [...new Set([...(o.tools || []), "search_documents"])] : (o.tools || []).filter((t: string) => t !== "search_documents") }); }} />) : <p className="help">Add files on the Documents page to use them here.</p>}</fieldset>
+    <fieldset><legend>Sampling</legend><div className="grid2">
+      <Field label="Temperature"><Num value={s.temperature ?? 0.8} step={0.05} min={0} max={2} set={(v) => sam("temperature", v)} /></Field>
+      <Field label="Top P"><Num value={s.top_p ?? 0.95} step={0.05} min={0} max={1} set={(v) => sam("top_p", v)} /></Field>
+      <Field label="Top K"><Num value={s.top_k ?? 40} min={0} set={(v) => sam("top_k", v)} /></Field>
+      <Field label="Min P"><Num value={s.min_p ?? 0.05} step={0.01} min={0} max={1} set={(v) => sam("min_p", v)} /></Field>
+      <Field label="Repeat penalty"><Num value={s.repeat_penalty ?? 1} step={0.05} min={0} set={(v) => sam("repeat_penalty", v)} /></Field>
+      <Field label="Longest answer"><Num value={s.max_tokens ?? 0} min={0} step={256} set={(v) => sam("max_tokens", v)} /></Field>
+    </div><p className="help">0 tokens means no limit.</p></fieldset>
+    <Field label="Context length" help="How much of the chat the model keeps in view. Changing it reloads the model."><Num value={o.contextSize ?? status?.settings.contextSize ?? 8192} step={1024} min={0} set={(v) => set({ ...o, contextSize: v })} /></Field>
+    <fieldset><legend>Presets</legend>
+      {presets.data?.map((p) => <div className="row between" key={p.id}><button className="link" onClick={() => { set(p.options); toast(`Using ${p.name}`); }}>{p.name}</button><Icon label={`Delete ${p.name}`} onClick={() => act(async () => { await del(`presets/${p.id}`); await presets.reload(); })}><Trash2 size={13} /></Icon></div>)}
+      <form className="row" onSubmit={(e) => { e.preventDefault(); void act(async () => { await post("presets", { name, options: o }); setName(""); await presets.reload(); }, "Preset saved"); }}><input aria-label="Preset name" placeholder="Name these options" value={name} onChange={(e) => setName(e.target.value)} /><Button type="submit" disabled={!name.trim()}>Save</Button></form>
+    </fieldset>
+  </aside>;
+}
+
+function Tool({ p, answer }: { p: any; answer: (id: string, ok: boolean) => void }) {
+  let args: any = {};
+  try { args = JSON.parse(p.args); } catch { /* Shown as it came. */ }
+  const main = args.code || args.command || args.query || args.url || p.args;
+  const state: Record<string, string> = { waiting: "Waiting for you", running: "Running", done: "Done", failed: "Failed", declined: "Declined" };
+  return <div className={`tool ${p.status}`}>
+    <div className="row between"><span className="row"><Wrench size={14} />{p.label}</span><small>{state[p.status]}</small></div>
+    <pre>{main}</pre>
+    {p.status === "waiting" && <div className="row"><span className="grow">Let the model do this on your computer?</span><Button onClick={() => answer(p.id, false)}>Decline</Button><Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
+  </div>;
+}
+
+const Parts = memo(function Parts({ parts, live, answer }: { parts: any[]; live: boolean; answer: (id: string, ok: boolean) => void }) {
+  return <>{parts.map((p, i) => {
+    if (p.type === "text") return <Markdown key={i} text={p.text} />;
+    if (p.type === "reasoning") return <details key={i} className="think" open={live && i === parts.length - 1}><summary><Brain size={14} />{p.ms ? `Thought for ${Math.max(1, Math.round(p.ms / 1000))} s` : "Thinking"}</summary><div>{p.text}</div></details>;
+    if (p.type === "tool") return <Tool key={p.id} p={p} answer={answer} />;
+    return null;
+  })}</>;
+});
+
+const plain = (m: any) => m.parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n\n");
+const Msg = memo(function Msg({ m, sibs, live, on }: { m: any; sibs: any[]; live: boolean; on: any }) {
+  const [edit, setEdit] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const at = sibs.findIndex((s) => s.id === m.id);
+  const src = m.parts.find((p: any) => p.type === "sources");
+  return <article className={`msg ${m.role}`}>
+    {m.role === "assistant" && <div className="who">{m.meta.model}</div>}
+    {m.role === "user" ? <>
+      {m.parts.some((p: any) => p.type === "image" || p.type === "file") && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
+      {edit === null ? plain(m) && <div className="said">{plain(m)}</div> : <form className="edit" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { on.resend(m, edit); setEdit(null); } }}><textarea autoFocus aria-label="Edit message" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} /><div className="row end"><Button onClick={() => setEdit(null)}>Cancel</Button><Button kind="main" type="submit">Send edited message</Button></div></form>}
+    </> : <Parts parts={m.parts} live={live} answer={on.answer} />}
+    {live && !m.parts.length && <div className="wait"><span className="spin" />{on.loading ? "Loading the model" : "Starting"}</div>}
+    <Problem text={m.meta.error} />
+    {src && <details className="sources"><summary>{src.items.length} passages from your documents</summary>{src.items.map((s: any, i: number) => <div key={i}><b>{s.name}</b><p>{s.text}</p></div>)}</details>}
+    {!live && <div className="acts">
+      {sibs.length > 1 && <span className="row"><Icon label="Previous version" disabled={at === 0} onClick={() => on.show(sibs[at - 1])}><ChevronLeft size={14} /></Icon>{at + 1} of {sibs.length}<Icon label="Next version" disabled={at === sibs.length - 1} onClick={() => on.show(sibs[at + 1])}><ChevronRight size={14} /></Icon></span>}
+      <Icon label="Copy" onClick={() => void navigator.clipboard.writeText(plain(m)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? <Check size={14} /> : <Copy size={14} />}</Icon>
+      {m.role === "user" ? <Icon label="Edit" onClick={() => setEdit(plain(m))}><Pencil size={14} /></Icon> : <Icon label="Answer again" onClick={() => on.retry(m)}><RefreshCw size={14} /></Icon>}
+      {m.role === "assistant" && m.meta.output > 0 && <small>{m.meta.speed ? `${m.meta.speed.toFixed(m.meta.speed < 10 ? 1 : 0)} tokens per second, ` : ""}{m.meta.output} tokens{m.meta.stopped ? ", stopped" : m.meta.finish === "length" ? ", cut off at the length limit" : ""}</small>}
+    </div>}
+  </article>;
+});
+
+interface File2 { name: string; type: string; data: string; preview?: string }
+export function ChatPage() {
+  const { arg, go, status } = useApp();
+  const [chat, setChat] = useState<any>(null);
+  const [draft, setDraft] = useState({ model: localStorage.getItem("model") || "", options: {} as any });
+  const [text, setText] = useState("");
+  const [files, setFiles] = useState<File2[]>([]);
+  const [run, setRun] = useState("");
+  const [panel, setPanel] = useState(false);
+  const [sending, act] = useAction();
+  const stream = useRef<EventSource | null>(null);
+  const open = useRef("");
+  const model = chat?.model ?? draft.model, options = chat?.options ?? draft.options;
+
+  const watch = useCallback((id: string) => {
+    stream.current?.close();
+    setRun(id);
+    const es = (stream.current = new EventSource(`/api/runs/${id}`));
+    let over = false, dirty = false;
+    let parts: any[] = [], msg: any = null;
+    const paint = () => { dirty = false; if (msg) { const m = { ...msg, parts: parts.map((p) => ({ ...p })) }; setChat((c: any) => c && { ...c, messages: c.messages.some((x: any) => x.id === m.id) ? c.messages.map((x: any) => (x.id === m.id ? m : x)) : [...c.messages, m] }); } };
+    es.onmessage = (ev) => {
+      const e = JSON.parse(ev.data);
+      if (e.type === "start") { msg = e.message; parts = []; }
+      else if (e.type === "delta") { const p = (parts[e.index] ??= { type: e.kind, text: "" }); p.text += e.text; }
+      else if (e.type === "part") parts[e.index] = e.part;
+      else if (e.type === "end") { msg = e.message; parts = e.message.parts; over = true; es.close(); setRun(""); }
+      if (!dirty) { dirty = true; over ? paint() : requestAnimationFrame(paint); }
+    };
+    es.onerror = () => { es.close(); if (!over) { setRun(""); void get(`chats/${open.current}`).then((c) => { setChat(c); if (c.run) setTimeout(() => watch(c.run), 800); }).catch(() => {}); } };
+  }, []);
+
+  useEffect(() => {
+    if (open.current === arg && arg) return;
+    open.current = arg;
+    stream.current?.close(); setRun("");
+    if (!arg) return setChat(null);
+    void get(`chats/${arg}`).then((c) => { if (open.current !== arg) return; setChat(c); if (c.run) watch(c.run); }).catch((e) => { toast(e.message, true); go("chat"); });
+  }, [arg, go, watch]);
+  useEffect(() => () => stream.current?.close(), []);
+
+  const save = useRef<any>(0);
+  const setOptions = (o: any) => {
+    if (!chat) return setDraft((d) => ({ ...d, options: o }));
+    setChat((c: any) => ({ ...c, options: o }));
+    clearTimeout(save.current);
+    save.current = setTimeout(() => void patch(`chats/${chat.id}`, { options: o }).catch((e) => toast(e.message, true)), 300);
+  };
+  const setModel = (m: string) => { localStorage.setItem("model", m); setDraft((d) => ({ ...d, model: m })); if (chat) { setChat({ ...chat, model: m }); void patch(`chats/${chat.id}`, { model: m }); } };
+
+  const post2 = useCallback(async (id: string, body: any) => {
+    const r = await post(`chats/${id}/send`, body);
+    setChat((c: any) => c && { ...c, leaf: r.answer.id, messages: [...c.messages.filter((m: any) => m.id !== r.user.id), r.user, r.answer] });
+    watch(r.run);
+  }, [watch]);
+  const send = () => act(async () => {
+    if (!text.trim() && !files.length) return;
+    let id = chat?.id;
+    if (!id) {
+      if (!model) throw new Error("Choose a model first.");
+      id = (await post("chats", { model, options })).id;
+      const c = await get(`chats/${id}`);
+      open.current = id;
+      setChat(c);
+      go("chat", id);
+    } else { clearTimeout(save.current); await patch(`chats/${id}`, { options }); }
+    await post2(id, { text, attachments: files.map(({ preview, ...f }) => f) });
+    setText(""); setFiles([]);
+  });
+
+  const path = useMemo(() => {
+    if (!chat) return [];
+    const by = new Map<string, any>(chat.messages.map((m: any) => [m.id, m]));
+    const out: any[] = [];
+    for (let m = by.get(chat.leaf); m; m = by.get(m.parent)) out.unshift(m);
+    return out;
+  }, [chat]);
+  const kids = useMemo(() => { const k = new Map<string, any[]>(); chat?.messages.forEach((m: any) => { const key = `${m.parent}`; k.set(key, [...(k.get(key) || []), m]); }); return k; }, [chat]);
+  const loading = status?.loaded.some((l: any) => l.status === "loading") || (model.startsWith("local:") && !status?.loaded.some((l: any) => `local:${l.id}` === model));
+  const latest = useRef<any>(null);
+  latest.current = { chat, run, kids };
+  const on = useMemo(() => ({
+    loading,
+    answer: (call2: string, ok: boolean) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok }).catch((e) => toast(e.message, true)),
+    retry: (m: any) => void post2(latest.current.chat.id, { retry: m.id }).catch((e) => toast(e.message, true)),
+    resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent }).catch((e) => toast(e.message, true)),
+    show: (m: any) => { let leaf = m; for (let k; (k = latest.current.kids.get(leaf.id)); ) leaf = k.at(-1); setChat((c: any) => ({ ...c, leaf: leaf.id })); void patch(`chats/${latest.current.chat.id}`, { leaf: leaf.id }); },
+  }), [loading, post2]);
+
+  // Follow the answer unless the person has scrolled up to read.
+  const box = useRef<HTMLDivElement>(null), stick = useRef(true);
+  useLayoutEffect(() => { const b = box.current; if (b && stick.current) b.scrollTop = b.scrollHeight; }, [path]);
+  useEffect(() => { stick.current = true; }, [arg, run]);
+
+  const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
+  const noEngine = status && !status.engine && !model.startsWith("provider:");
+  const tools = (options.tools || []).length;
+  return <main className={`chat ${panel ? "with-panel" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+    <header className="top"><ModelPicker value={model} set={setModel} /><span className="grow" />
+      {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
+      <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon></header>
+    <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
+      {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} on={on} />)}</div>
+        : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : model.startsWith("provider:") ? "This model runs on an outside service, so your messages leave this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
+    </div>
+    <form className="composer" onSubmit={(e) => { e.preventDefault(); if (!run) void send(); }}>
+      {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
+      <textarea rows={1} aria-label="Message" placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
+      <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
+        <button type="button" className="link" onClick={() => setPanel(true)}>{tools ? `${tools} ${tools === 1 ? "tool" : "tools"} on` : "Tools off"}</button><span className="grow" />
+        {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
+    </form>
+    {panel && <Options o={options} set={setOptions} close={() => setPanel(false)} />}
+  </main>;
+}

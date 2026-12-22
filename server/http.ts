@@ -1,0 +1,119 @@
+// A small router with JSON bodies, uploads and server-sent events.
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { AppError, errText } from "./core.ts";
+
+export interface Ctx {
+  req: IncomingMessage;
+  res: ServerResponse;
+  params: Record<string, string>;
+  query: URLSearchParams;
+  json<T = any>(): Promise<T>;
+  raw(limit?: number): Promise<Buffer>;
+}
+type Handler = (c: Ctx) => unknown | Promise<unknown>;
+interface Route { method: string; parts: string[]; handler: Handler }
+
+export class Router {
+  routes: Route[] = [];
+  on(spec: string, handler: Handler) {
+    const [method, p] = spec.split(" ");
+    this.routes.push({ method, parts: p.split("/").filter(Boolean), handler });
+    return this;
+  }
+  match(method: string, pathname: string) {
+    const parts = pathname.split("/").filter(Boolean);
+    for (const r of this.routes) {
+      if (r.method !== method || r.parts.length !== parts.length) continue;
+      const params: Record<string, string> = {};
+      if (r.parts.every((p, i) => (p[0] === ":" ? ((params[p.slice(1)] = decodeURIComponent(parts[i])), true) : p === parts[i]))) return { handler: r.handler, params };
+    }
+    return null;
+  }
+}
+
+export async function readBody(req: IncomingMessage, limit = 32e6) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) throw new AppError(`That is larger than the ${Math.round(limit / 1e6)} MB limit.`, 413);
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
+export function sendJson(res: ServerResponse, status: number, body: unknown) {
+  if (res.headersSent) return void res.end();
+  const text = JSON.stringify(body ?? null);
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(text);
+}
+
+export function sse(res: ServerResponse) {
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+  const beat = setInterval(() => res.write(": \n\n"), 15000);
+  const closed: (() => void)[] = [];
+  res.on("close", () => {
+    clearInterval(beat);
+    closed.forEach((f) => f());
+  });
+  return {
+    send: (data: unknown) => void res.write(`data: ${JSON.stringify(data)}\n\n`),
+    end: () => res.end(),
+    onClose: (f: () => void) => void closed.push(f),
+  };
+}
+
+export async function dispatch(router: Router, req: IncomingMessage, res: ServerResponse, url: URL) {
+  const hit = router.match(req.method || "GET", url.pathname);
+  if (!hit) return sendJson(res, 404, { error: "There is nothing at this address." });
+  const ctx: Ctx = {
+    req, res, params: hit.params, query: url.searchParams,
+    raw: (limit) => readBody(req, limit),
+    json: async () => {
+      if (!/application\/json/.test(req.headers["content-type"] || "")) throw new AppError("Send this request as JSON.", 415);
+      try {
+        return JSON.parse((await readBody(req)).toString() || "{}");
+      } catch (e) {
+        if (e instanceof AppError) throw e;
+        throw new AppError("The request body is not valid JSON.");
+      }
+    },
+  };
+  try {
+    const out = await hit.handler(ctx);
+    if (!res.headersSent && !res.writableEnded) sendJson(res, 200, out ?? { ok: true });
+  } catch (e) {
+    const status = e instanceof AppError ? e.status : 500;
+    if (status === 500) console.error(e);
+    sendJson(res, status, { error: errText(e) });
+  }
+}
+
+const types: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
+  ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".ico": "image/x-icon",
+};
+const csp = "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+export function serveStatic(root: string, pathname: string, res: ServerResponse) {
+  let file = path.join(root, path.normalize(decodeURIComponent(pathname)));
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, "index.html");
+  if (!fs.existsSync(file)) return sendJson(res, 404, { error: "The interface files are missing. Install LocAI again." });
+  res.writeHead(200, {
+    "content-type": types[path.extname(file)] || "application/octet-stream", "content-security-policy": csp,
+    "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
+    "cache-control": file.includes(`${path.sep}assets${path.sep}`) ? "public, max-age=31536000, immutable" : "no-store",
+  });
+  fs.createReadStream(file).pipe(res);
+}
+
+export const listen = (server: http.Server, port: number, host: string) =>
+  new Promise<number>((ok, bad) => {
+    server.once("error", bad);
+    server.listen(port, host, () => {
+      server.off("error", bad);
+      ok((server.address() as { port: number }).port);
+    });
+  });

@@ -1,0 +1,170 @@
+// Shared plumbing: data folder, errors, database, settings, secrets and the event bus.
+import { DatabaseSync } from "node:sqlite";
+import { EventEmitter } from "node:events";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export class AppError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+export const notFound = (what: string) => new AppError(`${what} was not found.`, 404);
+export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const newId = (prefix = "") => prefix + randomBytes(8).toString("hex");
+export const isWin = process.platform === "win32";
+export const exe = (name: string) => (isWin ? `${name}.exe` : name);
+
+export interface Cipher {
+  encrypt(text: string): string;
+  decrypt(text: string): string;
+}
+
+export interface Settings {
+  modelFolders: string[];
+  searchOtherApps: boolean;
+  maxLoadedModels: number;
+  engineVariant: string;
+  contextSize: number;
+  gpuLayers: number;
+  flashAttention: "auto" | "on" | "off";
+  cacheType: "f16" | "q8_0" | "q4_0";
+  threads: number;
+  extraArgs: string;
+  lanEnabled: boolean;
+  lanPort: number;
+  searchUrl: string;
+  toolPolicy: Record<string, "allow" | "ask" | "off">;
+  systemPrompt: string;
+  theme: "system" | "light" | "dark";
+  hfEndpoint: string;
+}
+const defaults: Settings = {
+  modelFolders: [],
+  searchOtherApps: true,
+  maxLoadedModels: 2,
+  engineVariant: "auto",
+  contextSize: 8192,
+  gpuLayers: -1,
+  flashAttention: "auto",
+  cacheType: "f16",
+  threads: 0,
+  extraArgs: "",
+  lanEnabled: false,
+  lanPort: 8790,
+  searchUrl: "",
+  toolPolicy: { web_search: "allow", read_page: "allow", search_documents: "allow", run_python: "ask", run_command: "ask", mcp: "ask" },
+  systemPrompt: "",
+  theme: "system",
+  hfEndpoint: process.env.HF_ENDPOINT || "https://huggingface.co",
+};
+
+export let dataDir = "";
+export let db: DatabaseSync;
+export const bus = new EventEmitter();
+bus.setMaxListeners(200);
+/** Tells every open window that something changed, so it can refetch. */
+export const announce = (topic: string, data: unknown = null) => bus.emit("event", { topic, data });
+
+let cipher: Cipher = {
+  encrypt: (t) => "plain:" + Buffer.from(t).toString("base64"),
+  decrypt: (t) => Buffer.from(t.replace(/^plain:/, ""), "base64").toString(),
+};
+
+export const dir = (...parts: string[]) => {
+  const p = path.join(dataDir, ...parts);
+  fs.mkdirSync(p, { recursive: true });
+  return p;
+};
+
+export function openCore(folder: string, c?: Cipher) {
+  dataDir = folder;
+  fs.mkdirSync(folder, { recursive: true });
+  if (c) cipher = c;
+  db = new DatabaseSync(path.join(folder, "locai.db"));
+  db.exec(`
+    PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS secrets(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS chats(
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, options TEXT NOT NULL DEFAULT '{}',
+      leaf TEXT, pinned INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS messages(
+      id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, parent TEXT,
+      role TEXT NOT NULL, parts TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', created INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat);
+    CREATE TABLE IF NOT EXISTS presets(id TEXT PRIMARY KEY, name TEXT NOT NULL, options TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS providers(id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]');
+    CREATE TABLE IF NOT EXISTS mcp(id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS documents(
+      id TEXT PRIMARY KEY, collection TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, chars INTEGER NOT NULL, chunks INTEGER NOT NULL, created INTEGER NOT NULL);
+    CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(text, document UNINDEXED, collection UNINDEXED, position UNINDEXED, tokenize='porter unicode61');
+    CREATE TABLE IF NOT EXISTS datasets(id TEXT PRIMARY KEY, name TEXT NOT NULL, info TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS recipes(id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS jobs(
+      id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, config TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT '{}', error TEXT, created INTEGER NOT NULL, finished INTEGER);
+    CREATE TABLE IF NOT EXISTS metrics(job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, step INTEGER NOT NULL, data TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS metrics_job ON metrics(job, step);
+    CREATE TABLE IF NOT EXISTS downloads(id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS gguf_cache(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, info TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS requests(
+      id INTEGER PRIMARY KEY, at INTEGER NOT NULL, path TEXT NOT NULL, model TEXT, status INTEGER NOT NULL,
+      ms INTEGER NOT NULL, input INTEGER, output INTEGER, source TEXT);
+    UPDATE jobs SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('running','queued','stopping');
+  `);
+}
+
+export const kvGet = <T>(key: string, fallback: T): T => {
+  const row = db.prepare("SELECT value FROM kv WHERE key=?").get(key) as { value: string } | undefined;
+  return row ? JSON.parse(row.value) : fallback;
+};
+export const kvSet = (key: string, value: unknown) =>
+  void db.prepare("INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, JSON.stringify(value));
+
+export const settings = (): Settings => {
+  const saved = kvGet<Partial<Settings>>("settings", {});
+  return { ...defaults, ...saved, toolPolicy: { ...defaults.toolPolicy, ...saved.toolPolicy } };
+};
+export function saveSettings(patch: Partial<Settings>) {
+  const clean: Record<string, unknown> = { ...kvGet("settings", {}) };
+  for (const key of Object.keys(defaults) as (keyof Settings)[]) {
+    if (!(key in patch)) continue;
+    if (typeof patch[key] !== typeof defaults[key]) throw new AppError(`The value for ${key} has the wrong type.`);
+    clean[key] = patch[key];
+  }
+  kvSet("settings", clean);
+  announce("settings");
+  return settings();
+}
+
+export const secretSet = (key: string, value: string) =>
+  value
+    ? void db.prepare("INSERT INTO secrets VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, cipher.encrypt(value))
+    : void db.prepare("DELETE FROM secrets WHERE key=?").run(key);
+export const secretGet = (key: string) => {
+  const row = db.prepare("SELECT value FROM secrets WHERE key=?").get(key) as { value: string } | undefined;
+  if (!row) return "";
+  try {
+    return cipher.decrypt(row.value);
+  } catch {
+    return ""; // Encrypted by another Windows account or machine.
+  }
+};
+
+export const fmtBytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+export const home = os.homedir();
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Resolves name inside root and refuses anything that would escape it. */
+export function safeJoin(root: string, name: string) {
+  const full = path.resolve(root, name);
+  if (full !== path.resolve(root) && !full.startsWith(path.resolve(root) + path.sep)) throw new AppError("That path is outside the allowed folder.");
+  return full;
+}

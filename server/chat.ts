@@ -1,0 +1,260 @@
+// Chats are trees of messages. An answer is produced by a run, which keeps going if the window closes.
+import { EventEmitter } from "node:events";
+import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
+import { extractText, searchDocuments } from "./knowledge.ts";
+import { modelSees, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
+import { availableTools, needsApproval, runTool, type ToolSpec } from "./tools.ts";
+
+export type Part =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string; ms?: number }
+  | { type: "image"; url: string; name: string }
+  | { type: "file"; name: string; text: string }
+  | { type: "sources"; items: { name: string; text: string }[] }
+  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string };
+export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
+export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; tools?: string[]; collections?: string[]; contextSize?: number; gpuLayers?: number }
+
+const asMessage = (r: any): Message => ({ ...r, parts: JSON.parse(r.parts), meta: JSON.parse(r.meta) });
+const asChat = (r: any) => ({ ...r, pinned: !!r.pinned, options: JSON.parse(r.options) as ChatOptions });
+
+export function listChats(q = "") {
+  if (!q.trim()) return db.prepare("SELECT id,title,model,pinned,updated FROM chats ORDER BY pinned DESC, updated DESC LIMIT 500").all();
+  const like = `%${q.trim().replace(/[\\%_]/g, "\\$&")}%`;
+  return db.prepare("SELECT id,title,model,pinned,updated FROM chats c WHERE title LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM messages m WHERE m.chat=c.id AND m.parts LIKE ? ESCAPE '\\') ORDER BY pinned DESC, updated DESC LIMIT 200").all(like, like);
+}
+export function getChat(id: string): any & { messages: Message[]; options: ChatOptions } {
+  const r = db.prepare("SELECT * FROM chats WHERE id=?").get(id);
+  if (!r) throw notFound("That chat");
+  return { ...asChat(r), messages: (db.prepare("SELECT * FROM messages WHERE chat=? ORDER BY created, rowid").all(id) as any[]).map(asMessage), run: [...runs.values()].find((x) => x.chat === id && !x.done)?.id };
+}
+export function createChat(b: { model?: string; options?: ChatOptions }) {
+  const id = newId();
+  db.prepare("INSERT INTO chats(id,title,model,options,created,updated) VALUES(?,?,?,?,?,?)").run(id, "New chat", b.model || null, JSON.stringify(b.options || {}), Date.now(), Date.now());
+  announce("chats");
+  return { id };
+}
+export function patchChat(id: string, b: any) {
+  const c = getChat(id);
+  if (b.leaf && !c.messages.some((m: Message) => m.id === b.leaf)) throw notFound("That message");
+  db.prepare("UPDATE chats SET title=?, model=?, options=?, leaf=?, pinned=? WHERE id=?").run(String(b.title ?? c.title).slice(0, 200), b.model ?? c.model, JSON.stringify(b.options ?? c.options), b.leaf ?? c.leaf, Number(b.pinned ?? c.pinned), id);
+  announce("chats");
+}
+export function deleteChat(id: string) {
+  for (const r of runs.values()) if (r.chat === id) r.ctl.abort();
+  db.prepare("DELETE FROM chats WHERE id=?").run(id);
+  announce("chats");
+}
+const pathTo = (all: Message[], leaf: string | null) => {
+  const by = new Map(all.map((m) => [m.id, m]));
+  const out: Message[] = [];
+  for (let m = leaf ? by.get(leaf) : undefined; m; m = m.parent ? by.get(m.parent) : undefined) out.unshift(m);
+  return out;
+};
+const addMessage = (m: Message) => {
+  db.prepare("INSERT INTO messages VALUES(?,?,?,?,?,?,?)").run(m.id, m.chat, m.parent, m.role, JSON.stringify(m.parts), JSON.stringify(m.meta), m.created);
+  db.prepare("UPDATE chats SET leaf=?, updated=? WHERE id=?").run(m.id, Date.now(), m.chat);
+};
+
+export function exportChat(id: string, format: string) {
+  const c = getChat(id);
+  const msgs = pathTo(c.messages, c.leaf);
+  if (format === "json") return JSON.stringify({ title: c.title, model: refName(c.model), messages: msgs.map((m) => ({ role: m.role, parts: m.parts })) }, null, 2);
+  return `# ${c.title}\n\n` + msgs.map((m) => `## ${m.role === "user" ? "You" : m.meta.model || "Model"}\n\n${m.parts.map((p) => (p.type === "text" ? p.text : p.type === "tool" ? `> ${p.label}\n>\n> \`${p.args.replace(/\s+/g, " ").slice(0, 300)}\`` : p.type === "file" || p.type === "image" ? `*Attached: ${p.name}*` : "")).filter(Boolean).join("\n\n")}`).join("\n\n");
+}
+
+/** Turns stored messages into the format models expect, including past tool calls. */
+export function toWire(msgs: Message[], vision: boolean) {
+  const out: any[] = [];
+  for (const m of msgs) {
+    if (m.role === "user") {
+      const text = m.parts.map((p) => {
+        if (p.type === "text") return p.text;
+        if (p.type === "file") return `<file name="${p.name}">\n${p.text}\n</file>`;
+        if (p.type === "sources") return `Passages from the user's documents that may help:\n\n${p.items.map((s) => `[${s.name}]\n${s.text}`).join("\n\n")}`;
+        return p.type === "image" && !vision ? `[Image "${p.name}" was attached, but this model can't see images.]` : "";
+      }).filter(Boolean).join("\n\n");
+      const images = vision ? m.parts.filter((p) => p.type === "image") : [];
+      out.push({ role: "user", content: images.length ? [...images.map((p: any) => ({ type: "image_url", image_url: { url: p.url } })), { type: "text", text }] : text });
+      continue;
+    }
+    // Each stretch of text followed by calls is one assistant turn.
+    let text = "", calls: Extract<Part, { type: "tool" }>[] = [];
+    const flush = () => {
+      if (!text && !calls.length) return;
+      out.push({ role: "assistant", content: text, ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } })) } : {}) });
+      for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result ?? "This call was stopped before it finished." });
+      text = ""; calls = [];
+    };
+    for (const p of m.parts) {
+      if (p.type === "tool") calls.push(p);
+      else if (p.type === "text" || p.type === "reasoning") { if (calls.length) flush(); if (p.type === "text") text += p.text; }
+    }
+    flush();
+  }
+  return out;
+}
+const validJson = (s: string) => { try { JSON.parse(s); return s; } catch { return "{}"; } };
+
+/** Small models often wrap or slightly break their arguments, so repair the common cases. */
+export function parseArgs(raw: string): any {
+  const tries = [raw, raw.replace(/^[^{]*?(\{[\s\S]*\})[^}]*$/, "$1"), raw.replace(/```(?:json)?/g, "").trim(), raw.replace(/,\s*([}\]])/g, "$1"), `${raw}}`, `${raw}"}`];
+  for (const t of tries) { try { const v = JSON.parse(t || "{}"); if (typeof v === "string") return parseArgs(v); if (v && typeof v === "object") return v; } catch { /* Try the next repair. */ } }
+  throw new AppError("The model's tool call isn't valid JSON. Send the arguments again as one JSON object.");
+}
+
+export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void> }
+const runs = new Map<string, Run>();
+export const getRun = (id: string) => { const r = runs.get(id); if (!r) throw notFound("That answer"); return r; };
+function newRun(chat: string): Run {
+  const run: Run = { id: newId(), chat, events: [], bus: new EventEmitter(), ctl: new AbortController(), done: false, waiting: new Map() };
+  runs.set(run.id, run);
+  return run;
+}
+const emit = (r: Run, e: any) => {
+  const last = r.events.at(-1);
+  // Join neighbouring pieces so that a window which reconnects doesn't replay thousands of events.
+  if (e.type === "delta" && last?.type === "delta" && last.kind === e.kind && last.index === e.index) last.text += e.text;
+  else r.events.push({ ...e });
+  r.bus.emit("event", e);
+};
+const finish = (r: Run) => { r.done = true; r.bus.emit("end"); setTimeout(() => runs.delete(r.id), 60000); };
+export function approve(id: string, call: string, ok: boolean) {
+  const f = getRun(id).waiting.get(call);
+  if (!f) throw new AppError("That request was already answered.");
+  f(ok);
+}
+export const stopAllRuns = () => runs.forEach((r) => r.ctl.abort());
+
+export interface Attachment { name: string; type: string; data: string }
+export async function attachmentParts(list: Attachment[] = []): Promise<Part[]> {
+  return Promise.all(list.map(async (a): Promise<Part> => {
+    const data = Buffer.from(a.data, "base64");
+    if (/^image\/(png|jpeg|gif|webp)$/.test(a.type)) return { type: "image", name: a.name, url: `data:${a.type};base64,${a.data}` };
+    return { type: "file", name: a.name, text: await extractText(a.name, data) };
+  }));
+}
+
+/** Adds a user message (or reuses one, when retrying) and starts an answer. */
+export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string }) {
+  const chat = getChat(chatId);
+  if (chat.run) throw new AppError("This chat is still answering. Stop it first.");
+  if (!chat.model) throw new AppError("Choose a model first.");
+  let user: Message;
+  if (b.retry) {
+    const target = chat.messages.find((m: Message) => m.id === b.retry);
+    const parent = target && (target.role === "user" ? target : chat.messages.find((m: Message) => m.id === target.parent));
+    if (!parent) throw notFound("That message");
+    user = parent;
+  } else {
+    const parts = await attachmentParts(b.attachments);
+    if (b.text?.trim()) parts.push({ type: "text", text: b.text });
+    if (!parts.length) throw new AppError("Write a message first.");
+    const ids = chat.options.collections || [];
+    if (ids.length && b.text) {
+      const hits = searchDocuments(b.text, ids, 5);
+      if (hits.length) parts.push({ type: "sources", items: hits.map((h) => ({ name: h.name, text: h.text })) });
+    }
+    user = { id: newId(), chat: chatId, parent: b.parent === undefined ? chat.leaf : b.parent, role: "user", parts, meta: {}, created: Date.now() };
+    addMessage(user);
+    if (chat.title === "New chat") patchChat(chatId, { title: (b.text || b.attachments?.[0]?.name || "New chat").replace(/\s+/g, " ").trim().slice(0, 60) });
+  }
+  const history = pathTo(getChat(chatId).messages, user.id);
+  const answer: Message = { id: newId(), chat: chatId, parent: user.id, role: "assistant", parts: [], meta: { model: refName(chat.model) }, created: Date.now() };
+  addMessage(answer);
+  const run = newRun(chatId);
+  emit(run, { type: "start", message: answer });
+  void answerLoop(run, chat.model, chat.options, history, answer);
+  announce("chats");
+  return { run: run.id, user, answer };
+}
+
+async function answerLoop(run: Run, model: string, o: ChatOptions, history: Message[], answer: Message) {
+  const store = () => db.prepare("UPDATE messages SET parts=?, meta=? WHERE id=?").run(JSON.stringify(answer.parts), JSON.stringify(answer.meta), answer.id);
+  const autosave = setInterval(store, 3000);
+  let output = 0;
+  try {
+    const vision = modelSees(model);
+    const specs = await availableTools(o.tools || [], !!o.collections?.length);
+    const tools = specs.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+    const system = [o.system ?? settings().systemPrompt, tools.length ? `Today is ${new Date().toDateString()}.` : ""].filter(Boolean).join("\n\n");
+    for (let round = 0; round < 25; round++) {
+      let part: any = null, began = 0;
+      const push = (type: "text" | "reasoning", text: string) => {
+        if (part?.type !== type) {
+          if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.length - 1, part: { ...part } }); }
+          part = { type, text: "" };
+          began = Date.now();
+          answer.parts.push(part);
+        }
+        part.text += text;
+        emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
+      };
+      const res = await stream(
+        { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...toWire([...history, answer], vision)], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
+        (d) => { if (d.reasoning) push("reasoning", d.reasoning); if (d.text) push("text", d.text); },
+      );
+      if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.length - 1, part: { ...part } }); }
+      output += res.output || 0;
+      Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
+      if (!res.calls.length) break;
+      await Promise.all(res.calls.map((c) => oneCall(run, answer, specs, c, o)));
+      store();
+      if (round === 24) answer.meta.error = "The model reached the limit of 25 rounds of tool use.";
+    }
+  } catch (e) {
+    if (run.ctl.signal.aborted) answer.meta.stopped = true;
+    else answer.meta.error = errText(e);
+    for (const p of answer.parts) if (p.type === "tool" && (p.status === "running" || p.status === "waiting")) { p.status = "failed"; p.result ??= "Stopped."; }
+  } finally {
+    clearInterval(autosave);
+    store();
+    emit(run, { type: "end", message: answer });
+    finish(run);
+    announce("chats");
+  }
+}
+
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions) {
+  const t = specs.find((s) => s.name === c.name);
+  const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: c.name, label: t?.label || c.name, args: c.args, status: "running" };
+  const index = answer.parts.push(p) - 1;
+  const show = () => emit(run, { type: "part", index, part: { ...p } });
+  try {
+    if (!t) throw new AppError(`There is no tool called ${c.name}. Available: ${specs.map((s) => s.name).join(", ")}.`);
+    const args = parseArgs(c.args);
+    p.args = JSON.stringify(args);
+    if (needsApproval(t)) {
+      p.status = "waiting";
+      show();
+      const ok = await new Promise<boolean>((yes, no) => {
+        run.waiting.set(c.id, yes);
+        run.ctl.signal.addEventListener("abort", () => no(new Error("Stopped.")), { once: true });
+      }).finally(() => run.waiting.delete(c.id));
+      if (!ok) { p.status = "declined"; p.result = "The user declined this call. Don't repeat it. Continue without it or ask what they prefer."; return; }
+      p.status = "running";
+    }
+    show();
+    p.result = await runTool(t, args, { chat: run.chat, collections: o.collections || [], signal: run.ctl.signal });
+    p.status = "done";
+  } catch (e) {
+    p.status = "failed";
+    p.result = errText(e);
+    if (run.ctl.signal.aborted) throw e;
+  } finally { show(); }
+}
+
+/** A one-off answer that isn't saved, used by the Compare page. */
+export function quick(b: { model: string; messages: any[]; sampling?: Sampling; system?: string; thinking?: boolean }) {
+  const run = newRun("");
+  void (async () => {
+    try {
+      const messages = [...(b.system ? [{ role: "system", content: b.system }] : []), ...b.messages];
+      const r = await stream({ model: b.model, messages, sampling: b.sampling, thinking: b.thinking, signal: run.ctl.signal }, (d) => emit(run, { type: "delta", kind: d.reasoning ? "reasoning" : "text", index: 0, text: d.reasoning || d.text }));
+      emit(run, { type: "end", meta: { input: r.input, output: r.output, speed: r.speed } });
+    } catch (e) {
+      emit(run, { type: "end", meta: run.ctl.signal.aborted ? { stopped: true } : { error: errText(e) } });
+    } finally { finish(run); }
+  })();
+  return { run: run.id };
+}

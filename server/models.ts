@@ -1,0 +1,149 @@
+// Finds models already on this computer, including ones other apps downloaded.
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { AppError, announce, db, dir, home, notFound, settings } from "./core.ts";
+import { type GgufInfo, quantFromName, readGguf } from "./gguf.ts";
+
+export interface LocalModel {
+  id: string; name: string; path: string; size: number; format: "gguf" | "safetensors"; source: string;
+  quant?: string; projector?: string; info?: GgufInfo; owned: boolean; modified: number; adapter?: boolean; problem?: string;
+}
+
+export const modelsDir = () => dir("models");
+const idOf = (p: string) => createHash("sha1").update(p).digest("hex").slice(0, 16);
+
+function cachedInfo(file: string, st: fs.Stats): GgufInfo {
+  const stamp = `${st.size}:${st.mtimeMs}:2`;
+  const row = db.prepare("SELECT stamp, info FROM gguf_cache WHERE path=?").get(file) as any;
+  if (row?.stamp === stamp) return JSON.parse(row.info);
+  const info = readGguf(file);
+  db.prepare("INSERT OR REPLACE INTO gguf_cache VALUES(?,?,?)").run(file, stamp, JSON.stringify(info));
+  return info;
+}
+
+function* walk(root: string, depth = 7): Generator<string> {
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) {
+    const full = path.join(root, e.name);
+    let isDir = e.isDirectory();
+    if (e.isSymbolicLink()) { try { isDir = fs.statSync(full).isDirectory(); } catch { continue; } if (isDir) continue; }
+    if (isDir) { if (depth > 0 && !e.name.startsWith(".") && e.name !== "node_modules") yield* walk(full, depth - 1); }
+    else yield full;
+  }
+}
+
+function label(root: string, file: string, source: string) {
+  const hf = file.split(path.sep).find((p) => p.startsWith("models--"));
+  if (hf) return hf.slice(8).replace("--", "/");
+  const rel = path.relative(root, path.dirname(file)).split(path.sep).filter(Boolean);
+  return rel.length ? rel.slice(0, 2).join("/") : source === "Your folder" ? path.basename(root) : path.basename(file).replace(/\.gguf$/i, "");
+}
+
+function scanFolder(root: string, source: string, owned: boolean, out: Map<string, LocalModel>) {
+  const files = [...walk(root)];
+  const projectors: string[] = [];
+  const found: LocalModel[] = [];
+  for (const file of files) {
+    const base = path.basename(file);
+    if (/\.gguf$/i.test(base)) {
+      const part = base.match(/-(\d{5})-of-(\d{5})\.gguf$/i);
+      if (part && part[1] !== "00001") continue;
+      let real: string, st: fs.Stats;
+      try { real = fs.realpathSync(file); st = fs.statSync(real); } catch { continue; }
+      let size = st.size;
+      let problem: string | undefined;
+      if (part) {
+        for (let i = 2; i <= Number(part[2]); i++) {
+          try { size += fs.statSync(file.replace("-00001-of-", `-${String(i).padStart(5, "0")}-of-`)).size; } catch { problem = "Some parts of this model are missing."; }
+        }
+      }
+      let info: GgufInfo | undefined;
+      try { info = cachedInfo(real, st); } catch (e) { problem = `This file can't be read. ${(e as Error).message}`; }
+      if (info?.projector || /^mmproj/i.test(base)) { projectors.push(file); continue; }
+      const quant = quantFromName(base) || info?.quant;
+      const folder = label(root, file, source);
+      found.push({ id: idOf(file), name: `${folder}${quant ? ` ${quant}` : ""}`, path: file, size, format: "gguf", source, quant, info, owned, modified: st.mtimeMs, problem });
+    } else if (base === "config.json" || base === "adapter_config.json") {
+      const folder = path.dirname(file);
+      const weights = files.filter((f) => path.dirname(f) === folder && /\.(safetensors|bin)$/.test(f));
+      if (!weights.length) continue;
+      const adapter = base === "adapter_config.json";
+      if (!adapter && fs.existsSync(path.join(folder, "adapter_config.json"))) continue;
+      let config: any = {};
+      try { config = JSON.parse(fs.readFileSync(file, "utf8")); } catch { continue; }
+      const size = weights.reduce((s, f) => { try { return s + fs.statSync(f).size; } catch { return s; } }, 0);
+      const text = config.text_config || config;
+      found.push({
+        id: idOf(folder), name: label(root, file, source), path: folder, size, format: "safetensors", source, owned, adapter, modified: fs.statSync(file).mtimeMs,
+        info: adapter ? undefined : { arch: config.model_type || "unknown", context: text.max_position_embeddings, layers: text.num_hidden_layers, template: true, tools: false, thinking: false, projector: false, embedding: false },
+      });
+    }
+  }
+  for (const m of found) {
+    if (m.format === "gguf") m.projector = projectors.find((p) => path.dirname(p) === path.dirname(m.path));
+    if (!out.has(m.id)) out.set(m.id, m);
+  }
+}
+
+/** Ollama keeps weights as unnamed blobs, so names come from its manifests. */
+function scanOllama(out: Map<string, LocalModel>) {
+  const root = process.env.OLLAMA_MODELS || path.join(home, ".ollama", "models");
+  for (const file of walk(path.join(root, "manifests"))) {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+      const blob = (kind: string) => {
+        const l = manifest.layers?.find((x: any) => x.mediaType === `application/vnd.ollama.image.${kind}`);
+        return l && path.join(root, "blobs", l.digest.replace(":", "-"));
+      };
+      const weights = blob("model");
+      if (!weights) continue;
+      const st = fs.statSync(weights);
+      const info = cachedInfo(weights, st);
+      const parts = file.split(path.sep);
+      const id = idOf(`ollama:${file}`);
+      out.set(id, { id, name: `${parts.at(-2)}:${parts.at(-1)}`, path: weights, size: st.size, format: "gguf", source: "Ollama", quant: info.quant, projector: blob("projector"), info, owned: false, modified: st.mtimeMs });
+    } catch { /* A manifest without weights, such as a cloud model. */ }
+  }
+}
+
+let cache: { at: number; list: LocalModel[] } | null = null;
+export function forgetModels() { cache = null; announce("models"); }
+
+export function localModels(fresh = false): LocalModel[] {
+  if (!fresh && cache && Date.now() - cache.at < 30000) return cache.list;
+  const s = settings();
+  const out = new Map<string, LocalModel>();
+  scanFolder(modelsDir(), "LocAI", true, out);
+  for (const f of s.modelFolders) scanFolder(f, "Your folder", false, out);
+  if (s.searchOtherApps) {
+    const hf = process.env.HF_HUB_CACHE || path.join(process.env.HF_HOME || path.join(home, ".cache", "huggingface"), "hub");
+    scanFolder(hf, "Hugging Face cache", false, out);
+    scanFolder(path.join(home, ".lmstudio", "models"), "LM Studio", false, out);
+    scanOllama(out);
+  }
+  const list = [...out.values()].sort((a, b) => b.modified - a.modified);
+  cache = { at: Date.now(), list };
+  return list;
+}
+
+export function findModel(id: string) {
+  const m = localModels().find((x) => x.id === id) || localModels(true).find((x) => x.id === id);
+  if (!m) throw notFound("That model");
+  return m;
+}
+
+export function deleteModel(id: string) {
+  const m = findModel(id);
+  if (!m.owned) throw new AppError(`${m.source} manages this model. Delete it there.`);
+  if (m.format === "safetensors") fs.rmSync(m.path, { recursive: true });
+  else {
+    const base = path.basename(m.path), folder = path.dirname(m.path);
+    const stem = base.replace(/-00001-of-(\d{5})\.gguf$/i, "");
+    for (const f of fs.readdirSync(folder)) if (f === base || (stem !== base && f.startsWith(`${stem}-`) && /-of-\d{5}\.gguf$/i.test(f))) fs.rmSync(path.join(folder, f));
+    // Drop the folder once only its image reader or nothing is left.
+    if (folder !== modelsDir() && fs.readdirSync(folder).every((f) => /^mmproj/i.test(f))) fs.rmSync(folder, { recursive: true });
+  }
+  forgetModels();
+}
