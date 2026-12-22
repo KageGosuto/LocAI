@@ -185,6 +185,15 @@ export function joinUsers(list: any[]) {
   return out;
 }
 const readArgs = (s: string) => { try { return JSON.parse(s) || {}; } catch { return {}; } };
+/** Leaves out the middle of long work. The first message, which holds the task, the person's latest one and the newest steps stay. */
+export function leaveOut(list: any[], keep: number): any[] {
+  let from = Math.max(1, list.length - keep);
+  // A result can't stand without its call.
+  while (list[from]?.role === "tool") from--;
+  const first = list.findIndex((m) => m.role === "user"), latest = list.findLastIndex((m) => m.role === "user");
+  if (first < 0 || from <= first + 1) return list;
+  return [list[first], { role: "user", content: "[Earlier steps were left out to save room. Go on from the steps below, and check with your tools if you aren't sure what is already done.]" }, ...(latest > first && latest < from ? [list[latest]] : []), ...list.slice(from)];
+}
 const validJson = (s: string) => { try { JSON.parse(s); return s; } catch { return "{}"; } };
 
 export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void>; asked: Map<string, (r: Reply) => void>; allowed: Set<string>; opened: Set<string>; asking?: Extract<Part, { type: "tool" }>; held?: boolean }
@@ -354,13 +363,14 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
         part.text += text;
         emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
       };
+      const sent = () => toWire([...past, answer], vision, squeeze, tools.some((t) => t.function.name === "run_code"));
       const ask = () => stream(
-        { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...joinUsers(toWire([...past, answer], vision, squeeze, tools.some((t) => t.function.name === "run_code")))], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
+        { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...joinUsers(squeeze > 2 ? leaveOut(sent(), squeeze > 3 ? 4 : 12) : sent())], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
         (d) => { if (d.reasoning) push("reasoning", d.reasoning); if (d.text) push("text", d.text); },
       );
       let res: Awaited<ReturnType<typeof ask>>;
-      // An agent can work far longer than a model can remember, so it lets go of old tool results when room runs out.
-      for (;;) try { res = await ask(); break; } catch (e) { if (!host || squeeze > 1 || !/longer than the model's context/.test(errText(e))) throw e; squeeze++; }
+      // An agent can work far longer than a model can remember, so it lets go of old tool results when room runs out, and then of old steps.
+      for (;;) try { res = await ask(); break; } catch (e) { if (!host || squeeze > 3 || !/longer than the model's context/.test(errText(e))) throw e; squeeze++; }
       const room = host ? contextOf(parseRef(model).id) : 0;
       if (room && !squeeze && (res.input || 0) + (res.output || 0) > room * 0.7) squeeze = 1;
       if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.length - 1, part: { ...part } }); }

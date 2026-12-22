@@ -153,3 +153,10 @@ test("charts accept the numbers in the shapes that models write", () => {
   assert.equal(pie.type, "pie"); assert.deepEqual([pie.labels.length, pie.labels.at(-1), pie.series[0].values.at(-1)], [7, "Other", 10]);
   assert.throws(() => t.readChart({ type: "radar", data: "a,1" }), /Use one of/); assert.throws(() => t.readChart({ type: "bar", data: "a,b\nc,d" }), /No numbers/); assert.throws(() => t.readChart({ type: "scatter", data: "a,b\nx,1" }), /must hold numbers/);
 });
+test("long work keeps the task, the latest message and whole steps when old ones are left out", () => {
+  const step = (n) => [{ role: "assistant", content: "", tool_calls: [{ id: `c${n}` }] }, { role: "tool", tool_call_id: `c${n}`, content: `r${n}` }];
+  const list = [{ role: "user", content: "task" }, ...step(1), ...step(2), { role: "user", content: "go on" }, ...step(3), ...step(4), ...step(5)];
+  const short = t.leaveOut(list, 3);
+  assert.deepEqual(short.map((m) => m.tool_calls?.[0].id || m.content), ["task", short[1].content, "go on", "c4", "r4", "c5", "r5"]); assert.match(short[1].content, /left out/);
+  assert.deepEqual(t.leaveOut(list.slice(0, 3), 4), list.slice(0, 3));
+});
