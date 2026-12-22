@@ -13,12 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { m: fast, w: 480, h: 288, f: 17 }
-          - { m: fast, w: 832, h: 480, f: 17 }
-          - { m: fast, w: 832, h: 480, f: 33 }
-          - { m: fast, w: 1280, h: 704, f: 17 }
-          - { m: wan, w: 480, h: 288, f: 17 }
-          - { m: wan, w: 832, h: 480, f: 17 }
+          - { m: fast, w: 480, h: 288, f: 33 }
+          - { m: fast, w: 480, h: 288, f: 81 }
+          - { m: fast, w: 832, h: 480, f: 49 }
+          - { m: fast, w: 480, h: 832, f: 33 }
     steps:
       - name: Make a clip
         env: { GH_TOKEN: "${{ github.token }}", W: "${{ matrix.w }}", H: "${{ matrix.h }}", F: "${{ matrix.f }}", M: "${{ matrix.m }}" }
