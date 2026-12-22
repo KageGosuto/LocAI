@@ -268,5 +268,5 @@ export function requestHelp(t: Tab, request: string) { setBy(t as any, { by: "yo
 export function chatRests(chat: string, run: string) {
   for (const t of tabs.values()) if (t.chat === chat && t.run === run) update(t, { run: "", doing: "", request: "", waiting: false, ask: null, ...(t.by === "you" ? { shared: false, chat: "" } : {}) });
 }
-/** Turning the browser off for models gives every tab back. */
-export function takeAllBack() { for (const t of tabs.values()) if (t.shared) setBy(t, { by: "you", shared: false, chat: "", doing: "", request: "", waiting: false }); }
+/** Turning the browser off for models, or for one agent's chats, gives their tabs back. */
+export function takeAllBack(chats?: string[]) { for (const t of tabs.values()) if (t.shared && (!chats || chats.includes(t.chat))) setBy(t, { by: "you", shared: false, chat: "", doing: "", request: "", waiting: false }); }

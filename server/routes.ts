@@ -1,6 +1,7 @@
 // The private API behind LocAI's own window.
 import fs from "node:fs";
 import path from "node:path";
+import * as agents from "./agents.ts";
 import * as web from "./browser.ts";
 import * as chat from "./chat.ts";
 import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
@@ -101,8 +102,24 @@ router
   .on("GET /api/presets", () => (db.prepare("SELECT * FROM presets ORDER BY name").all() as any[]).map((p) => ({ ...p, options: JSON.parse(p.options) })))
   .on("POST /api/presets", async (c) => { const b = await c.json(); if (!b.name?.trim()) throw new AppError("Give the preset a name."); const id = newId(); db.prepare("INSERT INTO presets VALUES(?,?,?)").run(id, b.name.trim(), JSON.stringify(b.options || {})); return { id }; })
   .on("DELETE /api/presets/:id", (c) => void db.prepare("DELETE FROM presets WHERE id=?").run(c.params.id))
+  // Agents
+  .on("GET /api/agents", () => agents.listAgents())
+  .on("POST /api/agents", async (c) => agents.saveAgent(await c.json()))
+  .on("POST /api/agents/pause", async (c) => agents.pauseAll(!!(await c.json()).paused))
+  .on("GET /api/agents/:id", (c) => agents.agentDetail(c.params.id))
+  .on("DELETE /api/agents/:id", (c) => agents.deleteAgent(c.params.id))
+  .on("POST /api/agents/:id/pause", async (c) => agents.pauseAgent(c.params.id, !!(await c.json()).paused))
+  .on("POST /api/agents/:id/seen", (c) => agents.markSeen(c.params.id))
+  .on("POST /api/agents/:id/talk", (c) => agents.talk(c.params.id))
+  .on("POST /api/agents/:id/work", async (c) => agents.giveWork(c.params.id, await c.json()))
+  .on("POST /api/agents/:id/runs/:run/stop", (c) => agents.stopRun(c.params.id, Number(c.params.run)))
+  .on("POST /api/agents/:id/notes", async (c) => agents.saveNote(c.params.id, await c.json()))
+  .on("DELETE /api/agents/:id/notes", (c) => agents.clearNotes(c.params.id))
+  .on("DELETE /api/agents/:id/notes/:note", (c) => agents.deleteNote(c.params.id, Number(c.params.note)))
+  .on("POST /api/agents/:id/tasks", async (c) => agents.saveTask(c.params.id, await c.json()))
+  .on("DELETE /api/agents/:id/tasks/:task", (c) => agents.deleteTask(c.params.id, c.params.task))
   // Access and tools
-  .on("GET /api/access/log", () => accessLog())
+  .on("GET /api/access/log", (c) => accessLog(c.query.get("agent")))
   .on("DELETE /api/access/log", () => clearAccessLog())
   .on("GET /api/tools", () => builtinTools())
   .on("GET /api/mcp", () => mcp.mcpList())

@@ -2,14 +2,17 @@
 name: Models and tools
 on:
   workflow_dispatch:
+    inputs:
+      agents_only: { type: boolean, default: false, description: "Test only the agents" }
   push:
     branches: [main]
-    paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/mcp.ts", "server/browse-tools.ts", "server/page.ts", "tests/browser-models.mjs"]
+    paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/mcp.ts", "server/browse-tools.ts", "server/page.ts", "tests/browser-models.mjs", "server/agents.ts", "tests/agents-models.mjs"]
 permissions:
   contents: read
 concurrency: { group: "models-${{ github.ref }}", cancel-in-progress: false }
 jobs:
   tools:
+    if: ${{ !inputs.agents_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -28,3 +31,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx install-electron && xvfb-run -a node tests/browser-models.mjs "${{ matrix.model }}"
         env: { LOCAI_DATA: "/tmp/locai-models" }
+  agents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["qwen3:4b", "qwen2.5:3b", "granite4:3b"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build:server
+      - run: node tests/agents-models.mjs "${{ matrix.model }}"

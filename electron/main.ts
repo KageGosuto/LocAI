@@ -1,5 +1,5 @@
 // The desktop window. It starts the server in this process and shows its pages.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell, Tray, nativeImage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, shell, Tray, nativeImage } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +10,20 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let server: { port: number; url: string; close(): Promise<void> } | null = null;
 let quitting = false;
+let noticed = "";
+
+/** Says that an agent finished or needs an answer. Skipped while the person is looking at LocAI. */
+function notify(n: { title: string; text: string; agent: string }) {
+  if (win?.isFocused()) return;
+  noticed = `agents/${n.agent}`;
+  const page = noticed;
+  // Windows shows a tray balloon without needing a registered shortcut, which the zip version doesn't have.
+  if (process.platform === "win32") return void tray?.displayBalloon({ title: n.title.slice(0, 60), content: n.text || n.title, icon: icon() });
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title: n.title, body: n.text, icon: icon() });
+  note.on("click", () => open(page));
+  note.show();
+}
 
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return { width: 1280, height: 820 }; } };
@@ -18,8 +32,8 @@ const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
 const dataDir = () => process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data");
 const browser = createBrowser({ window: () => win, folder: dataDir });
 
-function open() {
-  if (win) { win.show(); win.focus(); return; }
+function open(page = "") {
+  if (win) { win.show(); win.focus(); if (page) void win.loadURL(`http://127.0.0.1:${server!.port}/#/${page}`); return; }
   const s = readState();
   win = new BrowserWindow({
     ...s, minWidth: 860, minHeight: 560, show: false, icon: icon(), title: "LocAI", autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? "#17212b" : "#f3f6f8",
@@ -40,14 +54,14 @@ function open() {
     if (c) { e.preventDefault(); win.webContents.send("browser-key", c); }
   });
   win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) browser.place(null); });
-  void win.loadURL(server!.url);
+  void win.loadURL(server!.url + (page ? `#/${page}` : ""));
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", open);
-  app.on("window-all-closed", () => { /* Training and the API keep going. Quit from the tray. */ });
-  app.on("activate", open);
+  app.on("second-instance", () => open());
+  app.on("window-all-closed", () => { /* Training and agents keep going. Quit from the tray. */ });
+  app.on("activate", () => open());
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -61,6 +75,7 @@ else {
       const locked = safeStorage.isEncryptionAvailable();
       server = await startServer({
         trash: (p: string) => shell.trashItem(p),
+        notify,
         dataDir: dataDir(),
         browser: browser.driver,
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
@@ -74,8 +89,9 @@ else {
       open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
       tray.setToolTip("LocAI");
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: open }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
-      tray.on("click", open);
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: () => open() }, { label: "Agents", click: () => open("agents") }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
+      tray.on("click", () => open());
+      tray.on("balloon-click", () => open(noticed));
     } catch (e) {
       dialog.showErrorBox("LocAI couldn't start", e instanceof Error ? e.message : String(e));
       quitting = true;
