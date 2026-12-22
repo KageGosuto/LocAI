@@ -92,6 +92,18 @@ export async function dispatch(router: Router, req: IncomingMessage, res: Server
   }
 }
 
+/** Sends a file in the pieces a video or audio player asks for. */
+export function sendFile(req: IncomingMessage, res: ServerResponse, file: string, type: string) {
+  if (!fs.existsSync(file)) throw new AppError("That file is gone.", 404);
+  const size = fs.statSync(file).size, r = (req.headers.range || "").match(/^bytes=(\d*)-(\d*)$/);
+  const head = { "content-type": type, "accept-ranges": "bytes", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" };
+  if (!r || (!r[1] && !r[2])) { res.writeHead(200, { ...head, "content-length": size }); return void fs.createReadStream(file).pipe(res); }
+  const start = r[1] ? Number(r[1]) : Math.max(0, size - Number(r[2])), end = r[1] && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
+  if (start > end) { res.writeHead(416, { "content-range": `bytes */${size}` }); return void res.end(); }
+  res.writeHead(206, { ...head, "content-length": end - start + 1, "content-range": `bytes ${start}-${end}/${size}` });
+  fs.createReadStream(file, { start, end }).pipe(res);
+}
+
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".ico": "image/x-icon",

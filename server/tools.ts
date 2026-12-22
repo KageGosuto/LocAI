@@ -8,13 +8,14 @@ import { AppError, dir, errText, isWin, settings } from "./core.ts";
 import * as files from "./files.ts";
 import { runLines } from "./jobs.ts";
 import { searchDocuments } from "./knowledge.ts";
+import { makeTools, runMake, saveCreation, saveTarget, saveTool } from "./maketools.ts";
 import { callMcp, mcpTools } from "./mcp.ts";
 import { scriptPython } from "./python.ts";
 
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp";
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "make" | "mcp";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
-export interface ToolContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; signal: AbortSignal; note?: (text: string) => void }
+export interface ToolContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; signal: AbortSignal; note?: (text: string) => void; attach?: (m: { type: "image" | "audio" | "video" | "link"; url: string; name: string; mime: string }) => void; picture?: () => string | undefined }
 
 const str = (description: string) => ({ type: "string", description });
 const tool = (name: string, label: string, kind: Kind, description: string, properties: any, required = Object.keys(properties)): ToolSpec => ({ name, label, kind, description, parameters: { type: "object", properties, required } });
@@ -32,13 +33,15 @@ const builtin: ToolSpec[] = [
   tool("web_search", "Search the web", "web", "Search the web. Returns titles, links and short extracts. Follow up with read_page for details.", { query: str("What to search for") }),
   tool("read_page", "Read a web page", "web", "Fetch a web page and return its text.", { url: str("Full http or https address") }),
   tool("search_documents", "Search documents", "docs", "Search the documents the user attached to this chat.", { query: str("Keywords to look for") }),
+  saveTool,
 ];
 const needs: Partial<Record<Kind, Level>> = { look: "read", change: "edit", delete: "edit", run: "full" };
 const byName = new Map(builtin.map((t) => [t.name, t]));
 
 export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
-  const list = builtin.filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : allows(needs[t.kind]!)));
-  return [...list, ...(policy().mcp === false ? [] : await mcpTools())];
+  const makes = makeTools();
+  const list = builtin.filter((t) => t !== saveTool || makes.length).filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : allows(needs[t.kind]!)));
+  return [...list, ...makes, ...(policy().mcp === false ? [] : await mcpTools())];
 }
 /** Whether this tool brings the computer's own files or programs into the chat. */
 export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
@@ -58,6 +61,7 @@ export function preview(t: ToolSpec, a: any): string {
   switch (t.name) {
     case "write_file": { const p = allowedPath(a.path, true); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
     case "edit_file": { const e = files.planEdit(a.path, a.find, a.replace, a.all === true); return `Changes ${e.p}`; }
+    case "save_creation": { const p = saveTarget(a.id, a.path); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
     case "create_folder": return `Creates ${allowedPath(a.path, true)}`;
     case "move_file": { const m = files.planMove(a.from, a.to); return `Moves ${m.a} to ${m.b}`; }
     case "delete_file": return `Moves to the recycle bin: ${files.planDelete(a.path)}`;
@@ -170,6 +174,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   const need = (k: string) => { if (typeof args?.[k] !== "string" || !args[k].trim()) throw new AppError(`The call is missing "${k}".`); return args[k] as string; };
   if (t.server && policy().mcp === false) throw new AppError("The user has tool servers turned off for this agent.");
   if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx.signal));
+  if (t.kind === "make") return runMake(t.name, args, ctx);
   const within = <T,>(level: Level | "web", f: (s: AbortSignal) => Promise<T>) => guarded(level, ctx.signal, f);
   switch (t.name) {
     case "list_folder": return clip(await within("read", () => files.listFolder(args.path)));
@@ -178,6 +183,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
     case "write_file": return within("edit", () => files.writeFile(need("path"), args.content));
     case "edit_file": return within("edit", () => files.editFile(need("path"), args.find, args.replace, args.all === true));
     case "create_folder": return within("edit", () => files.createFolder(need("path")));
+    case "save_creation": return within("edit", async () => saveCreation(need("id"), need("path")));
     case "move_file": return within("edit", () => files.moveFile(need("from"), need("to")));
     case "delete_file": return within("edit", () => files.deleteFile(need("path")));
     case "run_python": return clip(await within("full", async (s) => {

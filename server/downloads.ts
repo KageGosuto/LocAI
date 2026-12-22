@@ -36,9 +36,17 @@ export const listDownloads = () => [...live.values()].reverse();
 const isGguf = (p: string) => { const b = Buffer.alloc(4), h = fs.openSync(p, "r"); try { fs.readSync(h, b, 0, 4, 0); } finally { fs.closeSync(h); } return b.toString() === "GGUF"; };
 const isHf = (url: string) => new URL(url).host === new URL(settings().hfEndpoint).host;
 
+// Two downloads can need the same file. The second waits, then finds it there.
+const writing = new Map<string, Promise<void>>();
 /** Fetches one file to disk, continuing a partial copy when there is one. */
 export async function fetchFile(f: DownloadFile, folder: string, signal: AbortSignal, onBytes: (n: number) => void) {
   const target = safeJoin(folder, f.name);
+  while (writing.has(target)) { await Promise.race([writing.get(target), new Promise((r) => setTimeout(r, 200))]); signal.throwIfAborted(); }
+  let release = () => {};
+  writing.set(target, new Promise((r) => { release = r; }));
+  try { await fetchTo(target, f, signal, onBytes); } finally { writing.delete(target); release(); }
+}
+async function fetchTo(target: string, f: DownloadFile, signal: AbortSignal, onBytes: (n: number) => void) {
   if (fs.existsSync(target) && (!f.size || fs.statSync(target).size === f.size)) return onBytes(fs.statSync(target).size);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const part = `${target}.part`;
@@ -98,6 +106,7 @@ async function work(d: Download) {
     }
     d.status = "done";
     forgetModels();
+    announce("create");
   } catch (e) {
     if (ctl.signal.aborted) d.status = "paused";
     else {
@@ -131,6 +140,6 @@ export async function removeDownload(id: string) {
   active.get(id)?.abort();
   while (active.has(id)) await new Promise((r) => setTimeout(r, 20));
   db.prepare("DELETE FROM downloads WHERE id=?").run(id);
-  if (d.status !== "done") for (const f of d.files) if (!f.done) fs.rmSync(`${safeJoin(d.folder, f.name)}.part`, { force: true });
+  if (d.status !== "done") for (const f of d.files) if (!f.done && !writing.has(safeJoin(d.folder, f.name))) fs.rmSync(`${safeJoin(d.folder, f.name)}.part`, { force: true });
   tick(true);
 }

@@ -9,7 +9,7 @@ export type Level = (typeof levels)[number];
 const rank = (l: Level) => levels.indexOf(l);
 
 /** The part of the settings that limits a model. mcp says whether tool servers may be used, and chats always may. */
-export type Policy = Pick<Settings, "access" | "accessFolders" | "accessAsk" | "webAccess" | "mcpAsk"> & { mcp?: boolean };
+export type Policy = Pick<Settings, "access" | "accessFolders" | "accessAsk" | "webAccess" | "mcpAsk"> & { mcp?: boolean; makeMedia?: boolean };
 // An agent can have limits of its own. They are read again at every check, so a change applies to work in progress.
 const scope = new AsyncLocalStorage<(() => Policy) | undefined>();
 export const withPolicy = <T,>(read: (() => Policy) | undefined, f: () => T) => scope.run(read, f);
