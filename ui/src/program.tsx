@@ -1,6 +1,6 @@
 // The parts that every program inside LocAI shares: its live picture, and the bar that says who has it.
 import { Hand, MousePointerClick, Square, X } from "lucide-react";
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { call, post, useData } from "./api";
 import { Button, Empty, Field, Icon, useAction, useApp } from "./ui";
 
@@ -11,8 +11,14 @@ export function ProgramAccess({ id, now, set, label }: { id: string; now: string
   return <Field label={label || `Let models use ${programs[id].name}`} help={now === "always" ? "Models work in it whenever you ask for something that needs it, without checking first." : now === "ask" ? "LocAI asks once for each answer." : undefined}><select value={now} onChange={(e) => set(e.target.value)}><option value="off">No</option><option value="ask">Yes, but ask me first</option><option value="always">Yes, without asking</option></select></Field>;
 }
 
+/** Chromium goes on loading a stream after its picture has left the page, and only six fit at once. So this ends it. */
+function Stream({ src, alt }: { src: string; alt: string }) {
+  const img = useRef<HTMLImageElement>(null);
+  useEffect(() => { const i = img.current!; i.src = src; return () => { i.src = "data:,"; }; }, [src]);
+  return <img ref={img} alt={alt} />;
+}
 /** Live pictures of the program. The person uses the program itself in its own window, after taking over. */
-export const Live = ({ id, name, on }: { id: string; name: string; on: boolean }) => <div className="stage live">{on ? <img src={`/api/programs/${id}/live`} alt={`${name}, live`} /> : <Empty title="No live picture here"><p>This computer has no screen for {name} to draw on. Models can still work in it.</p></Empty>}</div>;
+export const Live = ({ id, name, on }: { id: string; name: string; on: boolean }) => <div className="stage live">{on ? <Stream src={`/api/programs/${id}/live`} alt={`${name}, live`} /> : <Empty title="No live picture here"><p>This computer has no screen for {name} to draw on. Models can still work in it.</p></Empty>}</div>;
 
 /** Says who has the program, and lets the person take it, hand it back or answer a question. */
 export function ProgramBar({ s, chat, note }: { s: any; chat?: string; note?: ReactNode }) {

@@ -346,7 +346,7 @@ const stops = new Map<string, AbortController>();
 export const stopExport = (job: string) => stops.get(job)?.abort();
 
 export function godotState() {
-  return { ready: godotReady(), version: godot.version, source: godot.source, state: program.seen(), open: openGame()?.id || "", pictures: !blind(), games: games(), starters };
+  return { ready: godotReady(), version: godot.version, source: godot.source, state: program.seen(), open: openGame()?.id || "", pictures: !blind(), watched: program.watched, games: games(), starters };
 }
 /** For when LocAI closes. */
 export async function shutGodot() { for (const c of stops.values()) c.abort(); await closeGodot(); fs.rmSync(path.join(dir("godot"), "play"), { recursive: true, force: true }); playing.clear(); }
