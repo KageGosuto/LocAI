@@ -85,6 +85,8 @@ test("each access level offers its own tools", async () => {
 test("reading works and never asks", async () => {
   const p = await use({ access: "read" }, [call("list_folder", {}), call("read_file", { path: "notes.txt" }), call("find_files", { text: "APPLES" }), call("find_files", { name: "*.txt" })].join("\n"));
   assert.equal(p.asked, 0);
+  const loose = await use({ access: "read" }, [call("find_files", { name: "apples list" }), ...Array(3).fill(call("read_file", { path: "gone.txt" }))].join("\n"));
+  assert.match(loose[0].result, /close:[^]*plan\.md, line 1/); assert.match(loose[3].result, /failed twice already/);
   assert.deepEqual(p.map((x) => x.status), ["done", "done", "done", "done"]);
   assert.match(p[0].result, /sub[\\/]/); assert.match(p[1].result, /second line/); assert.match(p[2].result, /plan\.md, line 1/); assert.ok(!p[3].result.includes("outside"));
 });
@@ -251,12 +253,67 @@ test("downloads continue a partial file and reject a damaged one", async () => {
   const bad = await until(one);
   assert.equal(bad.status, "failed"); assert.match(bad.error, /damaged/);
 });
+const servers = () => api("GET", "/api/mcp"), ready = (name) => until(async () => { const m = (await servers()).find((x) => x.name === name); return m?.state === "ready" && m; }, 15000);
 test("MCP servers add tools", async () => {
-  await api("POST", "/api/mcp", { name: "Pinger", type: "command", target: `"${process.execPath}" "${path.resolve("tests/mcp-server.mjs")}"`, secrets: { WORD: "hello" } });
-  const [m] = await api("GET", "/api/mcp");
-  assert.deepEqual(m.tools, ["ping"], m.error);
+  const target = `"${process.execPath}" "${path.resolve("tests/mcp-server.mjs")}"`;
+  await api("PATCH", "/api/settings", { access: "off" });
+  const { id } = await api("POST", "/api/mcp", { name: "Pinger", type: "command", target, secrets: { WORD: "hello" } });
+  assert.equal((await servers())[0].state, "needs-level", "a program needs whole computer access");
+  await use({}, "hi"); assert.ok(!offered().some((n) => n.startsWith("Pinger")));
+  await api("POST", "/api/mcp", { id, everywhere: true });
+  const m = await ready("Pinger");
+  assert.deepEqual(m.tools.map((t) => t.name), ["ping", "picture", "wipe", "fail", "book", "compose"]); assert.equal(m.prompts, 1); assert.equal(m.resources, 1);
   assert.ok(!JSON.stringify(m).includes("hello"), "secrets stay on the server");
-  await assert.rejects(api("POST", "/api/mcp", { name: "Far", type: "url", target: "https://example.com/mcp" }), /on this computer/);
   const p = await use({}, call("Pinger__ping", {}));
-  assert.equal(p.asked, 1); assert.equal(p[0].status, "done", p[0].result);
+  assert.equal(p.asked, 1); assert.equal(p[0].status, "done", p[0].result); assert.match(p[0].result, /pong hello/);
+  const q = await use({ mcpAsk: false }, ["ping", "wipe", "picture", "fail"].map((n) => call(`Pinger__${n}`, {})).join("\n"));
+  assert.equal(q.asked, 1, "only the tool that says it destroys things asks"); assert.equal(q[3].status, "failed"); assert.match(q[3].result, /it broke/);
+  assert.equal(q[2].media.length, 2); const pic = await fetch(base + q[2].media[0].url, { headers: { ...H, range: "bytes=0-3" } }); assert.equal(pic.status, 206); assert.equal(pic.headers.get("content-type"), "image/png");
+  await api("POST", "/api/mcp", { id, off: ["wipe"] });
+  await use({}, "hi"); assert.ok(offered().includes("Pinger__ping") && !offered().includes("Pinger__wipe"));
+});
+test("a tool server can ask the person, use the model, and offer items and prompts", async () => {
+  const talk = async (text, action, values) => {
+    await api("PATCH", "/api/settings", { mcpAsk: false });
+    const c = await api("POST", "/api/chats", { model: ref }), { run } = await api("POST", `/api/chats/${c.id}/send`, { text });
+    let q; const m = await follow(run, async (e) => { if (e.part?.ask && !q) { q = e.part.ask; await api("POST", `/api/runs/${run}/reply`, { call: e.part.id, action, values }); } });
+    return { q, p: m.parts.find((x) => x.type === "tool") };
+  };
+  const a = await talk(call("Pinger__book", {}), "accept", { name: "Ann" });
+  assert.equal(a.q.message, "Whose name?"); assert.ok(a.q.fields.properties.name); assert.match(a.p.result, /booked for Ann/); assert.ok(!a.p.ask);
+  assert.match((await talk(call("Pinger__book", {}), "decline")).p.result, /not booked: decline/);
+  assert.match((await talk(call("Pinger__compose", {}), "accept")).p.result, /wrote: Here is a/);
+  assert.equal((await talk(call("Pinger__compose", {}), "decline")).p.status, "failed");
+  assert.match((await talk(`${call("list_resources", { server: "Pinger" })}`, "accept")).p.result, /test:\/\/menu/);
+  assert.match((await talk(`${call("read_resource", { server: "Pinger", uri: "test://menu" })}`, "accept")).p.result, /soup/);
+  const o = await api("GET", "/api/mcp-offers"); assert.equal(o.prompts[0].name, "haiku");
+  assert.match((await api("POST", "/api/mcp-prompt", { server: o.prompts[0].server, name: "haiku" })).text, /haiku about rain/);
+  assert.equal(Buffer.from((await api("POST", "/api/mcp-resource", { server: o.resources[0].server, uri: "test://menu" })).data, "base64").toString(), "soup and bread");
+});
+test("an online tool server needs the web switch and a sign-in", async () => {
+  const { webServer } = await import("./mcp-server.mjs"), web = await webServer();
+  await assert.rejects(api("POST", "/api/mcp", { name: "Far", type: "url", target: "http://example.com/mcp" }), /https/);
+  await api("PATCH", "/api/settings", { webAccess: false, access: "read", accessAsk: "changes", mcpAsk: false });
+  process.env.LOCAI_TEST_ONLINE = "1";
+  const { id } = await api("POST", "/api/mcp", { name: "Web", type: "url", target: web.url }), state = async () => (await servers()).find((m) => m.id === id).state;
+  assert.equal(await state(), "needs-web"); assert.equal(web.seen.calls, 0);
+  await api("PATCH", "/api/settings", { webAccess: true });
+  await until(async () => (await state()) === "sign-in");
+  const { url } = await api("POST", `/api/mcp/${id}/sign-in`);
+  const bad = new URL(url); bad.searchParams.set("state", "forged"); assert.equal((await fetch(bad)).status, 400);
+  assert.match(await (await fetch(url)).text(), /signed in to Web/);
+  await ready("Web"); assert.equal(web.seen.registered, 1);
+  const p = await use({ access: "read", webAccess: true, mcpAsk: false }, `${call("Web__ping", {})}\n${call("read_file", { path: "notes.txt" })}\n${call("Web__ping", {})}`);
+  assert.equal(p.asked, 1, "asks once the chat has read a file"); assert.match(p[0].result, /pong/); assert.equal(p[0].online, true);
+  await api("PATCH", "/api/settings", { webAccess: false }); assert.equal(await state(), "needs-web");
+  await api("DELETE", `/api/mcp/${id}`); delete process.env.LOCAI_TEST_ONLINE; web.close();
+});
+test("servers from another app's settings can be pasted, and a broken one says why", async () => {
+  await api("PATCH", "/api/settings", { access: "full" });
+  const { added } = await api("POST", "/api/mcp-import", { text: JSON.stringify({ mcpServers: { Pinger: { command: process.execPath, args: [path.resolve("tests/mcp-server.mjs")], env: { WORD: "two" } }, Broken: { command: process.execPath, args: ["-e", "console.error('missing the key'); process.exit(3)"] } } }) });
+  assert.deepEqual(added, ["Pinger 2", "Broken"]);
+  await ready("Pinger 2");
+  const b = await until(async () => { const m = (await servers()).find((x) => x.name === "Broken"); return m.state === "failed" && m; }, 30000);
+  assert.match(b.error, /missing the key/);
+  for (const m of await servers()) await api("DELETE", `/api/mcp/${m.id}`);
 });

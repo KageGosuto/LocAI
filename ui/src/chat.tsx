@@ -2,6 +2,7 @@ import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Pape
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
+import { Offers } from "./tools";
 import { Markdown } from "./markdown";
 import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
 
@@ -49,19 +50,41 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
   </aside>;
 }
 
-type Answer = (id: string, ok: boolean, rest?: string) => void;
+type Answer = ((id: string, ok: boolean, rest?: string) => void) & { reply: (id: string, r: any) => void };
 const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match" };
+/** Pictures, sound, video and links that a tool returned. */
+function Shown({ list }: { list: any[] }) {
+  return <div className="shown">{list.map((m, i) => m.type === "image" ? <a key={i} href={m.url} target="_blank" rel="noreferrer"><img src={m.url} alt={m.name} /></a> : m.type === "audio" ? <audio key={i} controls src={m.url} aria-label={m.name} /> : m.type === "video" ? <video key={i} controls src={m.url} aria-label={m.name} /> : <a key={i} className="chip" href={m.url} target="_blank" rel="noreferrer">{m.name}</a>)}</div>;
+}
+/** A question from a tool server: a form, a page to open, or a request to use the model. */
+function Question({ q, online, reply }: { q: any; online?: boolean; reply: (r: any) => void }) {
+  const props = Object.entries<any>(q.fields?.properties || {}), must = new Set(q.fields?.required || []);
+  const [v, setV] = useState<any>(() => Object.fromEntries(props.map(([k, f]) => [k, f.default ?? (f.type === "boolean" ? false : f.type === "array" ? [] : "")])));
+  const set = (k: string, x: any) => setV({ ...v, [k]: x });
+  const lacks = props.some(([k, f]) => must.has(k) && f.type !== "boolean" && (v[k] === "" || v[k]?.length === 0));
+  const send = () => { if (q.url) window.open(q.url); reply({ action: "accept", values: Object.fromEntries(props.filter(([k]) => v[k] !== "").map(([k, f]) => [k, /^(number|integer)$/.test(f.type) ? Number(v[k]) : v[k]])) }); };
+  return <form className="ask" onSubmit={(e) => { e.preventDefault(); if (!lacks) send(); }}><b>{q.title}</b><p>{q.message}</p>
+    {props.map(([k, f]) => { const choices = f.enum?.map((x: string, i: number) => [x, f.enumNames?.[i] || x]) || f.oneOf?.map((x: any) => [x.const, x.title || x.const]), many = f.items?.enum?.map((x: string) => [x, x]) || f.items?.anyOf?.map((x: any) => [x.const, x.title || x.const]);
+      return f.type === "boolean" ? <Switch key={k} label={f.title || k} help={f.description} on={!!v[k]} set={(b) => set(k, b)} />
+        : many ? <fieldset key={k}><legend>{f.title || k}</legend>{many.map(([x, l]: string[]) => <Switch key={x} label={l} on={v[k].includes(x)} set={(b) => set(k, b ? [...v[k], x] : v[k].filter((y: string) => y !== x))} />)}</fieldset>
+        : <Field key={k} label={`${f.title || k}${must.has(k) ? "" : " (optional)"}`} help={f.description}>{choices ? <select value={v[k]} onChange={(e) => set(k, e.target.value)}><option value="">Choose one</option>{choices.map(([x, l]: string[]) => <option key={x} value={x}>{l}</option>)}</select> : <input type={/^(number|integer)$/.test(f.type) ? "number" : f.format === "email" ? "email" : f.format === "date" ? "date" : "text"} value={v[k]} onChange={(e) => set(k, e.target.value)} />}</Field>; })}
+    {q.url && <p className="help">Opens {new URL(q.url).host} in your browser.</p>}{props.length > 0 && <p className="help">{online ? "Your answer goes to an online service. " : ""}Don't type passwords here.</p>}
+    <div className="row wrap end"><Button onClick={() => reply({ action: "decline" })}>Decline</Button><Button kind="main" type="submit" disabled={lacks}>{q.confirm || (q.url ? "Open the page" : "Send answer")}</Button></div></form>;
+}
 function Tool({ p, answer }: { p: any; answer: Answer }) {
+  const reply = answer.reply;
   let args: any = null;
   try { args = JSON.parse(p.args); } catch { /* Shown as it came. */ }
   const state: Record<string, string> = { waiting: "Waiting for you", running: "Running", done: "Done", failed: "Failed", declined: "Declined" };
   const list = args && typeof args === "object" ? Object.entries(args) : [];
   const code = args?.code ?? args?.command;
   return <div className={`tool ${p.status}`}>
-    <div className="row between"><span className="row"><Wrench size={14} />{p.label}</span><small>{state[p.status]}</small></div>
+    <div className="row between"><span className="row"><Wrench size={14} />{p.label}{p.online && <span className="tag">Online</span>}</span><small>{state[p.status]}</small></div>
     {code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{names[k] || k}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
+    {p.media?.length > 0 && <Shown list={p.media} />}
+    {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
-    {p.status === "waiting" && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button><Button onClick={() => answer(p.id, true, p.name)} title={`Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button><Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button><Button onClick={() => answer(p.id, true, p.name)} title={`Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button><Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
     {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
   </div>;
 }
@@ -182,7 +205,7 @@ export function ChatPage() {
   latest.current = { chat, run, kids };
   const on = useMemo(() => ({
     loading,
-    answer: (call2: string, ok: boolean, rest?: string) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest }).catch((e) => toast(e.message, true)),
+    answer: Object.assign((call2: string, ok: boolean, rest?: string) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest }).catch((e) => toast(e.message, true)), { reply: (call2: string, r: any) => void post(`runs/${latest.current.run}/reply`, { call: call2, ...r }).catch((e) => toast(e.message, true)) }),
     retry: (m: any) => void post2(latest.current.chat.id, { retry: m.id }).catch((e) => toast(e.message, true)),
     resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent }).catch((e) => toast(e.message, true)),
     show: (m: any) => { let leaf = m; for (let k; (k = latest.current.kids.get(leaf.id)); ) leaf = k.at(-1); setChat((c: any) => ({ ...c, leaf: leaf.id })); void patch(`chats/${latest.current.chat.id}`, { leaf: leaf.id }); },
@@ -207,7 +230,7 @@ export function ChatPage() {
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
       <textarea rows={1} aria-label="Message" placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
-        <AccessButton /><span className="grow" />
+        <Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} /><AccessButton /><span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
     {panel && <Options o={options} set={setOptions} close={() => setPanel(false)} />}

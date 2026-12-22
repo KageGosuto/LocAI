@@ -1,7 +1,7 @@
 import { ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { call, del, patch, post, useData, when } from "./api";
-import { Button, Confirm, Dialog, Empty, Field, Icon, Page, Popover, Problem, Switch, useAction, useApp } from "./ui";
+import { call, patch, useData, when } from "./api";
+import { Button, Confirm, Empty, Field, Icon, Page, Popover, Switch, useAction, useApp } from "./ui";
 
 export const levels: [string, string, string][] = [
   ["off", "No access", "Models can only chat."],
@@ -12,7 +12,7 @@ export const levels: [string, string, string][] = [
 export const levelName = (k: string) => levels.find((l) => l[0] === k)?.[1] || "";
 
 /** Changes the level. Whole computer needs a second yes, and the folder levels need a folder. */
-function useLevel() {
+export function useLevel() {
   const { status, reload } = useApp();
   const [busy, act] = useAction();
   const [sure, setSure] = useState(false);
@@ -50,24 +50,8 @@ export function AccessButton() {
   </Popover>{ask}</>;
 }
 
-function Servers() {
-  const { status } = useApp();
-  const mcp = useData<any[]>("mcp", ["mcp"]);
-  const { save } = useLevel();
-  const [edit, setEdit] = useState<any>(null);
-  const [busy, act] = useAction();
-  return <section className="card"><div className="row between"><h2>Tool servers (MCP)</h2><Button onClick={() => setEdit({ name: "", type: "command", target: "", secrets: "" })}>Add a server</Button></div>
-    <p className="help">Extra tools from other programs on this computer. The access level above doesn't limit them, because each one does its own work, so add only servers you trust.</p>
-    <ul className="rows tight">{mcp.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b><small>{m.enabled ? m.tools.length ? `${m.tools.length} tools: ${m.tools.slice(0, 6).join(", ")}` : m.error ? "" : "Connecting" : "Off"}</small><Problem text={m.enabled ? m.error : ""} /></div><Button onClick={() => act(() => post("mcp", { ...m, enabled: !m.enabled }))}>{m.enabled ? "Turn off" : "Turn on"}</Button><Icon label={`Remove ${m.name}`} onClick={() => act(() => del(`mcp/${m.id}`), "Server removed")}><Trash2 size={15} /></Icon></li>)}</ul>
-    <Switch label="Ask me before each call to a tool server" on={status.settings.mcpAsk} set={(mcpAsk) => void save({ mcpAsk })} />
-    {edit && <Dialog title="Add a tool server" close={() => setEdit(null)} foot={<Button kind="main" busy={busy} onClick={() => act(async () => { const secrets = Object.fromEntries(edit.secrets.split("\n").map((l: string) => l.match(/^\s*([^=:]+?)\s*[=:]\s*(.+)$/)).filter(Boolean).map((m: any) => [m[1], m[2]])); await post("mcp", { name: edit.name, type: edit.type, target: edit.target, secrets }); setEdit(null); }, "Server added")}>Add server</Button>}>
-      <Field label="Name"><input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field><Field label="How it runs"><select value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })}><option value="command">LocAI starts it with a command</option><option value="url">It is already running on this computer</option></select></Field>
-      <Field label={edit.type === "url" ? "Address on this computer" : "Command"}><input value={edit.target} placeholder={edit.type === "url" ? "http://127.0.0.1:3000/mcp" : "npx -y @modelcontextprotocol/server-memory"} onChange={(e) => setEdit({ ...edit, target: e.target.value })} /></Field><Field label={edit.type === "url" ? "Headers" : "Environment variables"} help="One NAME=value on each line. Stored encrypted where Windows allows it."><textarea rows={2} value={edit.secrets} onChange={(e) => setEdit({ ...edit, secrets: e.target.value })} /></Field></Dialog>}
-  </section>;
-}
-
 export function AccessPage() {
-  const { status } = useApp();
+  const { status, go } = useApp();
   const { pick, ask, save, busy } = useLevel();
   const log = useData<any[]>("access/log", ["access"]);
   const [folder, setFolder] = useState(""), [url, setUrl] = useState(status?.settings.searchUrl || "");
@@ -83,7 +67,7 @@ export function AccessPage() {
     <section className="card"><Field label="Ask me first" help={s.accessAsk === "never" ? "Nothing will check with you, even deletions and commands." : undefined}><select value={s.accessAsk} onChange={(e) => void save({ accessAsk: e.target.value })}><option value="changes">Before every change, deletion and command</option><option value="commands">Only before deletions and commands</option><option value="never">Never</option></select></Field></section>
     <section className="card"><Switch label="Let models use the web" help="Models can search and read public pages. What they search for leaves this computer. Once a chat has used your files, LocAI asks before each web request." on={s.webAccess} set={(webAccess) => void save({ webAccess })} />
       {s.webAccess && <Field label="Your own search server" help="The address of a SearXNG server. Leave empty to use DuckDuckGo."><input value={url} placeholder="http://127.0.0.1:8888" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== s.searchUrl && void save({ searchUrl: url }, "Search server saved")} /></Field>}</section>
-    <Servers />
+    <section className="card"><h2>Tool servers</h2><p className="help">Programs and online services that add more tools. They have their own page.</p><Button onClick={() => go("tools")}>Open Tools</Button></section>
     <section className="card"><div className="row between"><h2>What models did</h2>{!!log.data?.length && <Button onClick={() => act(() => call("DELETE", "access/log"), "History cleared")}>Clear history</Button>}</div>
       {log.data?.length ? <ul className="rows tight">{log.data.map((l) => <li key={l.id}><div className="grow"><b>{l.label}</b><small className="clip">{l.detail}</small></div><small className="outcome">{l.outcome}<br />{when(l.at)}</small></li>)}</ul> : <Empty title="Nothing yet"><p>Every file a model opens and every command it runs is listed here.</p></Empty>}</section>
     {ask}

@@ -1,5 +1,16 @@
 # Changes
 
+## Next
+
+- A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
+- Online tool servers, which work only while web access is on. LocAI signs in through your own browser.
+- Tool servers can return pictures and sound, show their progress, ask you questions, offer prompts and files, and use your local model if you agree.
+- Servers that need Node.js or uv work without installing either first.
+- You choose which of a server's tools models may use. With many tools, a model searches for the one it needs.
+- Programs that act as tool servers now need whole computer access, unless you allow one at every level. Servers you added before keep working as they did.
+- Looking for a file also finds near matches, so a model that describes a file instead of naming it still finds it.
+- A model that repeats a failing call is told to try something else.
+
 ## 0.2.1
 
 - Models that weren't trained to call tools can now use them too. LocAI describes the tools in words and reads the calls out of the answer.

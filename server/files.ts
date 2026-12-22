@@ -60,7 +60,18 @@ export async function readFile(input: string, from = 1, lines = 400) {
 }
 
 const skip = new Set(["node_modules", ".git", "$recycle.bin", "system volume information", "__pycache__", ".venv"]);
+/** Looks for exactly what was asked, then more loosely, because small models often describe a file instead of naming it. */
 export async function findFiles(name: string | undefined, text: string | undefined, input: string | undefined, signal: AbortSignal) {
+  const first = await scan(name, text, input, signal);
+  if (first !== none) return first;
+  const words = [...new Set(`${name ?? ""} ${text ?? ""}`.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3))].slice(0, 5), found: string[] = [];
+  if (name?.trim() && text?.trim()) found.push(await scan(undefined, text, input, signal));
+  for (const w of words) found.push(await scan(w, undefined, input, signal), await scan(undefined, w, input, signal));
+  const lines = [...new Set(found.filter((f) => f !== none).flatMap((f) => f.split("\n").filter((l) => l && !l.startsWith("["))))].slice(0, 40);
+  return lines.length ? `Nothing matches exactly. These are close:\n${lines.join("\n")}` : none;
+}
+const none = "Nothing matches.";
+async function scan(name: string | undefined, text: string | undefined, input: string | undefined, signal: AbortSignal) {
   if (!name?.trim() && !text?.trim()) throw new AppError("Give part of a file name, some text to look for, or both.");
   const s = policy();
   const start = input?.trim() ? [allowedPath(input)] : s.accessFolders.length ? s.accessFolders.map((f) => allowedPath(f)) : [allowedPath(s.access === "full" ? home : "")];
@@ -91,7 +102,7 @@ export async function findFiles(name: string | undefined, text: string | undefin
       if (i >= 0) out.push(`${f}, line ${i + 1}: ${lines[i].trim().slice(0, 160)}`);
     }
   }
-  return (out.join("\n") || "Nothing matches.") + (cut ? "\n[The search stopped early. Narrow it with a folder or a longer name.]" : "");
+  return (out.join("\n") || none) + (cut ? "\n[The search stopped early. Narrow it with a folder or a longer name.]" : "");
 }
 
 export async function writeFile(input: string, content: unknown) {
