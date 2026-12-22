@@ -1,0 +1,24 @@
+# Looks up the official Blender download that LocAI ships, so that its size and checksum can be pinned.
+name: Blender
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-sk2ez0]
+    paths: [".github/workflows/blender.yml"]
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          site=https://download.blender.org/release
+          curl -sSL --max-time 60 "$site/" | grep -o 'Blender[45]\.[0-9]*' | sort -uV | tail -5 | tr '\n' ' '
+          for v in 5.2 5.3 5.4; do
+            curl -sSL --max-time 60 "$site/Blender$v/" | grep -oE 'blender-[0-9.]+-?(windows-x64\.(zip|msi|msix)|linux-x64\.tar\.xz|\.sha256)|blender-[0-9.]+\.sha256' | sort -uV | tail -8
+          done
+          for v in 5.2.0 5.2.1 5.2.2 5.2.3 5.2.4 5.2.5 5.2.6 5.3.0 5.3.1 5.3.2; do
+            s=$(curl -fsSL --max-time 60 "$site/Blender${v%.*}/blender-$v.sha256" 2>/dev/null | grep -E 'windows-x64.zip|linux-x64.tar.xz') || continue
+            size=$(curl -sIL --max-time 60 "$site/Blender${v%.*}/blender-$v-windows-x64.zip" | tr -d '\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print n}')
+            echo "::notice title=Blender $v::$size bytes | $(echo $s)"
+          done
