@@ -1,4 +1,4 @@
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DataChart } from "./datachart";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
@@ -25,9 +25,9 @@ export function ChatList() {
   </div>;
 }
 
-function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () => void }) {
+function Options({ o, set, close, project, move }: { o: any; set: (o: any) => void; close: () => void; project: string; move: (id: string) => void }) {
   const { status } = useApp();
-  const presets = useData<any[]>("presets");
+  const presets = useData<any[]>("presets"), projects = useData<any[]>("projects", ["projects"]).data;
   const cols = useData<any[]>("collections", ["documents"]);
   const s = o.sampling || {};
   const sam = (k: string, v: number) => set({ ...o, sampling: { ...s, [k]: v } });
@@ -36,8 +36,10 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
   const flip = (k: string, list: string[] = []) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
   return <aside className="options" aria-label="Chat options">
     <header><h2>Chat options</h2><Icon label="Close options" onClick={close}><X size={17} /></Icon></header>
+    {!!projects?.length && <Field label="Project"><select value={project} onChange={(e) => move(e.target.value)}><option value="">None</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}
     <Field label="Instructions" help="The model follows these for the whole chat."><textarea rows={4} value={o.system ?? status?.settings.systemPrompt ?? ""} onChange={(e) => set({ ...o, system: e.target.value })} /></Field>
     <Switch label="Think before answering" help="For models that can reason step by step." on={o.thinking !== false} set={(b) => set({ ...o, thinking: b ? undefined : false })} />
+    {status?.settings.memory && <Switch label="Use memory in this chat" help="Off keeps this chat apart from your notes and your other chats." on={o.memory !== false} set={(b) => set({ ...o, memory: b ? undefined : false })} />}
     <fieldset><legend>Documents</legend>{cols.data?.length ? cols.data.map((c) => <Switch key={c.id} label={c.name} on={!!o.collections?.includes(c.id)} set={() => set({ ...o, collections: flip(c.id, o.collections) })} />) : <p className="help">Add files on the Documents page to use them here.</p>}</fieldset>
     {o.models?.length > 1 && <Switch label="Models see each other's answers" help="Turn this off to get separate opinions on each message. Earlier messages are always shared." on={!o.separate} set={(b) => set({ ...o, separate: b ? undefined : true })} />}
     <fieldset><legend>Sampling</legend><div className="grid2">
@@ -148,7 +150,7 @@ interface File2 { name: string; type: string; data: string; preview?: string }
 export function ChatPage() {
   const { arg, go, status } = useApp();
   const [chat, setChat] = useState<any>(null);
-  const [draft, setDraft] = useState({ model: localStorage.getItem("model") || "", options: {} as any });
+  const [draft, setDraft] = useState({ model: localStorage.getItem("model") || "", options: {} as any, project: "" });
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File2[]>([]);
   const [picked, setPicked] = useState<any[]>([]);
@@ -164,6 +166,11 @@ export function ChatPage() {
   const stream = useRef<EventSource | null>(null);
   const open = useRef("");
   const model = chat?.model ?? draft.model, options = chat?.options ?? draft.options;
+
+  // A project page opens a new chat that belongs to it.
+  useEffect(() => { const project = sessionStorage.getItem("project"); if (project && !arg) { sessionStorage.removeItem("project"); setDraft((d) => ({ ...d, project })); } }, [arg]);
+  const project: string = (chat ? chat.project : draft.project) || "", home = useData<any[]>(project ? "projects" : null, ["projects"]).data?.find((p) => p.id === project);
+  const move = (id: string) => { if (!chat) return setDraft((d) => ({ ...d, project: id })); setChat({ ...chat, project: id }); void patch(`chats/${chat.id}`, { project: id || null }).catch((e) => toast(e.message, true)); };
 
   const watch = useCallback((id: string) => {
     stream.current?.close();
@@ -222,7 +229,7 @@ export function ChatPage() {
     let id = chat?.id;
     if (!id) {
       if (!model) throw new Error("Choose a model first.");
-      id = (await post("chats", { model, options })).id;
+      id = (await post("chats", { model, options, project: project || null })).id;
       const c = await get(`chats/${id}`);
       open.current = id;
       setChat(c);
@@ -263,7 +270,7 @@ export function ChatPage() {
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
   return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web || piece ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
-    <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}<span className="grow" />
+    <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}{home && <a className="home" href={`#/projects/${home.id}`} title="Open this chat's project"><FolderOpen size={14} /><span>{home.name}</span></a>}<span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
       {window.desktop && <Icon label="Browser" aria-pressed={web && !(panel && !chat?.agent)} onClick={() => { setWeb((panel && !chat?.agent) || !web); setPanel(false); setPiece(null); }}><Globe size={17} /></Icon>}
       {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => { setPanel(!panel); setPiece(null); }}><SlidersHorizontal size={17} /></Icon>}</header>
@@ -280,6 +287,6 @@ export function ChatPage() {
         <SkillButton all={pick.all} add={addSkill} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
-    {panel && !chat?.agent ? <Options o={options} set={setOptions} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
+    {panel && !chat?.agent ? <Options o={options} set={setOptions} project={project} move={move} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
   </main>;
 }

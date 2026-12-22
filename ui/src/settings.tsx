@@ -1,7 +1,15 @@
 import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, patch, post, size, useData } from "./api";
+import { Notes } from "./projects";
 import { Bar, Button, Field, Icon, Num, Page, Problem, Switch, Tabs, useAction, useApp } from "./ui";
+
+function Memory() {
+  const { status, reload } = useApp();
+  const [, act] = useAction();
+  return <><section className="card"><Switch label="Remember things between chats" help="Chats start with your notes, and models can look through your earlier chats when you ask about them. Everything stays on this computer. A model asks you first if the chat has used files or web pages. You can turn this off for one chat under Chat options." on={status.settings.memory} set={(memory) => void act(async () => { await patch("settings", { memory }); reload(); })} /></section>
+    <Notes title="What your models remember" /></>;
+}
 
 function Engine() {
   const { status, reload } = useApp();
@@ -54,5 +62,5 @@ export function SettingsPage() {
   const [tab, setTab] = useState(arg || "general");
   useEffect(() => { if (arg) setTab(arg); }, [arg]);
   if (!status) return null;
-  return <Page title="Settings"><Tabs value={tab} set={setTab} items={[["general", "General"], ["engine", "Engine"], ["about", "About"]]} />{tab === "engine" ? <Engine /> : tab === "about" ? <About /> : <General />}</Page>;
+  return <Page title="Settings"><Tabs value={tab} set={setTab} items={[["general", "General"], ["memory", "Memory"], ["engine", "Engine"], ["about", "About"]]} />{tab === "engine" ? <Engine /> : tab === "memory" ? <Memory /> : tab === "about" ? <About /> : <General />}</Page>;
 }

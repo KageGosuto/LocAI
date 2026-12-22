@@ -14,6 +14,9 @@
 - A long table you attach is no longer sent to the model whole. The model sees the start and runs code on the rest.
 - Charts: models can draw bar, line, area, pie and scatter charts in the chat. Point at one to read its values, copy the numbers, or save it as a picture. Diagrams that models write in Mermaid are drawn too.
 - A panel beside the chat for web pages, drawings and documents that a model writes. Look at the result, edit it, save it, or send your version back. Pages in it can't reach the internet, LocAI or your computer.
+- Memory: ask a model to remember something and later chats know it, whichever model you use. You can read, change and remove every note, or turn memory off for one chat or all of them. LocAI asks first when the chat has used files or web pages.
+- Models can look through your earlier chats when you ask about them.
+- Projects: keep chats about one subject together, with shared instructions, documents and notes.
 - Skills: instructions for 42 kinds of jobs, from proofreading to finding bugs. Pick one with / in the message box, or let a model open the one that fits. Write your own, change ours, or add skills from GitHub, a zip file or a folder.
 - A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
 - Online tool servers, which work only while web access is on. LocAI signs in through your own browser.

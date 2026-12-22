@@ -32,6 +32,8 @@ export interface Settings {
   maxLoadedModels: number;
   /** Models may open a skill on their own when it fits the message. */
   autoSkills: boolean;
+  /** Notes from earlier chats reach new ones, and models may add to them. */
+  memory: boolean;
   engineVariant: string;
   contextSize: number;
   gpuLayers: number;
@@ -57,6 +59,7 @@ const defaults: Settings = {
   searchOtherApps: true,
   maxLoadedModels: 2,
   autoSkills: true,
+  memory: true,
   engineVariant: "auto",
   contextSize: 8192,
   gpuLayers: -1,
@@ -133,6 +136,8 @@ export function openCore(folder: string, c?: Cipher) {
     CREATE INDEX IF NOT EXISTS creations_created ON creations(created);
     CREATE TABLE IF NOT EXISTS gguf_cache(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, info TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS access_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, chat TEXT NOT NULL, label TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', collections TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, project TEXT, text TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, private INTEGER NOT NULL DEFAULT 0, fresh INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS agent_notes(id INTEGER PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, text TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS agent_tasks(
@@ -149,6 +154,7 @@ export function openCore(folder: string, c?: Cipher) {
     UPDATE jobs SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('running','queued','stopping');
   `);
   if (!(db.prepare("PRAGMA table_info(agents)").all() as any[]).some((c) => c.name === "sites")) db.exec("ALTER TABLE agents ADD COLUMN sites TEXT NOT NULL DEFAULT '[]'");
+  if (!(db.prepare("PRAGMA table_info(chats)").all() as any[]).some((c) => c.name === "project")) db.exec("ALTER TABLE chats ADD COLUMN project TEXT");
   for (const table of ["chats", "access_log"]) if (!(db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === "agent")) db.exec(`ALTER TABLE ${table} ADD COLUMN agent TEXT`);
 }
 

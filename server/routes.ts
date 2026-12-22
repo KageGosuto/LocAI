@@ -25,6 +25,7 @@ import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
+import * as memory from "./memory.ts";
 import * as skill from "./skills.ts";
 import { keepPage, sendPage } from "./pages.ts";
 import * as rec from "./recipes.ts";
@@ -88,6 +89,15 @@ router
   .on("GET /api/chats/:id", (c) => chat.getChat(c.params.id))
   .on("PATCH /api/chats/:id", async (c) => chat.patchChat(c.params.id, await c.json()))
   .on("DELETE /api/chats/:id", (c) => chat.deleteChat(c.params.id))
+  // Projects and memory
+  .on("GET /api/projects", () => memory.listProjects())
+  .on("POST /api/projects", async (c) => memory.saveProject(await c.json()))
+  .on("GET /api/projects/:id", (c) => memory.projectDetail(c.params.id))
+  .on("DELETE /api/projects/:id", (c) => memory.deleteProject(c.params.id))
+  .on("GET /api/notes", (c) => ({ notes: memory.notes(c.query.get("project") || null, true), room: memory.NOTE_ROOM }))
+  .on("POST /api/notes", async (c) => memory.saveNote(await c.json()))
+  .on("DELETE /api/notes", () => memory.clearNotes())
+  .on("DELETE /api/notes/:id", (c) => void memory.deleteNote(Number(c.params.id)))
   // Skills
   .on("GET /api/skills", () => skill.skillList())
   .on("POST /api/skills", async (c) => skill.saveSkill(await c.json()))

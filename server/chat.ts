@@ -10,6 +10,7 @@ import { parseArgs, pickTool } from "./toolcalls.ts";
 import { startsFromFile } from "./maketools.ts";
 import { copiesFiles } from "./sandbox.ts";
 import { asDataUrl, dropMedia, mediaFile, saveMedia, type Media } from "./media.ts";
+import { describeMemory, findProject, memoryTools, useMemory } from "./memory.ts";
 import { fitting, skillParts, skillTool } from "./skills.ts";
 import type { Question, Reply } from "./mcp.ts";
 import { describeAccess, guarded, logAccess, withPolicy, type Policy } from "./access.ts";
@@ -30,7 +31,9 @@ export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: 
   /** The models that take part in this chat, in the order they answer, and which of them answer now. */
   models?: string[]; answering?: string[];
   /** Models answer without seeing what the others said to the same message. */
-  separate?: boolean }
+  separate?: boolean;
+  /** false keeps this chat apart from the notes and the other chats. */
+  memory?: boolean }
 
 /** What changes when the one answering is an agent. agents.ts supplies it for each answer. */
 export interface Host {
@@ -56,25 +59,25 @@ const asMessage = (r: any): Message => ({ ...r, parts: JSON.parse(r.parts), meta
 const asChat = (r: any) => ({ ...r, pinned: !!r.pinned, options: JSON.parse(r.options) as ChatOptions });
 
 export function listChats(q = "") {
-  if (!q.trim()) return db.prepare("SELECT id,title,model,pinned,updated FROM chats WHERE agent IS NULL ORDER BY pinned DESC, updated DESC LIMIT 500").all();
+  if (!q.trim()) return db.prepare("SELECT id,title,model,pinned,updated,project FROM chats WHERE agent IS NULL ORDER BY pinned DESC, updated DESC LIMIT 500").all();
   const like = `%${q.trim().replace(/[\\%_]/g, "\\$&")}%`;
-  return db.prepare("SELECT id,title,model,pinned,updated FROM chats c WHERE agent IS NULL AND (title LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM messages m WHERE m.chat=c.id AND m.parts LIKE ? ESCAPE '\\')) ORDER BY pinned DESC, updated DESC LIMIT 200").all(like, like);
+  return db.prepare("SELECT id,title,model,pinned,updated,project FROM chats c WHERE agent IS NULL AND (title LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM messages m WHERE m.chat=c.id AND m.parts LIKE ? ESCAPE '\\')) ORDER BY pinned DESC, updated DESC LIMIT 200").all(like, like);
 }
 export function getChat(id: string): any & { messages: Message[]; options: ChatOptions } {
   const r = db.prepare("SELECT * FROM chats WHERE id=?").get(id);
   if (!r) throw notFound("That chat");
   return { ...asChat(r), messages: (db.prepare("SELECT * FROM messages WHERE chat=? ORDER BY created, rowid").all(id) as any[]).map(asMessage), run: [...runs.values()].find((x) => x.chat === id && !x.done)?.id };
 }
-export function createChat(b: { model?: string; options?: ChatOptions }, agent: string | null = null, title = "New chat") {
+export function createChat(b: { model?: string; options?: ChatOptions; project?: string | null }, agent: string | null = null, title = "New chat") {
   const id = newId();
-  db.prepare("INSERT INTO chats(id,title,model,options,created,updated,agent) VALUES(?,?,?,?,?,?,?)").run(id, title, b.model || null, JSON.stringify(b.options || {}), Date.now(), Date.now(), agent);
+  db.prepare("INSERT INTO chats(id,title,model,options,created,updated,agent,project) VALUES(?,?,?,?,?,?,?,?)").run(id, title, b.model || null, JSON.stringify(b.options || {}), Date.now(), Date.now(), agent, findProject(b.project)?.id ?? null);
   announce("chats");
   return { id };
 }
 export function patchChat(id: string, b: any) {
   const c = getChat(id);
   if (b.leaf && !c.messages.some((m: Message) => m.id === b.leaf)) throw notFound("That message");
-  db.prepare("UPDATE chats SET title=?, model=?, options=?, leaf=?, pinned=? WHERE id=?").run(String(b.title ?? c.title).slice(0, 200), b.model ?? c.model, JSON.stringify(b.options ?? c.options), b.leaf ?? c.leaf, Number(b.pinned ?? c.pinned), id);
+  db.prepare("UPDATE chats SET title=?, model=?, options=?, leaf=?, pinned=?, project=? WHERE id=?").run(String(b.title ?? c.title).slice(0, 200), b.model ?? c.model, JSON.stringify(b.options ?? c.options), b.leaf ?? c.leaf, Number(b.pinned ?? c.pinned), b.project === undefined ? c.project : findProject(b.project)?.id ?? null, id);
   announce("chats");
 }
 export function deleteChat(id: string) {
@@ -263,7 +266,9 @@ function answering(chat: any): string[] {
 export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[]; skills?: string[] }, meta: any = {}) {
   const chat = getChat(chatId);
   if (chat.run) throw new AppError("This chat is still answering. Stop it first.");
-  const host = hostFor(chat), options: ChatOptions = host?.options ?? chat.options;
+  const host = hostFor(chat), about = findProject(chat.project);
+  // A project's documents are there in all its chats.
+  const options: ChatOptions = host?.options ?? { ...chat.options, collections: [...new Set([...(chat.options.collections || []), ...(about?.collections || [])])] };
   if (host && b.after) throw new AppError("Only the agent answers in its own chats.");
   let models = host ? [host.model] : [...new Set(b.models?.length ? b.models : answering(chat))].slice(0, 8), at: string;
   if (!models[0]) throw new AppError(chat.model ? "Choose at least one model to answer." : "Choose a model first.");
@@ -327,6 +332,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   const autosave = setInterval(store, 3000);
   let output = 0, squeeze = 0;
   const limit = host?.rounds ?? 25;
+  const project = host ? null : projectOf(run.chat), remembers = !host && o.memory !== false && settings().memory;
   try {
     const vision = modelSees(model), name = refName(model);
     const others = host ? [] : [...new Set([...team.map(refName), ...history.map((m) => m.meta.model)])].filter((n) => n && n !== name);
@@ -345,13 +351,13 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
       const about = `${host?.about ?? ""}\n${said()}`;
-      const specs = [...(host?.tools || []), ...(await availableTools(!!o.collections?.length)).filter((t) => !t.hint || t.hint.test(about)), ...skill];
+      const specs = [...(host?.tools || []), ...(remembers ? memoryTools().filter((t) => t.hint!.test(about)) : []), ...(await availableTools(!!o.collections?.length)).filter((t) => !t.hint || t.hint.test(about)), ...skill];
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
       // The last round has no tools, and neither does the one after a model starts going in circles, so that there is always an answer.
       const last = round === most() - 1 || circles(answer);
       const tools = narrow(last ? [] : specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [host ? host.system() : o.system ?? settings().systemPrompt, company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
+      const system = [host ? host.system() : o.system ?? settings().systemPrompt, describeMemory(project, remembers), company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {
@@ -380,7 +386,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       else if (last && !res.text.trim()) answer.meta.error = "The model kept repeating the same steps and gave no answer. Try a larger model, or ask for one thing at a time.";
       if (!res.calls.length || last) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, { picture: () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, given: () => attached(history) }, host);
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), sawOthers([...history, answer]), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, { picture: () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, given: () => attached(history) }, host);
       store();
     }
   } catch (e) {
@@ -415,9 +421,12 @@ function circles(answer: Message) {
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
-const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online);
+const projectOf = (chat: string): string | null => (db.prepare("SELECT project FROM chats WHERE id=?").get(chat) as any)?.project ?? null;
+/** Whether words that the person didn't write came in, such as an attached file, a document or a web page. */
+const sawOthers = (msgs: Message[]) => msgs.some((m) => m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && ["web", "docs", "mcp", "browse", "look", "run"].includes(p.kind || ""))));
+const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online) || t.name === "search_chats";
 
-async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, known: () => Known, model: string, sent: Pick<ToolContext, "picture" | "given">, host?: Host) {
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, outside: boolean, known: () => Known, model: string, sent: Pick<ToolContext, "picture" | "given">, host?: Host) {
   const usable = [...specs, ...narrow(specs, run.opened).filter((s) => s.kind === "find")], name = pickTool(c.name, usable.map((s) => s.name)), t = usable.find((s) => s.name === name);
   const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: name || c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind, online: t?.online };
   const index = answer.parts.push(p) - 1;
@@ -457,7 +466,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     const plan = t.kind === "browse" ? await guarded("browser", alive, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
     p.note = note = plan ? plan.note : preview(t, args);
     if (plan) { ctx.plan = plan; p.label = plan.label; p.once = plan.once; p.rest = plan.key; detail = plan.log; }
-    if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, private_) && !run.allowed.has(t.name)) {
+    if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, t.kind === "note" ? outside : private_) && !run.allowed.has(t.name)) {
       p.status = "waiting";
       show();
       // The browser shows the same question, because the person may be watching there.
@@ -476,6 +485,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     }
     show();
     if (t.kind === "agent") p.result = host!.use(t.name, args);
+    else if (t.kind === "note") p.result = useMemory(run.chat, projectOf(run.chat), t.name, args);
     else try {
       p.result = await runTool(t, args, ctx);
       logAccess(run.chat, t.label, detail, "Done", host?.id);

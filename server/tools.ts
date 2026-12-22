@@ -20,7 +20,7 @@ import { openSkill } from "./skills.ts";
 
 /** Something the chat draws itself. */
 export type View = { chart: Chart };
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "mcp" | "find" | "agent" | "skill" | "file" | "make" | "show";
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "mcp" | "find" | "agent" | "skill" | "file" | "make" | "show" | "note";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean;
   /** The tool is offered only once the chat mentions something like this. */
   hint?: RegExp }
@@ -82,6 +82,8 @@ export function searchTools(specs: ToolSpec[], query: string, opened: Set<string
 /** private is true once a chat has seen files or browser pages, because a web address could then carry them out. */
 export function needsApproval(t: ToolSpec, private_: boolean) {
   const s = policy();
+  // Something that a web page or file slipped in must not follow the person into every later chat.
+  if (t.kind === "note") return private_ && t.name !== "search_chats" && s.accessAsk !== "never";
   // What a server says about its own tools can add a question but never remove one.
   if (t.kind === "mcp") return s.mcpAsk || (s.accessAsk !== "never" && (t.destructive || (!!t.online && private_)));
   if (t.kind === "change" || (t.kind === "file" && allows("edit"))) return s.accessAsk === "changes";
@@ -94,6 +96,7 @@ export function needsApproval(t: ToolSpec, private_: boolean) {
 export function preview(t: ToolSpec, a: any): string {
   if (t.server) return t.online ? "This sends the details below to an online service." : "";
   if (officeTools.includes(t)) return officePreview(t.name, a);
+  if (t.kind === "note" && t.name === "remember") return `Later chats will know this: ${String(a.note || "")}`;
   switch (t.name) {
     case "write_file": { const p = allowedPath(a.path, true); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
     case "edit_file": { const e = files.planEdit(a.path, a.find, a.replace, a.all === true); return `Changes ${e.p}`; }
