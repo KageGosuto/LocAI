@@ -7,6 +7,13 @@
 - Models ask before they use Godot. You can allow it for one answer or always, on the question itself or on the Access page.
 - Games play sealed off from your files, LocAI and the internet. Export them for the web or as a Windows program.
 - Two small original games to start from, and a skill that helps models make games of their own.
+- FastWan 2.2 5B on the Create page. It makes clips from words or from a picture, at least two seconds long.
+- Sound effects take a bit over half as long without a graphics card, and the Create page now says how long that is.
+
+## 0.4.0
+
+Tested with eight local models without a graphics card. Granite 4 3B was the most reliable with tools, web pages and the screen. Models of this size still make mistakes there, so keep the questions on.
+
 - Models can see open windows, click, type and press keys in any program on Windows. It works from a numbered list, so models that can't see pictures can do it too. It is off until you give them the whole computer and turn it on, and LocAI asks first.
 - An Android app. Pair it with a code, then chat with your computer's models from the phone, answer when they ask first, and see and control the computer's screen. It works on your home network, or from anywhere through Tailscale.
 - A Phone page that turns the link on, lists paired phones and decides which of them may use the screen. It is off until you turn it on.
@@ -18,6 +25,7 @@
 - Research works with models that can't be held to a fixed answer form, such as Gemma 3.
 - When a script ends with its answer but forgets to print it, the model gets the answer instead of making one up.
 - Code that a small model writes with its line breaks spelled out runs.
+- Charts accept numbers that a model gives as one list per column.
 - A hole in a 3D model goes all the way through when the model gives no height for it.
 
 ## 0.3.0

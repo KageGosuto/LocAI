@@ -176,7 +176,8 @@ function settle(o: Order) {
   if (picture && !m.from) throw new AppError(`${m.name} can't start from a picture.`);
   const like = picture && pictureInfo(picture);
   if (m.kind === "image") return { m, prompt, picture, like, x: { ...frame("image", o.shape, o.detail, like), shape: o.shape || "square", detail: o.detail || "normal", seed, source: o.source, edited: !!picture } };
-  if (m.kind === "video") return { m, prompt, picture, like, x: { ...frame("video", o.shape || "wide", o.detail, like), shape: o.shape || "wide", detail: o.detail || "normal", seconds: between(o.seconds, 1, m.longest!, 3), seed, source: o.source, edited: !!picture } };
+  if (m.fullSize) o = { ...o, detail: "normal" };
+  if (m.kind === "video") return { m, prompt, picture, like, x: { ...frame("video", o.shape || "wide", o.detail, like), shape: o.shape || "wide", detail: o.detail || "normal", seconds: between(o.seconds, m.shortest || 1, m.longest!, 3), seed, source: o.source, edited: !!picture } };
   if (m.kind === "speech") {
     if (m.describe) return { m, prompt, x: { style: String(o.style || "A clear, friendly voice at an easy pace").slice(0, 500), seed } };
     const voice = m.voices!.find((v) => v.id === o.voice || v.name.toLowerCase() === String(o.voice || "").toLowerCase()) || m.voices![0];
@@ -212,7 +213,7 @@ export function commandFor(m: Maker, prompt: string, x: any, i: { variant: strin
     a.push("--task", "tts", "--family", "kokoro_tts", "--language", m.voices!.find((v) => v.id === x.voice)!.language, "--voice-id", x.voice, "--speaking-rate", String(x.speed));
   } else if (m.id === "qwen3-voice") a.push("--task", "vdes", "--family", "qwen3_tts", "--instruct", x.style, "--seed", String(x.seed));
   else if (m.id === "ace-step") a.push("--task", "gen", "--family", "ace_step", "--task-route", "text2music", "--lyrics", x.lyrics || "[Instrumental]", "--duration-seconds", String(x.seconds), "--seed", String(x.seed));
-  else a.push("--task", "gen", "--family", "moss_soundeffect", "--request-option", `duration_sec=${x.seconds}`, "--request-option", `seed=${x.seed}`);
+  else a.push("--task", "gen", "--family", "moss_soundeffect", "--request-option", `duration_sec=${x.seconds}`, "--request-option", `seed=${x.seed}`, ...(i.variant === "cpu" ? ["--request-option", "num_steps=30"] : []));
   return a;
 }
 

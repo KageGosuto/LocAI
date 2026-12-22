@@ -95,7 +95,7 @@ export function CreatePage() {
   const anyReady = data?.makers.some((x: any) => x.kind === kind && x.ready);
   const canStart = data?.makers.some((x: any) => x.kind === kind && x.ready && x.from);
   // A smaller picture is the kinder first try on a computer that will be slow.
-  const detail = f.detail || (m?.suits.level === "good" ? "normal" : "low"), seconds = f.seconds ?? (kind === "music" ? 60 : kind === "video" ? 3 : 8);
+  const detail = m?.fullSize ? "normal" : f.detail || (m?.suits.level === "good" ? "normal" : "low"), seconds = Math.max(m?.shortest || 0, f.seconds ?? (kind === "music" ? 60 : kind === "video" ? 3 : 8));
   const last = made?.find((c) => c.maker === m?.id);
   const pick = (list: FileList | null) => { const x = list?.[0]; if (x) void act(async () => { const data = await asPng(x); set({ start: { data, url: `data:image/png;base64,${data}` } }); }); };
   const send = () => act(async () => {
@@ -121,8 +121,8 @@ export function CreatePage() {
       <div className="grid3">
         <Field label="Model"><select value={m?.id} onChange={(e) => set({ maker: e.target.value })}>{ready.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
         {(kind === "image" || kind === "video") && <>{!f.start && <Field label="Shape"><select value={f.shape || (kind === "video" ? "wide" : "square")} onChange={(e) => set({ shape: e.target.value })}><option value="square">Square</option><option value="wide">Wide</option><option value="tall">Tall</option></select></Field>}
-          <Field label="Detail"><select value={detail} onChange={(e) => set({ detail: e.target.value })}><option value="low">Low, quickest</option><option value="normal">Normal</option>{kind === "image" && <option value="high">High, slowest</option>}</select></Field></>}
-        {(kind === "video" || kind === "music" || kind === "sound") && <Field label="Seconds"><Num value={seconds} min={kind === "music" ? 10 : 1} max={m?.longest} set={(v) => set({ seconds: v })} /></Field>}
+          {!m?.fullSize && <Field label="Detail"><select value={detail} onChange={(e) => set({ detail: e.target.value })}><option value="low">Low, quickest</option><option value="normal">Normal</option>{kind === "image" && <option value="high">High, slowest</option>}</select></Field>}</>}
+        {(kind === "video" || kind === "music" || kind === "sound") && <Field label="Seconds"><Num value={seconds} min={kind === "music" ? 10 : m?.shortest || 1} max={m?.longest} set={(v) => set({ seconds: v })} /></Field>}
         {m?.voices && <><Field label="Voice"><select value={f.voice || m.voices[0].id} onChange={(e) => set({ voice: e.target.value })}>{languages.map((l) => <optgroup key={l} label={l}>{m.voices.filter((v: any) => v.name.startsWith(`${l},`)).map((v: any) => <option key={v.id} value={v.id}>{v.name}</option>)}</optgroup>)}</select></Field>
           <Field label="Speed"><Num value={f.speed ?? 1} step={0.1} min={0.5} max={2} set={(v) => set({ speed: v })} /></Field></>}
         {!m?.voices && <Field label="Seed (optional)"><input type="number" min={0} placeholder="Random" value={f.seed ?? ""} onChange={(e) => set({ seed: e.target.value === "" ? "" : e.target.valueAsNumber })} /></Field>}
