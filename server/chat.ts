@@ -418,8 +418,9 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       const sent = () => {
         const out = toWire([...past, answer], vision, squeeze, tools.some((t) => t.function.name === "run_code"));
         // Some small models call one tool after another for as long as they have any, and undo their own work on the way.
-        const end = out.findLast((m) => m.role === "tool");
-        if (end && !host && tools.length && answer.parts.some((p) => p.type === "tool" && p.status === "done")) end.content += "\n\n[LocAI: if this gives the user what they asked for, answer them now and call no more tools. If a step is left, do that step.]";
+        // Web pages take many small steps, so there it would stop a model too early.
+        const end = out.findLast((m) => m.role === "tool"), done = answer.parts.findLast((p) => p.type === "tool");
+        if (end && !host && tools.length && done?.type === "tool" && done.status === "done" && done.kind !== "browse") end.content += `\n\n[Reminder: the user asked: ${JSON.stringify(wish.trim().slice(0, 300))}. If the result above settles that, tell them the result now without calling more tools. If a step is left, do it.]`;
         return out;
       };
       const ask = () => stream(

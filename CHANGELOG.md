@@ -2,6 +2,15 @@
 
 ## Next
 
+- Agents can hand work to each other. The one that asked gets the report and goes on with it. Handed-over work may only do what both agents may do, never goes in circles, and shows who asked whom. One button stops the whole job.
+- Agents keep working while the computer is on. LocAI starts when you sign in to Windows, without a window, as soon as you have an agent. You can turn that off on the Agents page or in Settings.
+- Work that was cut off by a restart, a crash or quitting LocAI goes on where it was. After a crash LocAI starts again by itself.
+- The computer stays awake while agents work, unless it runs on battery. You can turn that off too.
+- Research works with models that can't be held to a fixed answer form, such as Gemma 3.
+- A hole in a 3D model goes all the way through when the model gives no height for it.
+
+## 0.3.0
+
 - A Create page that makes pictures, video, speech, music and sound effects on your computer. You see each model's license, size and needs before you download it.
 - Change a picture by describing the change.
 - Chat models can make all of these too, and can save them to a folder if they may change files there. A switch on the Access page turns it off.
@@ -39,12 +48,13 @@
 - A model that repeats a failing call is told to try something else.
 - Small models stop using tools sooner once a job is done, and a model can't delete a file that it just made for you by accident.
 
-## For 0.4
+Good to know:
 
-- Agents can hand work to each other. The one that asked gets the report and goes on with it. Handed-over work may only do what both agents may do, never goes in circles, and shows who asked whom. One button stops the whole job.
-- Agents keep working while the computer is on. LocAI starts when you sign in to Windows, without a window, as soon as you have an agent. You can turn that off on the Agents page or in Settings.
-- Work that was cut off by a restart, a crash or quitting LocAI goes on where it was. After a crash LocAI starts again by itself.
-- The computer stays awake while agents work, unless it runs on battery. You can turn that off too.
+- Small models are less reliable than large ones. They can stop early on long jobs, use the wrong tool or say something is done when it isn't, so check the result of anything that matters. In our tests, Granite 4 3B did best among models of its size.
+- Browsing websites is the hardest job for small models. Expect it to work with larger ones.
+- Making video without a suitable graphics card can take hours. The video model and the sound effects model start, but neither has finished one of our real tests yet.
+- Nothing here has been tested on a graphics card yet, and signing in to online tool servers, Suno included, hasn't been tested with real accounts.
+- Windows may warn you when you open the installer, because it isn't signed.
 
 ## 0.2.1
 
