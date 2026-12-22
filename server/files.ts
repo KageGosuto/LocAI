@@ -1,8 +1,8 @@
 // The file tools a model can use. Every path goes through allowedPath first.
 import fs from "node:fs";
 import path from "node:path";
-import { allowedPath, mayOpen } from "./access.ts";
-import { AppError, dir, home, settings } from "./core.ts";
+import { allowedPath, mayOpen, policy } from "./access.ts";
+import { AppError, dir, home } from "./core.ts";
 import { extractText } from "./knowledge.ts";
 
 const fsp = fs.promises;
@@ -20,7 +20,7 @@ async function relocate(from: string, to: string) {
 }
 
 export async function listFolder(input?: string) {
-  const s = settings();
+  const s = policy();
   if (!input?.trim() || input.trim() === ".") {
     if (s.access !== "full" || s.accessFolders.length) { allowedPath(s.accessFolders[0] ?? ""); if (s.accessFolders.length > 1) return `Folders the user chose:\n${s.accessFolders.join("\n")}`; input = s.accessFolders[0]; } else input = home;
   }
@@ -51,7 +51,7 @@ export async function readFile(input: string, from = 1, lines = 400) {
 const skip = new Set(["node_modules", ".git", "$recycle.bin", "system volume information", "__pycache__", ".venv"]);
 export async function findFiles(name: string | undefined, text: string | undefined, input: string | undefined, signal: AbortSignal) {
   if (!name?.trim() && !text?.trim()) throw new AppError("Give part of a file name, some text to look for, or both.");
-  const s = settings();
+  const s = policy();
   const start = input?.trim() ? [allowedPath(input)] : s.accessFolders.length ? s.accessFolders.map((f) => allowedPath(f)) : [allowedPath(s.access === "full" ? home : "")];
   if ((name?.length ?? 0) > 120) throw new AppError("That name is too long to search for.");
   const wild = name?.trim() && new RegExp(/[*?]/.test(name) ? `^${name.trim().replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".")}$` : name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
@@ -123,7 +123,7 @@ export function planMove(from: string, to: string) {
   let b = allowedPath(to, true);
   if (fs.statSync(b, { throwIfNoEntry: false })?.isDirectory() && a.toLowerCase() !== b.toLowerCase()) b = allowedPath(path.join(b, path.basename(a)), true);
   if (fs.existsSync(b) && a.toLowerCase() !== b.toLowerCase()) throw new AppError(`${b} already exists. Choose another name.`);
-  if (settings().access !== "full" && fs.statSync(a).isDirectory()) checkContents(a, b);
+  if (policy().access !== "full" && fs.statSync(a).isDirectory()) checkContents(a, b);
   return { a, b };
 }
 /** Moving a folder must not carry closed files somewhere they would be open. */

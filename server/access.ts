@@ -1,4 +1,5 @@
 // Computer access. The person picks a level, and every file or program a model asks for is checked here first.
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { AppError, announce, dataDir, db, dir, home, isWin, saveSettings, settings, type Settings } from "./core.ts";
@@ -6,22 +7,33 @@ import { AppError, announce, dataDir, db, dir, home, isWin, saveSettings, settin
 export const levels = ["off", "read", "edit", "full"] as const;
 export type Level = (typeof levels)[number];
 const rank = (l: Level) => levels.indexOf(l);
-export const allows = (need: Level) => rank(settings().access) >= rank(need);
+
+/** The part of the settings that limits a model. mcp says whether tool servers may be used, and chats always may. */
+export type Policy = Pick<Settings, "access" | "accessFolders" | "accessAsk" | "webAccess" | "mcpAsk"> & { mcp?: boolean };
+// An agent can have limits of its own. They are read again at every check, so a change applies to work in progress.
+const scope = new AsyncLocalStorage<(() => Policy) | undefined>();
+export const withPolicy = <T,>(read: (() => Policy) | undefined, f: () => T) => scope.run(read, f);
+/** The limits for the work going on now. Everything that decides what a model may do must read them from here. */
+export const policy = (): Policy => scope.getStore()?.() ?? settings();
+export const allows = (need: Level) => rank(policy().access) >= rank(need);
 
 const tooLow: Record<Level, string> = {
   off: "", read: "Computer access is off. The user can turn it on beside the message box.",
   edit: "The user allows reading files only, so nothing can be changed.", full: "The user hasn't allowed running programs.",
 };
 export function demand(need: Level) {
-  if (!allows(need)) throw new AppError(settings().access === "off" ? tooLow.read : tooLow[need]);
+  if (allows(need)) return;
+  if (policy().access === "off") throw new AppError(scope.getStore() ? "Computer access is off for this agent. The user can change it on the agent's page." : tooLow.read);
+  throw new AppError(tooLow[need]);
 }
 
 // Work in progress, so that lowering access stops what is already running.
-const active = new Set<{ need: Level | "web"; ctl: AbortController }>();
-const permitted = (need: Level | "web") => (need === "web" ? settings().webAccess : allows(need));
+const active = new Set<{ need: Level | "web"; ctl: AbortController; read?: () => Policy; folders: string }>();
+const permitted = (need: Level | "web") => (need === "web" ? policy().webAccess : allows(need));
+const folderKey = () => JSON.stringify(policy().accessFolders);
 export async function guarded<T>(need: Level | "web", signal: AbortSignal, f: (s: AbortSignal) => Promise<T>): Promise<T> {
-  if (need === "web") { if (!settings().webAccess) throw new AppError("The user has web access turned off."); } else demand(need);
-  const job = { need, ctl: new AbortController() };
+  if (need === "web") { if (!policy().webAccess) throw new AppError("The user has web access turned off."); } else demand(need);
+  const job = { need, ctl: new AbortController(), read: scope.getStore(), folders: folderKey() };
   active.add(job);
   try {
     const out = await f(AbortSignal.any([signal, job.ctl.signal]));
@@ -66,12 +78,12 @@ function runsLater(rel: string) {
 }
 
 export const workRoot = () => dir("work");
-const roots = () => settings().accessFolders.flatMap((f) => { try { return [{ shown: f, real: fs.realpathSync.native(f) }]; } catch { return []; } });
+const roots = () => policy().accessFolders.flatMap((f) => { try { return [{ shown: f, real: fs.realpathSync.native(f) }]; } catch { return []; } });
 
 /** Turns what a model asked for into a real path, or refuses with a reason the model can act on. */
 export function allowedPath(input: unknown, change = false, itself = false): string {
   demand(change ? "edit" : "read");
-  const full = settings().access === "full";
+  const full = policy().access === "full";
   const list = roots();
   let p = String(input ?? "").trim().replace(/^(["'])(.*)\1$/, "$2");
   if (!p) throw new AppError("Give the path of a file or folder.");
@@ -103,13 +115,12 @@ export function allowedPath(input: unknown, change = false, itself = false): str
 /** The same check for a search, which skips what it may not open instead of failing. */
 export const mayOpen = (p: string) => { try { allowedPath(p); return true; } catch { return false; } };
 
-export function checkAccess(b: Partial<Settings>) {
+export function checkAccess(b: Partial<Policy>, before = settings().accessFolders) {
   if (b.access !== undefined && !levels.includes(b.access)) throw new AppError("Choose an access level.");
   if (b.accessAsk !== undefined && !["changes", "commands", "never"].includes(b.accessAsk)) throw new AppError("Choose when LocAI should ask.");
   if (b.accessFolders !== undefined) {
     if (!Array.isArray(b.accessFolders)) throw new AppError("Send the folders as a list.");
     b.accessFolders = [...new Set(b.accessFolders.map(String))];
-    const before = settings().accessFolders;
     for (const f of b.accessFolders) {
       if (before.includes(f)) continue;
       if (!path.isAbsolute(f) || !fs.statSync(f, { throwIfNoEntry: false })?.isDirectory()) throw new AppError(`The folder "${f}" doesn't exist.`);
@@ -123,13 +134,17 @@ export function checkAccess(b: Partial<Settings>) {
 export function applySettings(b: Partial<Settings>) {
   checkAccess(b);
   const s = saveSettings(b);
-  for (const j of active) if (!permitted(j.need) || (b.accessFolders && j.need !== "web" && j.need !== "full")) j.ctl.abort();
+  recheck();
   return s;
+}
+/** Stops every tool whose access was taken away, for chats and agents alike. */
+export function recheck() {
+  for (const j of active) withPolicy(j.read, () => { if (!permitted(j.need) || (j.need !== "web" && j.need !== "full" && folderKey() !== j.folders)) j.ctl.abort(); });
 }
 
 /** Tells the model what it may do, so that it doesn't guess. */
 export function describeAccess() {
-  const s = settings();
+  const s = policy();
   if (s.access === "off") return "";
   const folders = roots().map((r) => r.shown);
   const os = isWin ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux";

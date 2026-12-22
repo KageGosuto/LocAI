@@ -4,6 +4,7 @@ export { parseCsv, detect, convert, parseRows } from "./datasets.ts";
 export { quantFromName } from "./gguf.ts";
 export { engineReleases, pickAssets, splitArgs } from "./engine.ts";
 export { parseArgs, toWire } from "./chat.ts";
+export { allowedPath, policy, withPolicy } from "./access.ts";
 export { isPrivate, htmlToText, parseDuck } from "./tools.ts";
 export { checkRecipe, fill } from "./recipes.ts";
 export { split } from "./knowledge.ts";
