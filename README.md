@@ -140,6 +140,8 @@ Chat with your computer's models from your phone, answer when a model asks befor
 
 **What a phone can do.** It can use your chats, and models keep the access level you chose on the computer. A phone can't change that level, the settings, the models or the tools. Seeing and controlling the screen is a separate switch for each phone and is off at first. A phone with that switch on can do whatever you can do at the computer, so the app asks for your fingerprint or PIN when it opens, if the phone has a lock. A bar at the top of the computer's screen says when a phone is using it, and its **Stop** button ends that and turns the switch off.
 
+**Watching a program.** While a model works in Godot, a line above the chat says what it is doing. Tap it to see Godot's window live, zoom in, and read which model has it and in which chat. This is for watching only, on every paired phone: the computer refuses any change that comes from that page. The **Take over** button is in LocAI on the computer.
+
 **How it is protected.** The link is off until you turn it on. It uses TLS 1.3 with a certificate on both sides: the phone knows the computer from the code, and the computer knows each phone you let in. You can remove a phone at any time, and it is cut off at once.
 
 **Away from home.** Install [Tailscale](https://tailscale.com/download) on the computer and the phone and sign in to the same account. It is free for personal use and joins both in a private network. Connect once at home afterwards, so that the phone learns the new address. Don't open a port on your router. LocAI turns away connections from the internet.

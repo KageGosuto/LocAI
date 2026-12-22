@@ -57,14 +57,14 @@ const finderName = (p: string) => createHash("sha256").update(`find ${p}`).diges
 // What a paired phone may reach. Everything here is what a person does in a chat.
 const id = "[\\w-]{1,80}";
 const allowed: [string, RegExp][] = ([
-  ["GET", `status|events|models|chats|projects|skills|presets|collections|together|sees`],
-  ["GET", `chats/${id}|chats/${id}/export|runs/${id}|creations/${id}/file|media/[a-f0-9]+\\.\\w+`],
+  ["GET", `status|events|models|chats|projects|skills|presets|collections|together|sees|programs`],
+  ["GET", `chats/${id}|chats/${id}/export|runs/${id}|creations/${id}/file|media/[a-f0-9]+\\.\\w+|programs/${id}/watch`],
   ["POST", `chats|chats/${id}/send|runs/${id}/(stop|approve|reply)`],
   ["PATCH", `chats/${id}`], ["DELETE", `chats/${id}`],
 ] as const).map(([m, p]) => [m, new RegExp(`^/api/(${p})$`)]);
 export const open = (method: string, path: string) => allowed.some(([m, p]) => m === method && p.test(path));
 /** The parts of the status that a chat shows. Folders, tokens and paths on this computer stay here. */
-const outline = (s: any) => ({ version: s.version, engine: s.engine ? { ready: true } : null, loaded: s.loaded, hears: false, settings: Object.fromEntries(["access", "accessAsk", "webAccess", "browserAccess", "makeMedia"].map((k) => [k, s.settings?.[k]])) });
+const outline = (s: any) => ({ version: s.version, engine: s.engine ? { ready: true } : null, loaded: s.loaded, hears: false, programs: s.programs || [], settings: Object.fromEntries(["access", "accessAsk", "webAccess", "browserAccess", "makeMedia"].map((k) => [k, s.settings?.[k]])) });
 
 const phoneOf = (socket: TLSSocket) => { const raw = socket.getPeerCertificate?.()?.raw; return raw ? fingerprint(raw) : ""; };
 /** Remembers a connection, so that removing the phone or turning the link off ends it. */
