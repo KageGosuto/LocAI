@@ -105,6 +105,14 @@ test("opens programs, and switches to one that is open", async () => {
   const r = await use([call("screen_open", { name: "Paint" }), call("screen_open", { name: "books" }), call("screen_open", { name: "Nothing" })], { rest: true });
   assert.match(r[0].result, /It was started\.[\s\S]*Untitled - Paint/); assert.match(r[1].result, /open already[\s\S]*Accounts/); assert.equal(r[2].status, "failed");
 });
+test("the numbers still count in the next message of the same chat, and in no other", async () => {
+  await use(call("screen_look"));
+  const [next] = await use(call("screen_click", { ref: 4 }), { fresh: false });
+  assert.equal(next.status, "done", next.result); assert.ok(log.includes("click 1 40,100 left 1"));
+  await use(call("screen_look"));
+  const [other] = await use(call("screen_click", { ref: 4 }));
+  assert.match(other.result, /has the number 4/);
+});
 test("only with the whole computer and its own switch", async () => {
   for (const set of [{ screenAccess: false }, { access: "edit", accessFolders: [root] }, { access: "off" }]) {
     const [p] = await use(call("screen_look"), { set });
