@@ -19,6 +19,8 @@ import { describeAccess, guarded, logAccess, policy, withPolicy, type Policy } f
 import { chatRests, chatTabs, update } from "./browser.ts";
 import { describeBrowser, pageAddresses, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
 import { describeScreen, planScreen, screenAsks, screenRests, shortenWindow } from "./screen-tools.ts";
+import { hasScene } from "./scenes.ts";
+import { describeScene, sceneOf } from "./scene-tools.ts";
 import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec, type View } from "./tools.ts";
 
 export type Part =
@@ -71,9 +73,9 @@ export function getChat(id: string): any & { messages: Message[]; options: ChatO
   if (!r) throw notFound("That chat");
   return { ...asChat(r), messages: (db.prepare("SELECT * FROM messages WHERE chat=? ORDER BY created, rowid").all(id) as any[]).map(asMessage), run: [...runs.values()].find((x) => x.chat === id && !x.done)?.id };
 }
-export function createChat(b: { model?: string; options?: ChatOptions; project?: string | null }, agent: string | null = null, title = "New chat") {
+export function createChat(b: { model?: string; options?: ChatOptions; project?: string | null; scene?: string }, agent: string | null = null, title = "New chat") {
   const id = newId();
-  db.prepare("INSERT INTO chats(id,title,model,options,created,updated,agent,project) VALUES(?,?,?,?,?,?,?,?)").run(id, title, b.model || null, JSON.stringify(b.options || {}), Date.now(), Date.now(), agent, findProject(b.project)?.id ?? null);
+  db.prepare("INSERT INTO chats(id,title,model,options,created,updated,agent,project,scene) VALUES(?,?,?,?,?,?,?,?,?)").run(id, title, b.model || null, JSON.stringify(b.options || {}), Date.now(), Date.now(), agent, findProject(b.project)?.id ?? null, hasScene(b.scene) ? b.scene! : null);
   announce("chats");
   return { id };
 }
@@ -398,14 +400,14 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const most = () => (answer.parts.some((p) => p.type === "tool" && (p.name.startsWith("browse_") || p.kind === "screen")) && !host ? 80 : limit);
     for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
-      const about = `${host?.about ?? ""}\n${said()}`;
-      const specs = [...(host?.tools || []), ...(remembers ? memoryTools().filter((t) => t.hint!.test(about)) : []), ...(await availableTools(!!o.collections?.length)).filter((t) => !t.hint || t.hint.test(about)), ...skill];
+      const about = `${host?.about ?? ""}\n${said()}`, scene = sceneOf(run.chat);
+      const specs = [...(host?.tools || []), ...(remembers ? memoryTools().filter((t) => t.hint!.test(about)) : []), ...(await availableTools(!!o.collections?.length)).filter((t) => (scene && t.name === "create_3d_model" ? false : (scene && t.scene) || !t.hint || t.hint.test(about))), ...skill];
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
       // The last round has no tools, and neither does the one after a model starts going in circles, so that there is always an answer.
       const last = round === most() - 1 || circles(answer);
       const tools = narrow(last ? [] : specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [host ? host.system() : o.system ?? settings().systemPrompt, describeMemory(project, remembers), company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat), describeScreen(), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
+      const system = [host ? host.system() : o.system ?? settings().systemPrompt, describeMemory(project, remembers), company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeScene(run.chat), describeBrowser(run.chat), describeScreen(), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {

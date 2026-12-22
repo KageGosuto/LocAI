@@ -23,6 +23,8 @@ import { modelSees, parseRef } from "./llm.ts";
 import { bundleAbout, openBundle } from "./bundles.ts";
 import * as mcp from "./mcp.ts";
 import { mediaFile } from "./media.ts";
+import * as scenes from "./scenes.ts";
+import { starters } from "./starters.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
 import { deleteModel, forgetModels, localModels } from "./models.ts";
 import { accessLog, applySettings, clearAccessLog } from "./access.ts";
@@ -197,6 +199,23 @@ router
     if (m.save) c.res.setHeader("content-disposition", "attachment");
     sendFile(c.req, c.res, m.file, m.mime);
   })
+  // 3D scenes
+  .on("GET /api/scenes", () => scenes.listScenes())
+  .on("GET /api/scene-starters", () => starters.map(({ id, name, about }) => ({ id, name, about })))
+  .on("POST /api/scenes", async (c) => { const b = await c.json(), s = starters.find((x) => x.id === b.starter), made = scenes.createScene({ name: b.name || s?.name, unit: b.unit }); if (s) await s.build(made.id); return made; })
+  .on("GET /api/scenes/:id", (c) => scenes.getScene(c.params.id))
+  .on("PATCH /api/scenes/:id", async (c) => scenes.renameScene(c.params.id, String((await c.json()).name || "")))
+  .on("DELETE /api/scenes/:id", (c) => scenes.deleteScene(c.params.id))
+  .on("POST /api/scenes/:id/copy", (c) => scenes.copyScene(c.params.id))
+  .on("POST /api/scenes/:id/changes", async (c) => { const b = await c.json(); return scenes.applyChanges(c.params.id, b.list, String(b.label || "Change"), "", String(b.key || "")); })
+  .on("POST /api/scenes/:id/step", async (c) => { const b = await c.json(); return b.to === "undo" ? scenes.undo(c.params.id) : b.to === "redo" ? scenes.redo(c.params.id) : scenes.goToStep(c.params.id, Number(b.to)); })
+  .on("GET /api/scenes/:id/small", (c) => sendFile(c.req, c.res, scenes.smallFile(c.params.id), "image/png"))
+  .on("PUT /api/scenes/:id/small", async (c) => scenes.keepSmall(c.params.id, await c.raw(4e6)))
+  .on("POST /api/scenes/:id/open", async (c) => { const name = c.query.get("name") || "model.glb"; return scenes.bringIn(c.params.id, name, scenes.readModel(name, await c.raw(400e6), scenes.getDoc(c.params.id).unit)); })
+  .on("GET /api/scenes/:id/save", (c) => { const f = scenes.oneFile(scenes.makeFiles(c.params.id, c.query.get("as") || "glb", c.query.get("only")?.split(",").filter(Boolean))); c.res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`, "x-content-type-options": "nosniff", "cache-control": "no-store" }); c.res.end(f.data); })
+  .on("GET /api/scene-meshes/:id", (c) => sendFile(c.req, c.res, scenes.meshFile(c.params.id), "application/json"))
+  .on("POST /api/scene-pictures", async (c) => { const from = c.query.get("creation"); return from ? scenes.pictureFromCreation(from) : scenes.keepPicture(await c.raw(40e6)); })
+  .on("GET /api/scene-pictures/:id", (c) => { const p = scenes.pictureFile(c.params.id); sendFile(c.req, c.res, p.file, p.mime); })
   // Pages that a model wrote
   .on("POST /api/pages", async (c) => keepPage((await c.json()).html))
   .on("GET /api/pages/:id", (c) => sendPage(c.res, c.params.id))

@@ -10,6 +10,7 @@ import { browseTools, runBrowse, type Plan } from "./browse-tools.ts";
 import { browserReady } from "./browser.ts";
 import { AppError, dir, errText, isWin, settings } from "./core.ts";
 import { cardTool, makeCards, type DeckView } from "./cards.ts";
+import { runScene, sceneTools, scenePreview, type SceneView } from "./scene-tools.ts";
 import { makeSolid, solidTool, type SolidView } from "./solid.ts";
 import { chartTools, readChart, type Chart } from "./charts.ts";
 import * as files from "./files.ts";
@@ -24,11 +25,13 @@ import { runScreen, screenReady, screenTools } from "./screen-tools.ts";
 import { openSkill } from "./skills.ts";
 
 /** Something the chat draws itself. */
-export type View = { chart?: Chart; deck?: DeckView; solid?: SolidView };
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "screen" | "mcp" | "find" | "agent" | "skill" | "file" | "make" | "show" | "note";
+export type View = { chart?: Chart; deck?: DeckView; solid?: SolidView; scene?: SceneView };
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "screen" | "mcp" | "find" | "agent" | "skill" | "file" | "make" | "show" | "note" | "scene";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean;
   /** The tool is offered only once the chat mentions something like this. */
-  hint?: RegExp }
+  hint?: RegExp;
+  /** Works on the 3D scene that belongs to the chat. */
+  scene?: boolean }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
 export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; who?: string; sees?: boolean; stop?: () => void; collections: string[]; find?: (query: string) => string; run?: string; plan?: Plan; view?: (v: View) => void; given?: () => { name: string; data: Buffer }[]; picture?: () => string | undefined }
 
@@ -52,6 +55,7 @@ const builtin: ToolSpec[] = [
   ...chartTools,
   cardTool,
   solidTool,
+  ...sceneTools,
   safeTool,
   saveTool,
   ...browseTools,
@@ -59,7 +63,7 @@ const builtin: ToolSpec[] = [
 ];
 const needs: Partial<Record<Kind, Level>> = { look: "read", change: "edit", delete: "edit", run: "full", screen: "full" };
 /** These only make something new for the chat, so every access level has them. */
-const always = (k: Kind) => k === "file" || k === "show";
+const always = (k: Kind) => k === "file" || k === "show" || k === "scene";
 const byName = new Map(builtin.map((t) => [t.name, t]));
 
 export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
@@ -104,6 +108,7 @@ export function needsApproval(t: ToolSpec, private_: boolean) {
 export function preview(t: ToolSpec, a: any): string {
   if (t.server) return t.online ? "This sends the details below to an online service." : "";
   if (officeTools.includes(t)) return officePreview(t.name, a);
+  if (t.scene) return scenePreview(t.name, a);
   if (t.kind === "note" && t.name === "remember") return `Later chats will know this: ${String(a.note || "")}`;
   switch (t.name) {
     case "write_file": { const p = allowedPath(a.path, true); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
@@ -207,6 +212,8 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   if (t.name === "create_chart") { const chart = readChart(args); ctx.view?.({ chart }); return `The chart is drawn and the user can already see it: ${chart.type}, ${chart.labels.length} ${chart.labels.length === 1 ? "row" : "rows"}, ${chart.series.map((s) => s.name).join(", ")}. Don't draw it again. Say in a sentence or two what it shows.`; }
   if (t.name === "make_cards") { const { already, ...deck } = makeCards(args); ctx.view?.({ deck }); return `${deck.added} ${deck.added === 1 ? "card is" : "cards are"} in the deck "${deck.name}" on the Study page.${already ? ` ${already} were there already.` : ""} The user sees a button to start practising.`; }
   if (t.name === "create_3d_model") { const { solid, text } = await makeSolid(args); ctx.view?.({ solid }); return text; }
+  if (t.kind === "scene") return runScene(t.name, args, ctx);
+  if (t.scene) return guarded(t.kind === "change" ? "edit" : "read", ctx.signal, (s) => runScene(t.name, args, { ...ctx, signal: s }));
   if (t.name === "run_code") return runSafely(args, ctx);
   if (t.kind === "make") return runMake(t.name, args, ctx);
   if (t.kind === "browse") return guarded("browser", ctx.signal, (s) => runBrowse(t.name, args, { ...ctx, signal: s }, ctx.plan!));

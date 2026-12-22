@@ -10,7 +10,7 @@ import type { ToolSpec } from "./tools.ts";
 export interface SolidView { title: string; url: string; name: string; size: [number, number, number]; volume: number }
 const shapes = ["box", "cylinder", "cone", "sphere", "tube", "ring", "prism", "outline", "lathe"] as const;
 type Shape = (typeof shapes)[number];
-const alike: Record<string, Shape> = { cube: "box", cuboid: "box", block: "box", plate: "box", rectangle: "box", rod: "cylinder", disc: "cylinder", disk: "cylinder", circle: "cylinder", ball: "sphere", dome: "sphere", pipe: "tube", torus: "ring", donut: "ring", polygon: "outline", extrude: "outline", extrusion: "outline", hexagon: "prism", pyramid: "cone", revolve: "lathe", vase: "lathe" };
+export const alike: Record<string, Shape> = { cube: "box", cuboid: "box", block: "box", plate: "box", rectangle: "box", rod: "cylinder", disc: "cylinder", disk: "cylinder", circle: "cylinder", ball: "sphere", dome: "sphere", pipe: "tube", torus: "ring", donut: "ring", polygon: "outline", extrude: "outline", extrusion: "outline", hexagon: "prism", pyramid: "cone", revolve: "lathe", vase: "lathe" };
 
 const wants = /\b(3d|stl|cad|printable|openscad|three.?dimensional)\b|3d.?(print|model|druck|modell)|impression 3d|impresi[oó]n 3d|三维|立体模型|3Dモデル/i;
 const num = (description: string) => ({ type: "number", description }), three = (description: string) => ({ type: "array", items: { type: "number" }, description });
@@ -22,7 +22,7 @@ export const solidTool: ToolSpec = { name: "create_3d_model", label: "Make a 3D 
     at: three("Where it stands: [x,y,z]"), turn: three("Degrees around x, y and z, about the point it stands on"), cut: { type: "boolean", description: "Remove this shape instead of adding it" } }, required: ["shape"] } } }, required: ["title", "parts"] } };
 
 let kit: Promise<Awaited<ReturnType<typeof Module>>> | null = null;
-const load = () => (kit ??= Module({ wasmBinary: fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "manifold.wasm")) } as any).then((m) => { m.setup(); return m; }));
+export const load = () => (kit ??= Module({ wasmBinary: fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "manifold.wasm")) } as any).then((m) => { m.setup(); return m; }));
 
 /** The list as models really send it: as text, under another name, or as one shape. */
 export function readParts(v: unknown): any[] {
