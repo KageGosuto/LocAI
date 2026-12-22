@@ -10,6 +10,8 @@
 - LocAI asks before a model buys, sends, posts or deletes something on a website, or fills in a password or card number, whatever else you allowed.
 - Agents: give a local model a name, instructions, memory and its own access limits. It can chat, work alone, repeat tasks on a schedule and report back, and you can pause or stop it at any time.
 - Word, Excel, PowerPoint and PDF files: models can make them in any chat, and read and change them in the folders you chose. Everything is made on your computer.
+- Models can run Python at every access level in a sealed space that can't reach your computer or the internet. It works on files you attach, with pandas, numpy, matplotlib and more. Those libraries are downloaded once, when code first needs them.
+- A long table you attach is no longer sent to the model whole. The model sees the start and runs code on the rest.
 - Charts: models can draw bar, line, area, pie and scatter charts in the chat. Point at one to read its values, copy the numbers, or save it as a picture. Diagrams that models write in Mermaid are drawn too.
 - A panel beside the chat for web pages, drawings and documents that a model writes. Look at the result, edit it, save it, or send your version back. Pages in it can't reach the internet, LocAI or your computer.
 - Skills: instructions for 42 kinds of jobs, from proofreading to finding bugs. Pick one with / in the message box, or let a model open the one that fits. Write your own, change ours, or add skills from GitHub, a zip file or a folder.

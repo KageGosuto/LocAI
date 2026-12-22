@@ -11,4 +11,6 @@ await build({ ...shared, entryPoints: ["electron/main.ts"], outfile: "dist/main.
 cpSync("python", "dist/python", { recursive: true });
 cpSync("electron/preload.cjs", "dist/preload.cjs");
 cpSync("electron/icon.png", "dist/icon.png");
+// Python for the sealed space where models may always run code.
+for (const f of ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]) cpSync(`node_modules/pyodide/${f}`, `dist/pyodide/${f}`);
 for (const d of ["dist/skills", "dist-test/skills"]) { rmSync(d, { recursive: true, force: true }); cpSync("skills", d, { recursive: true }); }

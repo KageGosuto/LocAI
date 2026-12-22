@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { createBrowser, shortcut } from "./browser.ts";
+import { createSealed, nameScheme } from "./sandbox.ts";
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -72,6 +73,7 @@ function open(page = "") {
   void win.loadURL(server!.url + (page ? `#/${page}` : ""));
 }
 
+nameScheme();
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => open());
@@ -92,6 +94,7 @@ else {
         trash: (p: string) => shell.trashItem(p),
         notify,
         print,
+        sealed: createSealed(() => path.join(__dirname, "pyodide")),
         dataDir: dataDir(),
         browser: browser.driver,
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,

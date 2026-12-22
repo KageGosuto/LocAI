@@ -1,5 +1,6 @@
 // Chats are trees of messages. An answer is produced by a run, which keeps going if the window closes.
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
 import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
 import { contextOf, isLoaded } from "./engine.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
@@ -7,7 +8,8 @@ import { findModel } from "./models.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
 import { parseArgs, pickTool } from "./toolcalls.ts";
 import { startsFromFile } from "./maketools.ts";
-import { asDataUrl, dropMedia, type Media } from "./media.ts";
+import { copiesFiles } from "./sandbox.ts";
+import { asDataUrl, dropMedia, mediaFile, saveMedia, type Media } from "./media.ts";
 import { fitting, skillParts, skillTool } from "./skills.ts";
 import type { Question, Reply } from "./mcp.ts";
 import { describeAccess, guarded, logAccess, withPolicy, type Policy } from "./access.ts";
@@ -19,7 +21,7 @@ export type Part =
   | { type: "text"; text: string }
   | { type: "reasoning"; text: string; ms?: number }
   | { type: "image"; url: string; name: string }
-  | { type: "file"; name: string; text: string }
+  | { type: "file"; name: string; text: string; url?: string }
   | { type: "skill"; name: string; title: string; text: string }
   | { type: "sources"; items: { name: string; text: string }[] }
   | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; view?: View; ask?: Question; once?: boolean; rest?: string };
@@ -99,8 +101,9 @@ export function exportChat(id: string, format: string) {
   return `# ${c.title}\n\n` + msgs.map((m) => `## ${m.role === "user" ? "You" : m.meta.model || "Model"}\n\n${m.parts.map((p) => (p.type === "text" ? p.text : p.type === "tool" ? `> ${p.label}\n>\n> \`${p.args.replace(/\s+/g, " ").slice(0, 300)}\`` : p.type === "file" || p.type === "image" ? `*Attached: ${p.name}*` : "")).filter(Boolean).join("\n\n")}`).join("\n\n");
 }
 
-/** Turns stored messages into the format models expect, including past tool calls. squeeze shortens tool results to save room, the older ones first. */
-export function toWire(msgs: Message[], vision: boolean, squeeze = 0) {
+/** Turns stored messages into the format models expect, including past tool calls. squeeze shortens tool results to save room, the older ones first. With code, only the start of a long table is shown, because the model can work on all of it. */
+export function toWire(msgs: Message[], vision: boolean, squeeze = 0, code = false) {
+  const start = (p: { name: string; text: string }) => (!code || p.text.length < 12000 || !/\.(csv|tsv|xlsx|json|jsonl|log)$/i.test(p.name) ? p.text : `${p.text.slice(0, 2500).replace(/\n[^\n]*$/, "")}\n[This is only the start. The file has ${p.text.split("\n").length} lines. Use run_code to work with all of it: open ${JSON.stringify(p.name)}, which is in the current folder.]`);
   const out: any[] = [];
   const views = msgs.flatMap((m) => m.parts.filter((p) => p.type === "tool" && p.name.startsWith("browse_") && p.result?.includes("<web_page ")));
   const old = new Set(views.slice(0, -2));
@@ -114,7 +117,7 @@ export function toWire(msgs: Message[], vision: boolean, squeeze = 0) {
       const text = m.parts.map((p) => {
         if (p.type === "text") return p.text;
         if (p.type === "skill") return `Follow these instructions, called "${p.title}", for this message:\n<instructions>\n${p.text}\n</instructions>`;
-        if (p.type === "file") return `<file name="${p.name}">\n${p.text}\n</file>`;
+        if (p.type === "file") return `<file name="${p.name}">\n${start(p)}\n</file>`;
         if (p.type === "sources") return `Passages from the user's documents that may help:\n\n${p.items.map((s) => `[${s.name}]\n${s.text}`).join("\n\n")}`;
         return p.type === "image" && !vision ? `[Image "${p.name}" was attached, but this model can't see images.]` : "";
       }).filter(Boolean).join("\n\n");
@@ -221,8 +224,24 @@ export async function attachmentParts(list: Attachment[] = []): Promise<Part[]> 
   return Promise.all(list.map(async (a): Promise<Part> => {
     const data = Buffer.from(a.data, "base64");
     if (/^image\/(png|jpeg|gif|webp)$/.test(a.type)) return { type: "image", name: a.name, url: `data:${a.type};base64,${a.data}` };
-    return { type: "file", name: a.name, text: await extractText(a.name, data) };
+    const text = await extractText(a.name, data);
+    // The workbook itself is kept too, so that code can open it.
+    return { type: "file", name: a.name, text, ...(/\.xlsx$/i.test(a.name) ? { url: saveMedia(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", a.name).url } : {}) };
   }));
+}
+
+/** Files the person attached in this chat, for code to work on. The newest wins when two share a name. */
+function attached(history: Message[]) {
+  const out = new Map<string, Buffer>();
+  for (const p of history.flatMap((m) => (m.role === "user" ? m.parts : []))) {
+    const name = "name" in p ? p.name.replace(/[\\/:]/g, "_") : "";
+    if (p.type === "image") { const m = p.url.match(/^data:[^,]*;base64,(.*)$/s); if (m) out.set(name, Buffer.from(m[1], "base64")); }
+    if (p.type !== "file") continue;
+    const kept = p.url && mediaFile(p.url);
+    // Only the words of a PDF or Word file are kept, so they go in as text.
+    if (kept) out.set(name, fs.readFileSync(kept.file)); else out.set(/\.(pdf|docx|pptx|xlsx|od[tsp]|epub|rtf|html?)$/i.test(name) ? `${name}.txt` : name, Buffer.from(p.text));
+  }
+  return [...out].map(([name, data]) => ({ name, data }));
 }
 
 /** The models that answer the next message, in order. */
@@ -336,7 +355,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
         emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
       };
       const ask = () => stream(
-        { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...joinUsers(toWire([...past, answer], vision, squeeze))], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
+        { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...joinUsers(toWire([...past, answer], vision, squeeze, tools.some((t) => t.function.name === "run_code")))], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
         (d) => { if (d.reasoning) push("reasoning", d.reasoning); if (d.text) push("text", d.text); },
       );
       let res: Awaited<ReturnType<typeof ask>>;
@@ -351,7 +370,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       else if (last && !res.text.trim()) answer.meta.error = "The model kept repeating the same steps and gave no answer. Try a larger model, or ask for one thing at a time.";
       if (!res.calls.length || last) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, host);
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, { picture: () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, given: () => attached(history) }, host);
       store();
     }
   } catch (e) {
@@ -386,9 +405,9 @@ function circles(answer: Message) {
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
-const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name) || (t.kind === "make" && startsFromFile(t.args)) || (t.kind === "mcp" && !t.online);
+const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online);
 
-async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, known: () => Known, model: string, picture: () => string | undefined, host?: Host) {
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, known: () => Known, model: string, sent: Pick<ToolContext, "picture" | "given">, host?: Host) {
   const usable = [...specs, ...narrow(specs, run.opened).filter((s) => s.kind === "find")], name = pickTool(c.name, usable.map((s) => s.name)), t = usable.find((s) => s.name === name);
   const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: name || c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind, online: t?.online };
   const index = answer.parts.push(p) - 1;
@@ -410,7 +429,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       if (on && host?.patience) (wait = setTimeout(() => gone.abort(new AppError("The user didn't hand the browser back in time. Leave this step and say in your report what still needs them.")), host.patience * 60000)).unref();
       if (host) announce("agents");
     };
-    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, picture, note: (text) => { p.note = text || note; show(); },
+    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, ...sent, note: (text) => { p.note = text || note; show(); },
       attach: (m) => { (p.media ??= []).push(m); show(); },
       view: (v) => { p.view = v; show(); },
       find: (q) => searchTools(specs, q, run.opened),

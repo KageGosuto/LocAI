@@ -33,6 +33,7 @@
     "marked": "^18.4.4",
     "marked-katex-extension": "^5.1.13",
     "mermaid": "^13.0.0",
+    "pyodide": "^314.0.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "unpdf": "^3.1.0",

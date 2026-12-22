@@ -13,14 +13,16 @@ import { killAll } from "./jobs.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
 import { setPrinter } from "./office.ts";
+import { setSealed, type SafeRunner } from "./sandbox.ts";
 import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
+  setSealed(o.sealed, path.join(here, "pyodide"));
   restoreDownloads();
   openBrowser(o.browser);
   startAgents(o.notify);

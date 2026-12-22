@@ -15,6 +15,7 @@ import { makeList, makeTools, runMake, saveCreation, saveTarget, saveTool } from
 import { callMcp, mcpTools, type CallContext } from "./mcp.ts";
 import { officePreview, officeTools, runOffice } from "./office-tools.ts";
 import { scriptPython } from "./python.ts";
+import { canRunSafely, runSafely, safeTool } from "./sandbox.ts";
 import { openSkill } from "./skills.ts";
 
 /** Something the chat draws itself. */
@@ -24,7 +25,7 @@ export interface ToolSpec { name: string; label: string; kind: Kind; description
   /** The tool is offered only once the chat mentions something like this. */
   hint?: RegExp }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
-export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; find?: (query: string) => string; run?: string; plan?: Plan; view?: (v: View) => void; picture?: () => string | undefined }
+export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; find?: (query: string) => string; run?: string; plan?: Plan; view?: (v: View) => void; given?: () => { name: string; data: Buffer }[]; picture?: () => string | undefined }
 
 const str = (description: string) => ({ type: "string", description });
 const tool = (name: string, label: string, kind: Kind, description: string, properties: any, required = Object.keys(properties)): ToolSpec => ({ name, label, kind, description, parameters: { type: "object", properties, required } });
@@ -44,6 +45,7 @@ const builtin: ToolSpec[] = [
   tool("search_documents", "Search documents", "docs", "Search the documents the user attached to this chat.", { query: str("Keywords to look for") }),
   ...officeTools,
   ...chartTools,
+  safeTool,
   saveTool,
   ...browseTools,
 ];
@@ -54,11 +56,11 @@ const byName = new Map(builtin.map((t) => [t.name, t]));
 
 export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
   const makes = makeTools();
-  const list = builtin.filter((t) => t !== saveTool || makes.length).filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : always(t.kind) ? true : t.kind === "browse" ? policy().browserAccess && browserReady() : allows(needs[t.kind]!)));
+  const list = builtin.filter((t) => (t !== saveTool || makes.length) && (t !== safeTool || canRunSafely())).filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : always(t.kind) ? true : t.kind === "browse" ? policy().browserAccess && browserReady() : allows(needs[t.kind]!)));
   return [...list, ...makes, ...(policy().mcp === false ? [] : await mcpTools())];
 }
 /** Every built-in tool, with whether models can use it now, for the Tools page. */
-export const builtinTools = () => [...builtin.map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web" || kind === "browse", on: kind === "docs" || always(kind) || (kind === "browse" ? settings().browserAccess && browserReady() : kind === "web" ? settings().webAccess : allows(needs[kind]!)) })), ...makeList()];
+export const builtinTools = () => [...builtin.filter((t) => t !== safeTool || canRunSafely()).map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web" || kind === "browse", on: kind === "docs" || always(kind) || (kind === "browse" ? settings().browserAccess && browserReady() : kind === "web" ? settings().webAccess : allows(needs[kind]!)) })), ...makeList()];
 /** Whether this tool brings the computer's own files or programs into the chat. */
 export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
 
@@ -218,6 +220,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   if (t.server && policy().mcp === false) throw new AppError("The user has tool servers turned off for this agent.");
   if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx));
   if (t.name === "create_chart") { const chart = readChart(args); ctx.view?.({ chart }); return `The chart is drawn and the user can already see it: ${chart.type}, ${chart.labels.length} ${chart.labels.length === 1 ? "row" : "rows"}, ${chart.series.map((s) => s.name).join(", ")}. Don't draw it again. Say in a sentence or two what it shows.`; }
+  if (t.name === "run_code") return runSafely(args, ctx);
   if (t.kind === "make") return runMake(t.name, args, ctx);
   if (t.kind === "browse") return guarded("browser", ctx.signal, (s) => runBrowse(t.name, args, { ...ctx, signal: s }, ctx.plan!));
   if (t.kind === "file" || t.name === "edit_spreadsheet") return t.kind === "file" && !allows("edit") ? runOffice(t.name, args, ctx) : guarded("edit", ctx.signal, (s) => runOffice(t.name, args, { ...ctx, signal: s }));
