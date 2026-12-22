@@ -170,7 +170,7 @@ async function launch(g: Game) {
     await new Promise<void>((ok, no) => {
       const late = setTimeout(() => no(new AppError("Godot didn't get ready within two minutes.")), 120000);
       child.once("error", (e) => no(new AppError(`Godot couldn't start. ${e.message}`)));
-      child.once("exit", () => { clearTimeout(late); no(new AppError(`Godot closed while it was starting. ${me.tail.filter((l) => /ERROR/.test(l)).slice(-2).join(" ")}`.trim())); });
+      child.once("exit", (code, sign) => { clearTimeout(late); no(new AppError(`Godot closed while it was starting (${sign || `code ${code}`}). ${(me.tail.some((l) => /ERROR/.test(l)) ? me.tail.filter((l) => /ERROR/.test(l)) : me.tail).slice(-3).join(" ")}`.trim())); });
       door.on("connection", (line) => read(line, (kind, body) => {
         if (me.line && me.line !== line) return line.destroy();
         if (kind === 1) return me.line ? program.pictured(Buffer.from(body)) : line.destroy();
@@ -196,7 +196,7 @@ async function launch(g: Game) {
     for (const f of me.asked.values()) f.no(new AppError("Godot was closed."));
     if (now !== me) return;
     now = null;
-    program.ended(me.closing || code === 0 ? "" : "Godot stopped unexpectedly. Open the game again to go on.");
+    program.ended(me.closing || code === 0 ? "" : `Godot stopped unexpectedly (code ${code}). Open the game again to go on.`);
   });
   program.update({ running: true, starting: false, doing: "" });
   if (program.watched) await ask({ do: "watch", on: true });
