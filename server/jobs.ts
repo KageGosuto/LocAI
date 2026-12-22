@@ -1,5 +1,5 @@
 // Long tasks: engine installs, training, exports and recipe runs share one table and one event stream.
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { AppError, announce, bus, db, isWin, newId, notFound } from "./core.ts";
 
 export interface Job { id: string; kind: string; name: string; status: string; config: any; state: any; error?: string; created: number; finished?: number }
@@ -58,7 +58,12 @@ export function killTree(c: ChildProcess) {
   else { try { process.kill(-c.pid, "SIGKILL"); } catch { c.kill("SIGKILL"); } }
 }
 export const childPids = () => [...children].flatMap((c) => (c.pid && c.exitCode === null ? [c.pid] : []));
-export const killAll = () => [...children].forEach(killTree);
+/** For closing LocAI. Windows ends a program's own children with it, taskkill too, so this waits until taskkill is done. */
+export function killAll() {
+  const pids = childPids();
+  if (isWin && pids.length) spawnSync("taskkill", [...pids.flatMap((p) => ["/pid", String(p)]), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 4000 });
+  else [...children].forEach(killTree);
+}
 
 /** Runs a program, sending each output line to onLine. Rejects with the last lines when it fails. */
 export function runLines(file: string, args: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv; onLine?: (l: string) => void; jobId?: string; signal?: AbortSignal; noInput?: boolean }) {
