@@ -2,6 +2,8 @@
 
 LocAI is built on the open-source libraries below. Electron and Chromium carry their own notices next to LocAI's program file. Pyodide (MPL-2.0, source at https://github.com/pyodide/pyodide) includes Python 3.14 (Python Software Foundation License).
 
+Beside LocAI, in resources/blender, is the official Blender 5.3.1, unchanged. It is a separate program with its own files, by the Blender Foundation and its contributors, under the GNU General Public License version 3 or later. Its licenses are in resources/blender/license. The exact source code of this version is at https://download.blender.org/source/blender-5.3.1.tar.xz, and further copies are at https://download.blender.org/source/. The small script in resources/blender-link that lets LocAI work in Blender is under the GNU General Public License version 3 or later too, and its source is that file. Everything else of LocAI stays under its own license.
+
 The Android app also contains AndroidX, the Kotlin standard library, OkHttp and Okio by Square, ZXing and ZXing Android Embedded. All of them are under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 
 These are not included. LocAI downloads them only when you use the feature that needs them: llama.cpp (MIT), stable-diffusion.cpp (MIT), audio.cpp (Apache-2.0), eSpeak NG (GPL-3.0, a separate library that audio.cpp loads for speech), uv (Apache-2.0 or MIT), the libraries that models import in the sealed Python, such as NumPy, pandas and Matplotlib (each under its own open license), and the Python packages for training, including unsloth (Apache-2.0), Transformers, PEFT and PyTorch.

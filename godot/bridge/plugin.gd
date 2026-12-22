@@ -270,9 +270,9 @@ func _changed(o: Object) -> Dictionary:
 	var out := {}
 	if o is Node3D:
 		# The three parts say more than the matrix that Godot stores.
-		if o.position != Vector3.ZERO: out.position = str(o.position)
-		if o.rotation != Vector3.ZERO: out.rotation_degrees = str(o.rotation_degrees)
-		if o.scale != Vector3.ONE: out.scale = str(o.scale)
+		if o.position != Vector3.ZERO: out.position = _plain(o.position)
+		if o.rotation != Vector3.ZERO: out.rotation_degrees = _plain(o.rotation_degrees)
+		if o.scale != Vector3.ONE: out.scale = _plain(o.scale)
 	for p in o.get_property_list():
 		if not (p.usage & PROPERTY_USAGE_STORAGE) or p.name in ["transform", "script", "owner", "unique_name_in_owner", "resource_path", "resource_local_to_scene", "resource_name"] or p.name.begins_with("metadata/"): continue
 		var v: Variant = o.get(p.name)
@@ -287,11 +287,18 @@ func _plain(v: Variant) -> Variant:
 	match typeof(v):
 		TYPE_BOOL, TYPE_INT, TYPE_FLOAT: return v
 		TYPE_COLOR: return "#" + v.to_html()
+		# As the lists that a model writes itself.
+		TYPE_VECTOR2, TYPE_VECTOR2I: return [_round(v.x), _round(v.y)]
+		TYPE_VECTOR3, TYPE_VECTOR3I: return [_round(v.x), _round(v.y), _round(v.z)]
 		TYPE_OBJECT:
 			if not is_instance_valid(v): return null
 			if v is Resource and v.resource_path and not v.resource_path.contains("::"): return v.resource_path
 			return "%s %s" % [v.get_class(), JSON.stringify(_changed(v))] if v is Resource else v.get_class()
 	return str(v).left(200)
+
+
+func _round(x: float) -> Variant:
+	return int(x) if x == floorf(x) and absf(x) < 1e9 else snappedf(x, 0.001)
 
 
 func _new_scene(r: Dictionary) -> Dictionary:
@@ -356,7 +363,8 @@ func _done(n: Node) -> Dictionary:
 	EditorInterface.get_selection().add_node(n)
 	EditorInterface.edit_node(n)
 	var out := {"node": _where(n), "type": n.get_class(), "set": _changed(n)}
-	if n is Control: out.set.size = str(n.size)
+	if n.scene_file_path and n != EditorInterface.get_edited_scene_root(): out.scene = n.scene_file_path
+	if n is Control: out.set.size = _plain(n.size)
 	var e := EditorInterface.save_scene()
 	if e != OK: out.note = "The scene couldn't be saved: %s." % error_string(e)
 	elif (n is CollisionShape2D or n is CollisionShape3D) and n.shape == null: out.note = "It has no shape yet, so nothing can touch it. Set \"shape\"."

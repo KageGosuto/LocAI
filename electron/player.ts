@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { BrowserWindow, session, type NativeImage } from "electron";
 import type { Player } from "../server/godot-tools.ts";
 
+const stuck = "The game stopped answering. Look for a loop that never ends.";
 const width = 960, height = 540;
 const named: Record<string, [string, string, number]> = {
   left: ["ArrowLeft", "ArrowLeft", 37], up: ["ArrowUp", "ArrowUp", 38], right: ["ArrowRight", "ArrowRight", 39], down: ["ArrowDown", "ArrowDown", 40],
@@ -46,9 +47,9 @@ export function createPlayer(base: () => string): Player {
       void w.loadURL(at.href).catch(() => {});
       await send("Emulation.setFocusEmulationEnabled", { enabled: true });
       // Godot takes its loading picture away when the game begins.
-      let begun = false;
-      for (const from = Date.now(); !begun && !gone && Date.now() - from < 60000; ) { await wait(150); begun = (await Promise.race([wc.executeJavaScript("!!document.getElementById('canvas') && !document.getElementById('status')").catch(() => false), wait(1500)])) === true; }
-      if (!begun) return { said, stopped: gone || "The game didn't start within a minute." };
+      let begun = false, refused = "", heard = Date.now();
+      for (const from = Date.now(); !begun && !gone && !refused && Date.now() - from < 60000 && Date.now() - heard < 20000; ) { await wait(150); begun = (await Promise.race([wc.executeJavaScript("!document.getElementById('canvas') ? '' : !document.getElementById('status') ? 'begun' : document.getElementById('status-notice')?.style.display === 'block' ? document.getElementById('status-notice').innerText : ''").catch(() => ""), wait(1500)]).then((s) => { if (typeof s === "string") heard = Date.now(); if (s && s !== "begun") refused = String(s).slice(0, 600); return s === "begun"; })); }
+      if (!begun) return { said, stopped: gone || (refused && `The game couldn't start. ${/WebGL/.test(refused) ? "This computer's graphics can't show it here. It isn't a mistake in the game." : refused}`) || (Date.now() - heard >= 20000 ? stuck : "The game didn't start within a minute.") };
       const end = Date.now() + seconds * 1000;
       await wait(300);
       for (const s of pressed) {
@@ -63,7 +64,7 @@ export function createPlayer(base: () => string): Player {
       while (!gone && Date.now() < end) await wait(Math.min(250, Math.max(1, end - Date.now())));
       const alive = gone ? true : (await Promise.race([wc.executeJavaScript("1").catch(() => 0), wait(2500)])) === 1;
       const image = last as NativeImage | null;
-      return { said, picture: image && !image.isEmpty() ? image.toJPEG(85) : undefined, stopped: gone || (alive ? undefined : "The game stopped answering. Look for a loop that never ends.") };
+      return { said, picture: image && !image.isEmpty() ? image.toJPEG(85) : undefined, stopped: gone || (alive ? undefined : stuck) };
     } finally { if (!w.isDestroyed()) w.destroy(); }
   };
 }

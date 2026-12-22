@@ -39,3 +39,7 @@ export * as sceneFiles from "../scene/files.ts";
 export * as sceneDoc from "../scene/doc.ts";
 export * as sceneMath from "../scene/math.ts";
 export { drawPattern } from "../scene/pattern.ts";
+export * as godot from "./godot.ts";
+export { checkScript, gamePath, godotReady } from "./godot.ts";
+export { godotTools, readSteps, runGame, tidy } from "./godot-tools.ts";
+export { programAccess } from "./access.ts";

@@ -37,7 +37,7 @@ after(async () => { await s?.close(); fs.rmSync(root, { recursive: true, force: 
 test("Blender asks first, keeps a yes when told to, and can be off", { skip }, async () => {
   await access({});
   const no = await ask(call("blender_add", { objects: [{ name: "Block", shape: "box", size: [1, 1, 1] }] }), { ok: false });
-  assert.deepEqual([no.asked, no.status], [1, "declined"]); assert.equal((await api("GET", "/api/blender")).running, false);
+  assert.deepEqual([no.asked, no.status], [1, "declined"]); assert.equal((await api("GET", "/api/blender")).state.running, false);
   await access({ programs: { blender: "off" } }); await ask("Use Blender please"); assert.deepEqual(offered(), []);
   await access({ programs: {} }); chat = (await api("POST", "/api/chats", { model: ref })).id; await ask("Tell me a story"); assert.deepEqual(offered(), []);
   await ask("Use Blender please"); assert.ok(offered().includes("blender_add") && !offered().includes("blender_save") && !offered().includes("blender_script"));
@@ -85,16 +85,16 @@ test("files follow the access level, and scripts in opened files stay asleep", {
 });
 test("the person takes over, the model waits, and hands back", { skip }, async () => {
   await access({ access: "off", programs: { blender: "always" } });
-  await works("blender_look", {}); await api("POST", "/api/programs/blender/take"); assert.equal((await api("GET", "/api/blender")).by, "you");
+  await works("blender_look", {}); await api("POST", "/api/programs/blender/take"); assert.equal((await api("GET", "/api/blender")).state.by, "you");
   let done = false; const later = works("blender_add", { objects: [{ name: "Late", shape: "box", size: [1, 1, 1] }] }).then((p) => { done = true; return p; });
-  await until(async () => (await api("GET", "/api/blender")).waiting); assert.equal(done, false);
+  await until(async () => (await api("GET", "/api/blender")).state.waiting); assert.equal(done, false);
   await assert.rejects(api("POST", "/api/blender/close"), /Stop it first|Hand it back/);
   await api("POST", "/api/programs/blender/give"); assert.match((await later).result, /used Blender meanwhile/);
   await api("POST", "/api/programs/blender/take"); await api("POST", "/api/programs/blender/give");
   const u = await ask(call("blender_arrange", { action: "undo" })); assert.match(u.result, /wasn't yours/);
 });
 test("projects are kept, renamed, copied, reopened and removed", { skip }, async () => {
-  await api("POST", "/api/blender/close"); await until(async () => !(await api("GET", "/api/blender")).running);
+  await api("POST", "/api/blender/close"); await until(async () => !(await api("GET", "/api/blender")).state.running);
   const all = (await api("GET", "/api/blender")).projects.map((p) => p.name); assert.ok(all.includes("trap"));
   assert.match((await works("blender_look", {})).result, /Late/, "the chat opens its project again by itself");
   assert.equal((await api("PATCH", "/api/blender/projects/trap", { name: "Bench: one" })).name, "Bench one"); assert.match((await works("blender_look", {})).result, /Late/);

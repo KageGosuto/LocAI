@@ -146,7 +146,7 @@ async function step(name: string, a: any, ctx: ToolContext): Promise<string> {
   }
   if (name === "blender_add") {
     const objs = readParts(a.objects ?? a.object ?? a.parts ?? (a.name ? [a] : undefined)).map(readNew), names = objs.map((o: any) => o.name);
-    const head = await ready(ctx), r = await blender.step<{ made: Seen[] }>("add", { objects: objs }, objs.length === 1 ? `Add ${names[0]}` : `Add ${objs.length} objects`, { signal, show: names });
+    const head = await ready(ctx, names[0]), r = await blender.step<{ made: Seen[] }>("add", { objects: objs }, objs.length === 1 ? `Add ${names[0]}` : `Add ${objs.length} objects`, { signal, show: names });
     return told(`${head}Added.`, r.made, true);
   }
   if (name === "blender_script") { const head = await ready(ctx), r = await blender.step<{ printed: string }>("script", { code: showLast(String(need("code"))) }, "Run a script", { signal, ms: 600000 }); return `${head}${r.printed || "Done. It printed nothing."}`; }

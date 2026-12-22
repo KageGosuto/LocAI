@@ -296,7 +296,9 @@ export async function playGame(id: string, o: { signal?: AbortSignal; note?: (t:
 }
 const mimes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".pck": "application/octet-stream", ".png": "image/png" };
 // Reports what the game prints to whoever shows it, and takes away the one way out that the rules for the page don't cover.
-const helper = `<script>(()=>{const say=(k,t)=>parent!==window&&parent.postMessage({locaiGame:k,text:String(t).slice(0,2000)},"*");
+/** What Godot and the browser say about themselves in every game, which helps nobody. */
+export const chatter = /^(Godot Engine v|OpenGL API|Build configuration:|IndexedDB not available|Failed to assign PWA callback|The AudioContext was not|WebGL: INVALID_ENUM|\[\.WebGL)/;
+const helper = `<script>(()=>{const own=${chatter},say=(k,t)=>parent!==window&&!own.test(String(t).trim())&&parent.postMessage({locaiGame:k,text:String(t).slice(0,2000)},"*");
 for(const k of["log","warn","error"]){const was=console[k].bind(console);console[k]=(...a)=>{was(...a);say(k,a.join(" "))}}
 addEventListener("error",(e)=>e.message&&say("error",e.message));addEventListener("unhandledrejection",(e)=>say("error",e.reason&&e.reason.message||e.reason));
 for(const n of["RTCPeerConnection","webkitRTCPeerConnection","WebTransport"])try{Object.defineProperty(window,n,{value:undefined})}catch{}})()</script>`;

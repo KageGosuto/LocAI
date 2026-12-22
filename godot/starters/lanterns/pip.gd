@@ -27,6 +27,7 @@ func _physics_process(delta: float) -> void:
 	var way := Input.get_axis("left", "right")
 	velocity.x = move_toward(velocity.x, way * SPEED, 1800.0 * delta)
 	move_and_slide()
+	position.x = clampf(position.x, 14.0, 946.0)
 	if way != 0.0:
 		look.scale.x = signf(way)
 	look.rotation = velocity.x * 0.0005

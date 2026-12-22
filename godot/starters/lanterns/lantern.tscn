@@ -5,6 +5,18 @@
 [sub_resource type="RectangleShape2D" id="reach"]
 size = Vector2(30, 60)
 
+[sub_resource type="Gradient" id="fade"]
+offsets = PackedFloat32Array(0, 0.4, 1)
+colors = PackedColorArray(1, 0.82, 0.45, 0.55, 1, 0.7, 0.35, 0.2, 1, 0.6, 0.3, 0)
+
+[sub_resource type="GradientTexture2D" id="shine"]
+gradient = SubResource("fade")
+width = 180
+height = 180
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
 [node name="Lantern" type="Area2D"]
 script = ExtResource("1")
 
@@ -12,10 +24,10 @@ script = ExtResource("1")
 position = Vector2(0, -30)
 shape = SubResource("reach")
 
-[node name="Glow" type="Polygon2D" parent="."]
+[node name="Glow" type="Sprite2D" parent="."]
 visible = false
-color = Color(1, 0.776, 0.361, 0.22)
-polygon = PackedVector2Array(70, -46, 68.7, -32.3, 64.7, -19.2, 58.2, -7.1, 49.5, 3.5, 38.9, 12.2, 26.8, 18.7, 13.7, 22.7, 0, 24, -13.7, 22.7, -26.8, 18.7, -38.9, 12.2, -49.5, 3.5, -58.2, -7.1, -64.7, -19.2, -68.7, -32.3, -70, -46, -68.7, -59.7, -64.7, -72.8, -58.2, -84.9, -49.5, -95.5, -38.9, -104.2, -26.8, -110.7, -13.7, -114.7, -0, -116, 13.7, -114.7, 26.8, -110.7, 38.9, -104.2, 49.5, -95.5, 58.2, -84.9, 64.7, -72.8, 68.7, -59.7)
+position = Vector2(0, -46)
+texture = SubResource("shine")
 
 [node name="Post" type="Polygon2D" parent="."]
 color = Color(0.29, 0.247, 0.361, 1)

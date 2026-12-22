@@ -2,6 +2,7 @@ import { Box, Check, ChevronDown, ChevronRight, Copy, Eye, EyeOff, FolderInput, 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, del, get, onEvent, patch, post, useData, when } from "./api";
 import { Button, Confirm, Empty, Icon, Num, Page, Popover, Switch, toast, useAction, useApp } from "./ui";
+import { ToGame } from "./blender";
 import type { Edit, Job, Mode } from "../../scene/edit";
 import { find, patterns, usualSkin, type Doc, type Skin, type Thing } from "../../scene/doc";
 import { edges, type Mesh } from "../../scene/mesh";
@@ -66,6 +67,7 @@ function Tree({ doc, picked, pick, change }: { doc: Doc; picked: string[]; pick:
 }
 
 export function SceneEditor({ id, close, ask }: { id: string; close: () => void; ask?: () => void }) {
+  const { go, status } = useApp();
   const [s, setS] = useState<any>(null), [picked, setPicked] = useState<string[]>([]), [mode, setMode] = useState<Modes>("objects"), [parts, setParts] = useState<Pick>([]), [tool, setTool] = useState<Tool>("move"), [snap, setSnap] = useState(false), [grid, setGrid] = useState(true);
   const [say, setSay] = useState(""), [trial, setTrial] = useState<{ job: any; by: number; steps: number } | null>(null), [drawing, setDrawing] = useState(false), [problem, setProblem] = useState(""), [side, setSide] = useState(!!ask), [busy, act] = useAction();
   const box = useRef<HTMLDivElement>(null), view = useRef<View | null>(null), [ready, setReady] = useState(0), now = useRef<any>({}), photo = useRef<any>(0), line = useRef(Promise.resolve());
@@ -138,7 +140,7 @@ export function SceneEditor({ id, close, ask }: { id: string; close: () => void;
       <Icon label="Undo (Ctrl+Z)" disabled={!s || s.step <= (s.steps[0]?.n ?? 0)} onClick={() => step("undo")}><Undo2 size={17} /></Icon><Icon label="Redo (Ctrl+Y)" disabled={!s || s.step >= tail} onClick={() => step("redo")}><Redo2 size={17} /></Icon>
       <Popover button={(o, is) => <Icon label="Steps so far" aria-pressed={is} onClick={o}><History size={17} /></Icon>}>{() => <ol className="history">{[...(s?.steps ?? [])].reverse().map((x: any) => <li key={x.n}><button type="button" aria-current={x.n === s.step} className={x.n > s.step ? "ahead" : ""} onClick={() => step(x.n)}><span>{x.label}</span><small>{x.who || "You"}, {when(x.at)}</small></button></li>)}</ol>}</Popover>
       <span className="grow" />
-      <Popover align="right" button={(o) => <Icon label="Bring in or save a file" disabled={busy} onClick={o}><Save size={17} /></Icon>}>{(done) => <div className="menu"><label className="btn quiet"><FolderInput size={15} />Bring in a 3D file<input type="file" hidden multiple accept=".glb,.gltf,.bin,.obj,.mtl,.stl,.zip,.fbx,.dae,.3mf,.ply,.png,.jpg,.jpeg,.webp" onChange={(e) => { const l = [...(e.target.files ?? [])]; done(); void bring(l); }} /></label><small>{picked.length && mode === "objects" ? "Save what is picked as" : "Save the scene as"}</small>{[["glb", "GLB", "games and other 3D programs"], ["3mf", "3MF", "3D printing"], ["stl", "STL", "3D printing, without colors"], ["obj", "OBJ", "older 3D programs"]].map(([k, l, h]) => <Button key={k} kind="quiet" onClick={() => { done(); save(k); }}>{l}<small>{h}</small></Button>)}</div>}</Popover>
+      <Popover align="right" button={(o) => <Icon label="Bring in or save a file" disabled={busy} onClick={o}><Save size={17} /></Icon>}>{(done) => <div className="menu"><label className="btn quiet"><FolderInput size={15} />Bring in a 3D file<input type="file" hidden multiple accept=".glb,.gltf,.bin,.obj,.mtl,.stl,.zip,.fbx,.dae,.3mf,.ply,.png,.jpg,.jpeg,.webp" onChange={(e) => { const l = [...(e.target.files ?? [])]; done(); void bring(l); }} /></label><small>{picked.length && mode === "objects" ? "Save what is picked as" : "Save the scene as"}</small>{[["glb", "GLB", "games and other 3D programs"], ["3mf", "3MF", "3D printing"], ["stl", "STL", "3D printing, without colors"], ["obj", "OBJ", "older 3D programs"]].map(([k, l, h]) => <Button key={k} kind="quiet" onClick={() => { done(); save(k); }}>{l}<small>{h}</small></Button>)}{doc && doc.things.length > 0 && <>{status?.programs?.includes("blender") && <><small>Go on with the scene in</small><Button kind="quiet" onClick={() => { done(); toast("Opening Blender"); void act(async () => go("blender", encodeURIComponent((await post(`blender/scenes/${id}`)).name))); }}>Blender<small>as a copy</small></Button></>}{status?.programs?.includes("godot") && <ToGame path={`scenes/${id}/game`} close={done} />}</>}</div>}</Popover>
       {ask && <Button onClick={ask}><MessageSquare size={15} />Ask a model</Button>}
       <Icon label="Objects and settings" aria-pressed={side} onClick={() => setSide(!side)}><ScanSearch size={17} /></Icon>
     </div>

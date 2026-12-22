@@ -45,7 +45,7 @@ import * as train from "./training.ts";
 export const router = new Router();
 /** Opening another game or closing Godot would pull it out from under a model that is working. */
 /** Nothing on the Blender page may pull the project away from a model or from the person's own window. */
-const free = () => { const s = blender.program.state; if (s.run) throw new AppError("A model is working in Blender. Stop it first."); if (s.running && s.by === "you") throw new AppError("You have Blender open in its own window. Hand it back first."); };
+const free = () => { const s = blender.program.state; if (s.run) throw new AppError("A model is working in Blender. Stop it first."); if (s.running && s.by === "you") throw new AppError("You have Blender open in its own window. Hand it back first."); blender.program.update({ chat: "", model: "" }); };
 const notBusy = () => { if (godot.program.state.run) throw new AppError("A model is working in Godot. Stop it first."); };
 
 const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: unknown[]) => {
@@ -61,7 +61,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
     version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(),
+    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: [...(blender.blenderReady() ? ["blender"] : []), ...(godot.godotReady() ? ["godot"] : [])],
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();
@@ -202,7 +202,7 @@ router
   .on("POST /api/blender/projects/:name/copy", (c) => { free(); return blender.copyProject(c.params.name); })
   .on("DELETE /api/blender/projects/:name", (c) => { free(); return blender.deleteProject(c.params.name); })
   .on("GET /api/blender/projects/:name/picture", (c) => { const f = blender.pictureOf(c.params.name); if (!fs.existsSync(f)) throw new AppError("There is no picture yet.", 404); sendFile(c.req, c.res, f, "image/jpeg"); })
-  .on("GET /api/blender/projects/:name/file", (c) => { const f = blender.projectFile(c.params.name); c.res.setHeader("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(c.params.name)}.blend`); sendFile(c.req, c.res, f, "application/octet-stream"); })
+  .on("GET /api/blender/projects/:name/file", async (c) => { if (c.query.get("as") === "glb") { free(); await blender.useProject(c.params.name); const b = await blender.asGlb(); c.res.writeHead(200, { "content-type": "model/gltf-binary", "content-length": b.length, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(c.params.name)}.glb` }); c.res.end(b); return; } const f = blender.projectFile(c.params.name); c.res.setHeader("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(c.params.name)}.blend`); sendFile(c.req, c.res, f, "application/octet-stream"); })
   .on("POST /api/blender/files", async (c) => { free(); return { name: await blender.bringFile(String(c.query.get("name") || "Model.blend"), await c.raw(2e9)) }; })
   .on("POST /api/blender/scenes/:id", async (c) => { free(); return { name: await blender.bringFile(`${scenes.sceneName(c.params.id)}.glb`, Buffer.from(scenes.makeFiles(c.params.id, "glb")[0].data)) }; })
   .on("POST /api/blender/projects/:name/game", async (c) => { const b = await c.json(); free(); await blender.useProject(c.params.name); return godot.addToGame(String(b.game || ""), `models/${c.params.name}.glb`, await blender.asGlb()); })

@@ -22,6 +22,7 @@ import { chatRests, chatTabs, update } from "./browser.ts";
 import { describeBrowser, pageAddresses, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
 import { describeScreen, planScreen, screenAsks, screenRests, shortenWindow } from "./screen-tools.ts";
 import { hasScene } from "./scenes.ts";
+import { findProject as findBlender, projectOf as blenderOf, tie as tieBlender } from "./blender.ts";
 import { describeBlender, inBlender, planBlender } from "./blender-tools.ts";
 import { describeScene, sceneOf, wantsScene } from "./scene-tools.ts";
 import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec, type View } from "./tools.ts";
@@ -76,11 +77,12 @@ export function listChats(q = "") {
 export function getChat(id: string): any & { messages: Message[]; options: ChatOptions } {
   const r = db.prepare("SELECT * FROM chats WHERE id=?").get(id);
   if (!r) throw notFound("That chat");
-  return { ...asChat(r), messages: (db.prepare("SELECT * FROM messages WHERE chat=? ORDER BY created, rowid").all(id) as any[]).map(asMessage), run: [...runs.values()].find((x) => x.chat === id && !x.done)?.id };
+  return { ...asChat(r), blender: blenderOf(id), messages: (db.prepare("SELECT * FROM messages WHERE chat=? ORDER BY created, rowid").all(id) as any[]).map(asMessage), run: [...runs.values()].find((x) => x.chat === id && !x.done)?.id };
 }
-export function createChat(b: { model?: string; options?: ChatOptions; project?: string | null; scene?: string }, agent: string | null = null, title = "New chat") {
+export function createChat(b: { model?: string; options?: ChatOptions; project?: string | null; scene?: string; blender?: string }, agent: string | null = null, title = "New chat") {
   const id = newId();
   db.prepare("INSERT INTO chats(id,title,model,options,created,updated,agent,project,scene) VALUES(?,?,?,?,?,?,?,?,?)").run(id, title, b.model || null, JSON.stringify(b.options || {}), Date.now(), Date.now(), agent, findProject(b.project)?.id ?? null, hasScene(b.scene) ? b.scene! : null);
+  if (b.blender && findBlender(b.blender)) tieBlender(id, findBlender(b.blender)!.name);
   announce("chats");
   return { id };
 }

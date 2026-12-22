@@ -244,4 +244,4 @@ export async function closeBlender() {
   closing = true;
   try { await Promise.race([queue(settle).catch(() => {}), sleep(8000)]); await s.quit(); } finally { closing = false; }
 }
-export const blenderState = () => ({ ...program.seen(), ready: blenderReady(), version: version.version, source: version.source, projects: listProjects() });
+export const blenderState = () => ({ state: program.seen(), open: openProject() || "", pictures: !blind(), ready: blenderReady(), version: version.version, source: version.source, projects: listProjects() });

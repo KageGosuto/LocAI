@@ -987,7 +987,9 @@ def see(a):
             if region and some:
                 pick(*[o for o in some if o.visible_get()])
                 with bpy.context.temp_override(window=w, area=area, region=region):
-                    bpy.ops.view3d.view_selected() if a.get("names") else bpy.ops.view3d.view_all()
+                    bpy.ops.view3d.view_all()
+                if not a.get("names"):
+                    pick()
     return {}
 
 

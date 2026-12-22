@@ -7,7 +7,9 @@ Name "LocAI"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\LocAI"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+; Not one solid block, because Blender alone would make it larger than makensis can hold.
+SetCompressor lzma
+SetCompressorDictSize 32
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey ProductName "LocAI"
 VIAddVersionKey FileDescription "LocAI setup"
@@ -53,7 +55,24 @@ Section
   Call Closed
   RMDir /r "$INSTDIR\resources"
   SetOutPath "$INSTDIR"
+!ifdef BLENDER
+  File /r /x blender "${APP}${SEP}*"
+  ; Blender goes in as the package that its makers published, and Windows' own tar unpacks it.
+  DetailPrint "Adding Blender"
+  SetCompress off
+  File "/oname=$INSTDIR\resources\blender.zip" "${BLENDER}"
+  SetCompress auto
+  CreateDirectory "$INSTDIR\resources\blender"
+  nsExec::ExecToLog '"$WINDIR\Sysnative\tar.exe" -xf "$INSTDIR\resources\blender.zip" -C "$INSTDIR\resources\blender" --strip-components 1'
+  Pop $0
+  Delete "$INSTDIR\resources\blender.zip"
+  ${If} $0 != 0
+    RMDir /r "$INSTDIR\resources\blender"
+    MessageBox MB_ICONEXCLAMATION "Blender couldn't be unpacked. There may be too little space left. LocAI works without it. To add it, make room and install LocAI again." /SD IDOK
+  ${EndIf}
+!else
   File /r "${APP}${SEP}*"
+!endif
   WriteUninstaller "$INSTDIR\Uninstall LocAI.exe"
   CreateShortcut "$SMPROGRAMS\LocAI.lnk" "$INSTDIR\LocAI.exe"
   CreateShortcut "$DESKTOP\LocAI.lnk" "$INSTDIR\LocAI.exe"
