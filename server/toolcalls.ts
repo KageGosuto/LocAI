@@ -6,9 +6,16 @@ export interface ToolCall { id: string; name: string; args: string }
 
 /** Small models often wrap or slightly break their arguments, so repair the common cases. */
 export function parseArgs(raw: string): any {
-  const tries = [raw, raw.replace(/^[^{]*?(\{[\s\S]*\})[^}]*$/, "$1"), raw.replace(/```(?:json)?/g, "").trim(), raw.replace(/,\s*([}\]])/g, "$1"), `${raw}}`, `${raw}"}`, raw.replace(/\\(?!["\\/bfnrtu])/g, "\\\\"), escapeBreaks(raw), escapeBreaks(`${raw}}`)];
+  const tries = [raw, raw.replace(/^[^{]*?(\{[\s\S]*\})[^}]*$/, "$1"), raw.replace(/```(?:json)?/g, "").trim(), raw.replace(/,\s*([}\]])/g, "$1"), `${raw}}`, `${raw}"}`, raw.replace(/\\(?!["\\/bfnrtu])/g, "\\\\"), escapeBreaks(raw), escapeBreaks(`${raw}}`), raw.replace(/\}+"\)?\s*$/, '"}'), raw.replace(/\}+"\)?\s*$/, '"}}')];
   for (const t of tries) { try { const v = JSON.parse(t || "{}"); if (typeof v === "string") return parseArgs(v); if (v && typeof v === "object") return v; } catch { /* Try the next repair. */ } }
   throw new AppError("The model's tool call isn't valid JSON. Send the arguments again as one JSON object.");
+}
+/** Finds the tool a model means when it leaves out the server's name or changes the spelling a little. */
+export function pickTool(name: unknown, all: string[]) {
+  const n = String(name ?? "").trim().replace(/^(functions?|tools?|default_api)[.:]/, "").replace(/\(\)$/, "");
+  if (all.includes(n)) return n;
+  const low = n.toLowerCase().replace(/[\s-]+/g, "_"), same = all.filter((k) => k.toLowerCase() === low), end = all.filter((k) => k.toLowerCase().endsWith(`__${low}`));
+  return same.length === 1 ? same[0] : low && end.length === 1 ? end[0] : undefined;
 }
 /** Line breaks typed straight into a JSON string. */
 function escapeBreaks(s: string) {
@@ -57,6 +64,9 @@ export function asText(messages: any[], tools: any[]) {
       add("assistant", [m.content, ...calls].filter(Boolean).join("\n\n"));
     } else add(m.role, m.content);
   }
+  // Small models forget the tools by the time they reach the question, so it ends with a reminder.
+  const last = out.at(-1), hint = "(If one of your tools can do this, reply with its tool block now.)";
+  if (guide && messages.at(-1)?.role === "user") { if (typeof last.content === "string") last.content += `\n\n${hint}`; else last.content.push({ type: "text", text: hint }); }
   return out;
 }
 
@@ -132,10 +142,7 @@ export class CallReader {
     return true;
   }
 
-  private match(name: unknown) {
-    const n = String(name ?? "").trim().replace(/^(functions?|tools?|default_api)[.:]/, "").replace(/\(\)$/, "");
-    return this.specs.has(n) ? n : [...this.specs.keys()].find((k) => k.toLowerCase() === n.toLowerCase().replace(/[\s-]+/g, "_"));
-  }
+  private match(name: unknown) { return pickTool(name, [...this.specs.keys()]); }
   private read(text: string): ToolCall[] {
     const sure = /```tool\b/.test(text);
     const t = text.replace(/```\w*|<\/?(\|)?(tool_call|function_call|tools)(\|)?>|\[\/?TOOL_CALLS\]|<\|python_tag\|>/g, "\n").trim();

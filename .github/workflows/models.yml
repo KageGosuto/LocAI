@@ -7,7 +7,7 @@ on:
     paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/mcp.ts", "server/browse-tools.ts", "server/page.ts", "tests/browser-models.mjs"]
 permissions:
   contents: read
-concurrency: { group: "models-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "models-${{ github.ref }}", cancel-in-progress: false }
 jobs:
   tools:
     runs-on: ubuntu-latest

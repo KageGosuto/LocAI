@@ -36,7 +36,7 @@ const jobs = [
   ["create_folder", "Make a new folder called Photos.", () => has("Photos")],
   ["move_file", "Rename shopping.txt to groceries.txt.", () => has("groceries.txt") && !has("shopping.txt")],
   ["delete_file", "Delete old.txt.", () => !has("old.txt")],
-  ["run_python", "Use Python to work out 123457 times 7919.", (a) => /977,?655,?983/.test(a)],
+  ["run_python", "Use Python to work out 123457 times 7919.", (a) => /977655983/.test(a.replace(/[^0-9a-z]/gi, ""))],
   ["run_command", process.platform === "win32" ? "Run the command: Write-Output (6*111)" : "Run the command: echo $((6*111))", (a) => /666/.test(a)],
   ["read_page", "Open https://example.com and tell me the heading on the page.", (a) => /example domain/i.test(a)],
   ["search_documents", "Look in my documents. Where does the spare key hang?", (a) => /kettle/i.test(a), { collections: [col.id] }],

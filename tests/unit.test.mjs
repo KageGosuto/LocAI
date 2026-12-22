@@ -102,3 +102,9 @@ test("a conversation with calls becomes messages that take turns", () => {
   assert.deepEqual(m.map((x) => x.role), ["system", "user", "assistant", "user"]);
   assert.match(m[0].content, /Be brief[\s\S]*read_file/); assert.match(m[3].content, /Result of ping:\npong/);
 });
+
+test("a tool is found when the model leaves out part of its name", () => {
+  const all = ["read_file", "Pinger__ping", "Other__list", "More__list"];
+  assert.deepEqual(["ping", "functions.read_file", "Read-File", "list", "", "nothing"].map((n) => t.pickTool(n, all)), ["Pinger__ping", "read_file", "read_file", undefined, undefined, undefined]);
+  assert.deepEqual(t.parseArgs('{"code":"print(7919 * 123457)}")'), { code: "print(7919 * 123457)" });
+});
