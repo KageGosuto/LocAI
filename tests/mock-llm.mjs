@@ -37,6 +37,11 @@ if (process.argv.includes("--port")) {
     if (q.url === "/props") return r.end('{"default_generation_settings":{"n_ctx":4096}}');
     let b = ""; for await (const c of q) b += c;
     const j = JSON.parse(b); n++;
+    if (q.url === "/v1/embeddings") {
+      // Stands in for a model that knows which words belong together.
+      const near = [/\b(car|vehicle|automobile|garage)/i, /\b(rain|umbrella|weather|wet)/i, /\b(bread|bake|oven|dough)/i];
+      return r.end(JSON.stringify({ data: j.input.map((x, index) => ({ index, embedding: [...near.map((w) => (w.test(x) ? 1 : 0)), 0.1, ...Array(1020).fill(0)] })).reverse() }));
+    }
     fs.appendFileSync(path.join(here, "seen.jsonl"), `${JSON.stringify(j)}\n`);
     // "room for 10 messages" stands in for a model that can't take in more.
     const room = JSON.stringify(j.messages).match(/room for (\d+) messages/);

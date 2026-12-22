@@ -292,7 +292,7 @@ export async function send(chatId: string, b: { text?: string; attachments?: Att
     if (!parts.length) throw new AppError("Write a message first.");
     const ids = options.collections || [];
     if (ids.length && b.text) {
-      const hits = searchDocuments(b.text, ids, 5);
+      const hits = await searchDocuments(b.text, ids, 5);
       if (hits.length) parts.push({ type: "sources", items: hits.map((h) => ({ name: h.name, text: h.text })) });
     }
     const user: Message = { id: newId(), chat: chatId, parent: b.parent === undefined ? chat.leaf : b.parent, role: "user", parts, meta, created: Date.now() };

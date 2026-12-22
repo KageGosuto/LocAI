@@ -125,6 +125,7 @@ export function openCore(folder: string, c?: Cipher) {
       id TEXT PRIMARY KEY, collection TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
       name TEXT NOT NULL, chars INTEGER NOT NULL, chunks INTEGER NOT NULL, created INTEGER NOT NULL);
     CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(text, document UNINDEXED, collection UNINDEXED, position UNINDEXED, tokenize='porter unicode61');
+    CREATE TABLE IF NOT EXISTS vectors(passage INTEGER PRIMARY KEY, data BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS datasets(id TEXT PRIMARY KEY, name TEXT NOT NULL, info TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS recipes(id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS jobs(

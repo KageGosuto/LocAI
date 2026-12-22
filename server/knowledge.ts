@@ -1,7 +1,8 @@
-// Document collections: text extraction, splitting and keyword search.
+// Document collections: text extraction, splitting and search.
 import path from "node:path";
 import { extractText as pdfText, getDocumentProxy } from "unpdf";
 import { AppError, announce, db, newId, notFound } from "./core.ts";
+import { catchUp, closest } from "./meaning.ts";
 import { officeFile, readOffice } from "./office.ts";
 import { htmlToText } from "./tools.ts";
 
@@ -48,6 +49,7 @@ export function createCollection(name: string) {
   return { id };
 }
 export function deleteCollection(id: string) {
+  db.prepare("DELETE FROM vectors WHERE passage IN (SELECT rowid FROM passages WHERE collection=?)").run(id);
   db.prepare("DELETE FROM passages WHERE collection=?").run(id);
   db.prepare("DELETE FROM collections WHERE id=?").run(id);
   announce("documents");
@@ -66,9 +68,11 @@ export async function addDocument(collection: string, name: string, data: Buffer
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); throw e; }
   announce("documents");
+  void catchUp();
   return { id, chunks: parts.length };
 }
 export function deleteDocument(id: string) {
+  db.prepare("DELETE FROM vectors WHERE passage IN (SELECT rowid FROM passages WHERE document=?)").run(id);
   db.prepare("DELETE FROM passages WHERE document=?").run(id);
   db.prepare("DELETE FROM documents WHERE id=?").run(id);
   announce("documents");
@@ -76,9 +80,14 @@ export function deleteDocument(id: string) {
 export const chunksOf = (collection: string) => db.prepare("SELECT c.text, d.name AS document FROM passages c JOIN documents d ON d.id=c.document WHERE c.collection=? ORDER BY d.created, c.position").all(collection) as { text: string; document: string }[];
 
 const common = new Set("a an and are as at be but by can do does for from has have how i in is it its me my of on or that the their this to was what when where which who why will with you your about tell".split(" "));
-export function searchDocuments(query: string, ids: string[], limit: number) {
+/** Passages that contain the words come together with passages that mean the same, when the model for that is here. */
+export async function searchDocuments(query: string, ids: string[], limit: number): Promise<{ text: string; name: string }[]> {
+  if (!ids.length || !query.trim()) return [];
   const words = [...new Set((query.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 1 && !common.has(w)))].slice(0, 24);
-  if (!words.length || !ids.length) return [];
-  return db.prepare(`SELECT c.text, d.name, bm25(passages) AS score FROM passages c JOIN documents d ON d.id=c.document WHERE passages MATCH ? AND c.collection IN (${ids.map(() => "?").join()}) ORDER BY score LIMIT ?`)
-    .all(words.map((w) => `"${w}"`).join(" OR "), ...ids, limit) as { text: string; name: string; score: number }[];
+  const same = words.length ? db.prepare(`SELECT rowid AS id FROM passages WHERE passages MATCH ? AND collection IN (${ids.map(() => "?").join()}) ORDER BY bm25(passages) LIMIT 30`).all(words.map((w) => `"${w}"`).join(" OR "), ...ids) as { id: number }[] : [];
+  // A passage that is high in both lists comes first. The constant keeps one first place from beating two good ones.
+  const score = new Map<number, number>();
+  for (const list of [same, await closest(query, ids, 30)]) list.forEach(({ id }, i) => score.set(id, (score.get(id) || 0) + 1 / (20 + i)));
+  const get = db.prepare("SELECT c.text, d.name FROM passages c JOIN documents d ON d.id=c.document WHERE c.rowid=?");
+  return [...score].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id]) => get.get(id) as { text: string; name: string }).filter(Boolean);
 }

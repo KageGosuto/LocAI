@@ -14,7 +14,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, sealed and full Python, commands, web search with five services, page reading, Office and PDF files, charts, 42 skills, MCP servers on the computer and online | Computer use |
 | Computer access | Operating system sandbox | Four levels the person chooses, limited to chosen folders below the last one. Asks first, and keeps a history | A sandbox for programs |
 | Compare models | Yes | Two side by side | More than two |
-| Documents (RAG) | Yes | Yes, by keyword search | Search by meaning, scanned PDFs |
+| Documents (RAG) | Yes | Yes, by words and by meaning | Scanned PDFs |
 | Datasets | Upload, Hugging Face, preview, column mapping | Yes | |
 | Data recipes | Visual graph editor on NVIDIA DataDesigner | Step list: pick, write, fields, check, join | Graph view, Python validators |
 | Fine-tuning text models | QLoRA, LoRA, full, live charts, history, YAML | Yes, using Unsloth's Apache-2.0 trainer on NVIDIA | Several cards at once |

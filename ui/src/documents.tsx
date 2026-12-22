@@ -1,7 +1,7 @@
-import { FileText, Trash2, Upload } from "lucide-react";
+import { Download, FileText, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
-import { call, count, del, post, useData } from "./api";
-import { Button, Confirm, Empty, Icon, Page, toast, useAction } from "./ui";
+import { call, count, del, size, post, useData } from "./api";
+import { Bar, Button, Confirm, Empty, Icon, Page, Problem, toast, useAction } from "./ui";
 import { useLater } from "./models";
 
 function Collection({ c }: { c: any }) {
@@ -18,6 +18,19 @@ function Collection({ c }: { c: any }) {
     {gone && <Confirm title="Delete this collection?" text={`"${c.name}" and LocAI's copy of its text will be removed. Your original files stay.`} action="Delete collection" close={() => setGone(false)} run={() => del(`collections/${c.id}`)} />}
   </section>;
 }
+/** The small model that finds passages by what they mean. */
+function Meaning() {
+  const { data: m } = useData<any>("meaning", ["meaning", "downloads", "documents"]), [busy, act] = useAction(), [gone, setGone] = useState(false);
+  if (!m) return null;
+  const d = m.download, left = m.passages - m.done;
+  return <section className="card"><div className="row between"><h2>Search by meaning</h2>{m.here ? <Icon label="Remove the search model" onClick={() => setGone(true)}><Trash2 size={16} /></Icon> : d?.status === "running" ? <Button onClick={() => act(() => post(`downloads/${d.id}/pause`))}>Pause</Button> : <Button kind="main" busy={busy} onClick={() => act(() => post("meaning"))}><Download size={15} />{d ? "Continue" : `Get it, ${size(m.size)}`}</Button>}</div>
+    <p className="help">{m.here ? "Models find passages that mean the same as a question, even in other words or another language." : <>Without it, models find only passages that share words with the question. It uses <a href={m.page} target="_blank" rel="noreferrer">{m.name}</a> by {m.by} ({m.license}), which runs on this computer.</>}</p>
+    {d && <><Bar value={d.received} total={d.size} /><p className="help">{size(d.received)} of {size(d.size)}{d.status === "paused" ? ", paused" : ""}</p></>}
+    {m.here && left > 0 && !m.problem && <><Bar value={m.done} total={m.passages} /><p className="help">Reading your documents: {count(m.done)} of {count(m.passages)} passages. You can search meanwhile.</p></>}
+    <Problem text={d?.error || m.problem} />
+    {gone && <Confirm title="Remove the search model?" text="Your documents stay, and models find passages by their words again." action="Remove model" close={() => setGone(false)} run={() => del("meaning")} />}
+  </section>;
+}
 export function DocumentsPage() {
   const { data } = useData<any[]>("collections", ["documents"]);
   const [name, setName] = useState("");
@@ -25,6 +38,7 @@ export function DocumentsPage() {
   return <Page title="Documents" about="Group files into collections, then turn a collection on in a chat so the model can quote from it.">
     <form className="row filters" onSubmit={(e) => { e.preventDefault(); void act(async () => { await post("collections", { name }); setName(""); }); }}><input aria-label="Collection name" placeholder="Name a new collection" value={name} onChange={(e) => setName(e.target.value)} /><Button kind="main" type="submit" busy={busy} disabled={!name.trim()}>Create collection</Button></form>
     {data?.length === 0 && <Empty title="No collections yet"><p>Create one for each subject, such as a course or a project.</p></Empty>}
+    <Meaning />
     {data?.map((c) => <Collection key={c.id} c={c} />)}
   </Page>;
 }

@@ -229,7 +229,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
     case "web_search": return within("web", (s) => webSearch(need("query"), s));
     case "read_page": return within("web", (s) => readPage(need("url"), s));
     case "search_documents": {
-      const hits = searchDocuments(need("query"), ctx.collections, 6);
+      const hits = await searchDocuments(need("query"), ctx.collections, 6);
       return hits.length ? hits.map((h) => `[${h.name}]\n${h.text}`).join("\n\n---\n\n") : "Nothing in the documents matches.";
     }
   }

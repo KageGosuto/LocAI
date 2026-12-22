@@ -2,8 +2,10 @@
 name: Pictures, video and sound
 on:
   workflow_dispatch:
+    inputs:
+      models: { description: "Models to test, as a list", default: '["flux2-klein","z-image-turbo","fastwan-5b","wan-1.3b","kokoro","qwen3-voice","ace-step","moss-sound","parakeet","qwen3-listen","meaning"]' }
   push:
-    paths: [".github/workflows/media.yml", "tests/media.mjs", "server/create.ts", "server/makers.ts"]
+    paths: [".github/workflows/media.yml", "tests/media.mjs", "tests/meaning.mjs", "server/create.ts", "server/makers.ts", "server/meaning.ts"]
 permissions:
   contents: read
 concurrency: { group: "media-${{ github.sha }}" }
@@ -14,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [flux2-klein, z-image-turbo, fastwan-5b, wan-1.3b, kokoro, qwen3-voice, ace-step, moss-sound, parakeet, qwen3-listen]
+        # A push checks the quick ones. Pictures, video and music take up to two hours, so those run on request.
+        model: ${{ fromJSON(inputs.models || '["kokoro","parakeet","qwen3-listen","meaning"]') }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -33,4 +36,4 @@ jobs:
           curl -sSfL -o ear.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
           echo "WHISPER=$(cygpath -w "$(find . -name whisper-cli.exe | head -1 | xargs realpath)")" >> "$GITHUB_ENV"
           echo "WHISPER_MODEL=$(cygpath -w "$PWD/ear.bin")" >> "$GITHUB_ENV"
-      - run: node tests/media.mjs ${{ matrix.model }}
+      - run: node tests/${{ matrix.model == 'meaning' && 'meaning.mjs' || format('media.mjs {0}', matrix.model) }}

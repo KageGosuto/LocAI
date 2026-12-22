@@ -15,6 +15,7 @@ import { hf, downloadModel, downloadWeights, modelVersions, searchModels } from 
 import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as docs from "./knowledge.ts";
+import * as meaning from "./meaning.ts";
 import { modelSees, parseRef } from "./llm.ts";
 import * as mcp from "./mcp.ts";
 import { mediaFile } from "./media.ts";
@@ -200,6 +201,9 @@ router
   .on("POST /api/collections/:id/documents", async (c) => docs.addDocument(c.params.id, c.query.get("name") || "document.txt", await c.raw(100e6)))
   .on("DELETE /api/documents/:id", (c) => docs.deleteDocument(c.params.id))
   .on("GET /api/collections/:id/search", (c) => docs.searchDocuments(c.query.get("q") || "", [c.params.id], 8))
+  .on("GET /api/meaning", () => meaning.about())
+  .on("POST /api/meaning", () => meaning.get())
+  .on("DELETE /api/meaning", () => meaning.remove())
   // Datasets and recipes
   .on("GET /api/datasets", () => data.datasets())
   .on("POST /api/datasets", async (c) => data.uploadDataset(c.query.get("name") || "data.jsonl", await c.raw(500e6)))

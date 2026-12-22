@@ -47,6 +47,7 @@ Clips are silent and up to five seconds long. LocAI can't copy a real person's v
 - **Files**: attach documents, pictures, tables and recordings. Models can make Word, Excel, PowerPoint and PDF files.
 - **Code**: Python runs in a sealed space without your files or the internet, at every access level.
 - **Charts, diagrams and pages**: drawn in the chat or in a panel beside it.
+- **Your documents**: group files into collections that models can quote from, found by words or by meaning.
 - **Research**: the button beside the message box searches the web, reads up to ten pages and writes a report with its sources. It needs web access.
 - **Memory and projects**: a model can remember what you ask it to, and a project keeps chats, documents and instructions together. You can read and remove every note, or turn memory off.
 - **Speech**: dictate a message, turn a recording into text, or have an answer read aloud.

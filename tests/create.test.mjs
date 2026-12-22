@@ -37,6 +37,7 @@ const offered = () => (llm.seen().at(-1).tools || []).map((x) => x.function.name
 
 before(async () => {
   for (const m of t.makers) for (const f of m.files) { const p = path.join(root, "hub", f.repo, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(50000, f.path.length)])); }
+  const near = path.join(root, "hub/Qwen/Qwen3-Embedding-0.6B-GGUF"); fs.mkdirSync(near, { recursive: true }); fs.writeFileSync(path.join(near, "Qwen3-Embedding-0.6B-Q8_0.gguf"), tinyGguf());
   hub = await mockHub(path.join(root, "hub"));
   tools = mockMakers(path.join(root, "tools"));
   releases = http.createServer((q, r) => {
@@ -180,4 +181,21 @@ test("an agent with limits of its own needs its own yes", async () => {
   t.withPolicy(() => own, () => assert.deepEqual(t.makeTools(), []));
   t.withPolicy(() => ({ ...own, makeMedia: true }), () => assert.equal(t.makeTools().length, 5));
   assert.deepEqual(["attached", "0123456789abcdef", "cat.png", "C:\\a\\cat.png"].map((picture) => t.startsFromFile(JSON.stringify({ picture }))), [false, false, true, true]);
+});
+
+test("documents are found by meaning once the search model is here, and by words without it", async () => {
+  const id = (await api("POST", "/api/collections", { name: "House" })).id, find = async (q) => (await api("GET", `/api/collections/${id}/search?q=${encodeURIComponent(q)}`)).map((h) => h.name);
+  const add = (name, text) => fetch(`${base}/api/collections/${id}/documents?name=${name}`, { method: "POST", headers: H, body: text }).then((r) => r.json());
+  await add("motor.txt", "The automobile is parked behind the shed."); await add("kitchen.txt", "Dough rests for an hour."); await add("sky.txt", "Take an umbrella on Tuesday.");
+  assert.deepEqual(await find("where is my vehicle"), []);
+  let m = await api("GET", "/api/meaning"); assert.ok(!m.here && m.license === "Apache-2.0" && m.size > 6e8);
+  await api("POST", "/api/meaning");
+  m = await until(async () => { const m = await api("GET", "/api/meaning"); return m.here && m.done === m.passages && m; }); assert.equal(m.problem, "");
+  assert.deepEqual(await find("where is my vehicle"), ["motor.txt"]);
+  // A match in both words and meaning comes first, and new documents join in by themselves.
+  await add("rain.txt", "Rain is likely. The vehicle needs washing."); await until(async () => { const m = await api("GET", "/api/meaning"); return m.done === m.passages; });
+  assert.deepEqual(await find("vehicle"), ["rain.txt", "motor.txt"]); assert.deepEqual(await find("quantum physics"), []);
+  const doc = (await api("GET", "/api/collections")).find((c) => c.id === id).documents.find((d) => d.name === "rain.txt"); await api("DELETE", `/api/documents/${doc.id}`);
+  assert.deepEqual(await find("vehicle"), ["motor.txt"]); m = await api("GET", "/api/meaning"); assert.equal(m.done, m.passages);
+  await api("DELETE", "/api/meaning"); assert.deepEqual(await find("vehicle"), []); assert.equal((await api("GET", "/api/meaning")).done, 0);
 });

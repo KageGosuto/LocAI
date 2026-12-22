@@ -18,6 +18,7 @@
 - Memory: ask a model to remember something and later chats know it, whichever model you use. You can read, change and remove every note, or turn memory off for one chat or all of them. LocAI asks first when the chat has used files or web pages.
 - Models can look through your earlier chats when you ask about them.
 - Projects: keep chats about one subject together, with shared instructions, documents and notes.
+- Search by meaning: get a small model on the Documents page and models find passages that answer a question in other words, or in another language.
 - Speech to text: speak a message instead of typing it, attach a recording or video so a model gets its words, or write down a whole file on the Create page. It runs on your computer without a graphics card.
 - Answers can be read aloud with your system's own voices.
 - Research: press the button next to the message box and a model searches the web, reads up to ten pages, follows up on what is missing and writes a report with links to the pages it used. This takes minutes.
