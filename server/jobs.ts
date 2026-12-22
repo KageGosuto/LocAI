@@ -47,8 +47,9 @@ export function addLog(id: string, line: string) {
 const children = new Set<ChildProcess>();
 export const childOf = new Map<string, ChildProcess>();
 export function track(c: ChildProcess) {
-  children.add(c);
-  c.once("exit", () => children.delete(c));
+  const say = () => bus.emit("children");
+  children.add(c); c.once("spawn", say);
+  c.once("exit", () => { children.delete(c); say(); });
   return c;
 }
 export function killTree(c: ChildProcess) {
@@ -56,6 +57,7 @@ export function killTree(c: ChildProcess) {
   if (isWin) spawn("taskkill", ["/pid", String(c.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
   else { try { process.kill(-c.pid, "SIGKILL"); } catch { c.kill("SIGKILL"); } }
 }
+export const childPids = () => [...children].flatMap((c) => (c.pid && c.exitCode === null ? [c.pid] : []));
 export const killAll = () => [...children].forEach(killTree);
 
 /** Runs a program, sending each output line to onLine. Rejects with the last lines when it fails. */

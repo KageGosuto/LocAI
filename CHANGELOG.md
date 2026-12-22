@@ -38,6 +38,13 @@
 - A model that repeats a failing call is told to try something else.
 - Small models stop using tools sooner once a job is done, and a model can't delete a file that it just made for you by accident.
 
+## For 0.4
+
+- Agents can hand work to each other. The one that asked gets the report and goes on with it. Handed-over work may only do what both agents may do, never goes in circles, and shows who asked whom. One button stops the whole job.
+- Agents keep working while the computer is on. LocAI starts when you sign in to Windows, without a window, as soon as you have an agent. You can turn that off on the Agents page or in Settings.
+- Work that was cut off by a restart, a crash or quitting LocAI goes on where it was. After a crash LocAI starts again by itself.
+- The computer stays awake while agents work, unless it runs on battery. You can turn that off too.
+
 ## 0.2.1
 
 - Models that weren't trained to call tools can now use them too. LocAI describes the tools in words and reads the calls out of the answer.

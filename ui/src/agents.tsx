@@ -28,6 +28,7 @@ function line(a: any, all: boolean) {
   if (a.asking.length) return `Needs your OK: ${a.asking[0].asking.label}`;
   if (a.going.some((g: any) => g.held)) return "Waiting for you in the browser";
   if (a.paused || all) return "Paused";
+  if (a.waitsFor) return `Waiting for ${a.waitsFor} to report`;
   if (a.going.length) return `Working on: ${a.going[0].title}`;
   if (a.queued) return "Waiting for its turn";
   return a.next ? `Next task ${when(a.next)}` : "Ready";
@@ -56,7 +57,7 @@ const starts: [string, string, any][] = [
 
 function AgentForm({ start, done }: { start: any; done: (id: string) => void }) {
   const { status, go } = useApp();
-  const [name, setName] = useState(start.name), [c, setC] = useState<any>({ model: localStorage.getItem("model") || "", collections: [], access: null, rounds: 40, minutes: 30, patience: 60, notify: true, ...start.config });
+  const [name, setName] = useState(start.name), [c, setC] = useState<any>({ model: localStorage.getItem("model") || "", collections: [], access: null, rounds: 40, minutes: 30, patience: 60, notify: true, team: true, ...start.config });
   const cols = useData<any[]>("collections", ["documents"]);
   const [busy, act] = useAction();
   const [sure, setSure] = useState(false), [folder, setFolder] = useState("");
@@ -94,7 +95,8 @@ function AgentForm({ start, done }: { start: any; done: (id: string) => void }) 
       <Field label="Longest time, in minutes" help="For one piece of work. Waiting for you doesn't count."><Num value={c.minutes} min={1} max={720} set={(minutes) => set({ minutes })} /></Field>
       <Field label="Most rounds of tool use" help="Stops an agent that goes in circles."><Num value={c.rounds} min={1} max={200} set={(rounds) => set({ rounds })} /></Field>
       <Field label="Wait for my OK, in minutes" help="After that it goes on without that step."><Num value={c.patience} min={1} max={1440} set={(patience) => set({ patience })} /></Field></div>
-      <Switch label="Show a notification" help="When work ends or it needs your OK." on={c.notify} set={(notify) => set({ notify })} /></section>
+      <Switch label="Show a notification" help="When work ends or it needs your OK." on={c.notify} set={(notify) => set({ notify })} />
+      <Switch label="Work with my other agents" help="It can hand part of a job to another agent, and take work from one. Handed-over work may only do what both agents may do." on={c.team} set={(team) => set({ team })} /></section>
     <div className="row end"><Button kind="main" type="submit" busy={busy}>{start.id ? "Save changes" : "Create agent"}</Button></div>
     {sure && <Confirm title={`Give ${name || "this agent"} the whole computer?`} keep="Cancel" action="Give full access" close={() => setSure(false)} run={save} text={`It can then read and change any of your files and run any program with your permissions, also while you are away. ${p.accessAsk === "never" ? "You chose never to be asked, so nothing will check with you." : "LocAI still asks you before each command and each deletion."}`} />}
   </form>;
@@ -131,10 +133,13 @@ function Runs({ a }: { a: any }) {
   const { go } = useApp();
   const [, act] = useAction();
   if (!a.runs.length) return <Empty title="No work yet"><p>Give it something to do above, or set up a task that repeats.</p></Empty>;
+  const stop = (r: any, all = false) => act(() => post(`agents/${a.id}/runs/${r.id}/stop${all ? "?all=1" : ""}`));
   return <ul className="rows tight works">{a.runs.map((r: any) => <li key={r.id}>{r.status === "running" ? <span className="spin" /> : r.status === "done" ? <CircleCheck className="good" size={17} /> : r.status === "failed" ? <CircleX className="poor" size={17} /> : <Clock className="muted" size={17} />}
-    <div className="grow"><b>{r.title}</b><small>{a.going.find((g: any) => g.chat === r.chat)?.asking ? "Needs your OK" : states[r.status]}, {when(r.finished || r.started || r.created)}{r.started && r.finished ? `, took ${span((r.finished - r.started) / 1000)}` : ""}</small>
+    <div className="grow"><b>{r.title}</b><small>{a.going.find((g: any) => g.chat === r.chat)?.asking ? "Needs your OK" : r.waiting ? "Waiting for a report" : states[r.status]}, {when(r.finished || r.started || r.created)}{r.started && r.finished ? `, took ${span((r.finished - r.started) / 1000)}` : ""}</small>
+      {r.from && <small>Handed over by <a href={`#/agents/${r.from.id}`}>{r.from.name}</a></small>}
+      {r.kids.map((k: any) => <small key={k.id}>Handed to <a href={`#/agents/${k.agent}`}>{k.name}</a>: {k.title} ({states[k.status].toLowerCase()})</small>)}
       {r.report && <details><summary>{r.status === "done" ? "Report" : "What happened"}</summary><Markdown text={r.report} /></details>}</div>
-    {(r.status === "running" || r.status === "queued") && <Button onClick={() => act(() => post(`agents/${a.id}/runs/${r.id}/stop`))}><Square size={13} />Stop</Button>}
+    {(r.status === "running" || r.status === "queued") && <><Button onClick={() => stop(r)} title={r.kids.length ? "Also stops the work it handed over" : undefined}><Square size={13} />Stop</Button>{r.root && <Button onClick={() => stop(r, true)} title="Stops this and the work it is part of, with every agent in it">Stop the whole job</Button>}</>}
     {r.chat && <Button onClick={() => go("chat", r.chat)}>See every step</Button>}</li>)}</ul>;
 }
 
@@ -155,7 +160,7 @@ function Work({ a }: { a: any }) {
 function Tasks({ a }: { a: any }) {
   const [edit, setEdit] = useState<any>(null), [gone, setGone] = useState<any>(null);
   const [busy, act] = useAction();
-  return <><section className="card"><div className="row between"><h2>Tasks</h2><Button onClick={() => setEdit({})}><Plus size={15} />New task</Button></div><p className="help">Tasks start only while LocAI is running. Closing the window is fine, quitting it isn't.</p>
+  return <><section className="card"><div className="row between"><h2>Tasks</h2><Button onClick={() => setEdit({})}><Plus size={15} />New task</Button></div><p className="help">Tasks start while LocAI is running, also with its window closed. How to keep it running is at the bottom of the <a href="#/agents">Agents page</a>.</p>
     {a.tasks.length ? <ul className="rows tight">{a.tasks.map((t: any) => <li key={t.id}><CalendarClock size={17} className="muted" /><div className="grow"><b>{t.title}</b>{t.suggested && <span className="tag warn">Suggested by {a.name}</span>}<small>{scheduleText(t.schedule)}{t.next ? `. Next: ${when(t.next)}` : t.schedule.kind === "hand" || t.suggested ? "" : ". Off"}</small></div>
       {t.suggested ? <Button onClick={() => setEdit(t)}>Check it</Button> : <><Button busy={busy} onClick={() => act(() => post(`agents/${a.id}/work`, { task: t.id }), "It's on the list")}>Run now</Button>
         {t.schedule.kind !== "hand" && <Button busy={busy} onClick={() => act(() => post(`agents/${a.id}/tasks`, { id: t.id, active: !t.active }))}>{t.active ? "Turn off" : "Turn on"}</Button>}<Icon label={`Change ${t.title}`} onClick={() => setEdit(t)}><Pencil size={15} /></Icon></>}
@@ -202,6 +207,20 @@ function Agent({ id, tab }: { id: string; tab: string }) {
   </Page>;
 }
 
+/** How agents go on while nobody has LocAI open. */
+export function KeepGoing() {
+  const { data, reload } = useData<any>("agents", ["agents"]);
+  const [, act] = useAction();
+  const b = data?.background;
+  if (!b) return null;
+  const save = (x: any) => void act(async () => { await post("agents/background", x); reload(); });
+  return <section className="card"><h2>Keep working while the computer is on</h2>
+    <p className="help">Agents go on when you close the window. Only Quit in the menu of the icon near the clock stops them, and unfinished work goes on at the next start.</p>
+    {b.start && <Switch label="Start LocAI when I sign in to Windows" help={b.start.blocked ? "Turned off in Windows' own list of startup apps. Turning it on here allows it there too." : data.agents.length ? "It starts without a window, as an icon near the clock." : "This takes effect once you have an agent."} on={b.start.on} set={(start) => save({ start })} />}
+    <Switch label="Keep the computer awake while agents work" help="The screen can still turn off. A laptop that runs on battery sleeps as usual." on={b.awake} set={(awake) => save({ awake })} />
+    <p className="help">Nothing runs while the computer sleeps, is off or you are signed out. Tasks that were due then run afterwards, unless you turned that off for a task. Locking the screen is fine.</p></section>;
+}
+
 export function AgentsPage() {
   const { arg, go } = useApp();
   const { data } = useData<any>("agents", ["agents", "chats"]);
@@ -215,6 +234,7 @@ export function AgentsPage() {
     {data.agents.length ? <ul className="rows">{data.agents.map((a: any) => <li key={a.id}><Face face={a.config.face} tone={a.config.tone} mood={moodOf(a, data.paused)} /><div className="grow"><a href={`#/agents/${a.id}`}><b>{a.name}</b></a>{a.unseen > 0 && <span className="tag">{a.unseen} new {a.unseen === 1 ? "report" : "reports"}</span>}{a.suggested > 0 && <span className="tag warn">Suggests a task</span>}<small className="clip">{line(a, data.paused)}</small></div>
       {!data.paused && <Icon label={a.paused ? `Resume ${a.name}` : `Pause ${a.name}`} onClick={() => act(() => post(`agents/${a.id}/pause`, { paused: !a.paused }))}>{a.paused ? <Play size={16} /> : <Pause size={16} />}</Icon>}<Button onClick={() => go("agents", a.id)}>Open</Button></li>)}</ul>
       : <Empty title="No agents yet"><p>Make one for a job you'd like done more than once, such as sorting a folder or following the news on a subject.</p></Empty>}
+    {!!data.agents.length && <KeepGoing />}
   </Page>;
 }
 

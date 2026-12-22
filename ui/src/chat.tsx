@@ -134,6 +134,7 @@ const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]
   const src = m.parts.find((p: any) => p.type === "sources");
   return <article className={`msg ${m.role}`}>
     {m.role === "assistant" && <div className="who">{m.meta.model}</div>}
+    {m.role === "user" && m.meta.from && <div className="who">From {m.meta.from}</div>}
     {m.role === "user" ? <>
       {m.parts.some((p: any) => ["image", "file", "skill"].includes(p.type)) && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "skill" ? <span className="chip" key={i}><Sparkles size={14} />{p.title}</span> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
       {edit === null ? plain(m) && <div className="said">{plain(m)}</div> : <form className="edit" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { on.resend(m, edit); setEdit(null); } }}><textarea autoFocus aria-label="Edit message" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} /><div className="row end"><Button onClick={() => setEdit(null)}>Cancel</Button><Button kind="main" type="submit">Send edited message</Button></div></form>}

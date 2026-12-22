@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { desk, goodbye, hidden } from "./background.ts";
 import { createBrowser, shortcut } from "./browser.ts";
 import { createSealed, nameScheme } from "./sandbox.ts";
 
@@ -13,6 +14,8 @@ let tray: Tray | null = null;
 let server: { port: number; url: string; close(): Promise<void> } | null = null;
 let quitting = false;
 let noticed = "";
+// Somebody opened LocAI while it was still starting out of sight.
+let wanted = false;
 
 /** Says that an agent finished or needs an answer. Skipped while the person is looking at LocAI. */
 function notify(n: { title: string; text: string; agent: string }) {
@@ -74,20 +77,23 @@ function open(page = "") {
     if (c) { e.preventDefault(); win.webContents.send("browser-key", c); }
   });
   win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) browser.place(null); });
+  win.webContents.on("render-process-gone", (_e, d) => { if (d.reason !== "clean-exit" && !quitting) setTimeout(() => win?.webContents.reload(), 1000); });
   void win.loadURL(server!.url + (page ? `#/${page}` : ""));
 }
 
 nameScheme();
-if (!app.requestSingleInstanceLock()) app.quit();
+// "LocAI --quit" ends the copy that is running, for scripts and tests.
+const ends = (args: string[]) => args.includes("--quit");
+if (!app.requestSingleInstanceLock() || ends(process.argv)) app.quit();
 else {
-  app.on("second-instance", () => open());
+  app.on("second-instance", (_e, args) => { if (ends(args)) return app.quit(); if (hidden(args)) return; if (server) open(); else wanted = true; });
   app.on("window-all-closed", () => { /* Training and agents keep going. Quit from the tray. */ });
   app.on("activate", () => open());
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault();
     quitting = true;
-    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => { browser.shutdown(); app.quit(); });
+    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => { goodbye(); browser.shutdown(); app.quit(); });
   });
   void app.whenReady().then(async () => {
     try {
@@ -98,6 +104,7 @@ else {
         trash: (p: string) => shell.trashItem(p),
         notify,
         print,
+        desk,
         sealed: createSealed(() => path.join(__dirname, "pyodide")),
         dataDir: dataDir(),
         browser: browser.driver,
@@ -109,7 +116,7 @@ else {
       const box = (r: any) => (r && ["x", "y", "width", "height"].every((k) => Number.isFinite(r[k])) ? r : undefined);
       ipcMain.on("browser-place", (e, id, r) => { if (e.sender === win?.webContents) browser.place(typeof id === "string" ? id : null, box(r)); });
       ipcMain.on("browser-focus", (e) => { if (e.sender === win?.webContents) browser.focus(); });
-      open();
+      if (!hidden() || wanted) open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
       tray.setToolTip("LocAI");
       tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: () => open() }, { label: "Agents", click: () => open("agents") }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
@@ -118,6 +125,7 @@ else {
     } catch (e) {
       dialog.showErrorBox("LocAI couldn't start", e instanceof Error ? e.message : String(e));
       quitting = true;
+      goodbye();
       app.quit();
     }
   });

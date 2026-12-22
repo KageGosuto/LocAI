@@ -50,6 +50,18 @@ export async function guarded<T>(need: Need, signal: AbortSignal, f: (s: AbortSi
 
 const under = (child: string, root: string) => { const r = path.relative(root, child); return r === "" || (r !== ".." && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r)); };
 
+/** What two agents may both do. Work that one hands to the other gets no more than this. */
+export function both(a: Policy, b: Policy): Policy {
+  const real = (l: string[]) => l.flatMap((f) => { try { return [{ f, r: fs.realpathSync.native(f) }]; } catch { return []; } });
+  const ask = ["changes", "commands", "never"] as const, x = real(a.accessFolders), y = real(b.accessFolders);
+  // With the whole computer allowed, the chosen folders are only where it starts looking.
+  const folders = a.access === "full" ? b.accessFolders : b.access === "full" ? a.accessFolders : [...x.filter((i) => y.some((j) => under(i.r, j.r))), ...y.filter((j) => x.some((i) => under(j.r, i.r)))].map((i) => i.f);
+  return {
+    access: levels[Math.min(rank(a.access), rank(b.access))], accessFolders: [...new Set(folders)], accessAsk: ask[Math.min(ask.indexOf(a.accessAsk), ask.indexOf(b.accessAsk))],
+    webAccess: a.webAccess && b.webAccess, browserAccess: a.browserAccess && b.browserAccess, mcpAsk: a.mcpAsk || b.mcpAsk, mcp: a.mcp !== false && b.mcp !== false, makeMedia: !!a.makeMedia && !!b.makeMedia,
+  };
+}
+
 /** Follows links, including for files that don't exist yet, so a link can't lead outside a chosen folder. */
 function real(p: string): string {
   const tail: string[] = [];
