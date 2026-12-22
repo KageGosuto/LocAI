@@ -144,15 +144,17 @@ test("Office files are made, read, changed and offered only when they fit", asyn
 });
 test("a model that goes in circles is made to answer", async () => {
   const p = await use({ access: "read" }, "again and again call read_file {\"path\":\"notes.txt\"}");
-  assert.equal(p.length, 5); assert.equal(p.message.parts.at(-1).type, "text"); assert.ok(!p.message.meta.error);
+  assert.equal(p.length, 3); assert.equal(p.message.parts.at(-1).type, "text"); assert.ok(!p.message.meta.error);
   assert.match(JSON.stringify(llm.seen().at(-1).messages), /second line/);
   assert.match(llm.seen().at(-1).messages[0].content, /time for using tools is over/);
 });
 test("the questions follow the setting", async () => {
   const w = (n) => call("write_file", { path: `n${n}.txt`, content: "x" }), d = (n) => call("delete_file", { path: `n${n}.txt` });
-  assert.equal((await use({ access: "edit", accessAsk: "commands" }, [w(1), w(2), d(1), d(2)].join("\n"))).asked, 2);
-  assert.equal((await use({ access: "edit", accessAsk: "never" }, [w(1), d(1)].join("\n"))).asked, 0);
-  assert.equal((await use({ access: "edit" }, [w(1), w(2), d(1)].join("\n"), true, true)).asked, 2, "one yes covers the same tool for this answer");
+  assert.equal((await use({ access: "edit", accessAsk: "commands" }, [w(1), w(2)].join("\n"))).asked, 0);
+  assert.equal((await use({ access: "edit", accessAsk: "commands" }, [d(1), d(2)].join("\n"))).asked, 2);
+  const [, tidy, meant] = await use({ access: "edit", accessAsk: "never" }, [w(1), d(1), d(1)].join("\n"));
+  assert.equal(tidy.status, "failed", "a file from this answer isn't deleted by accident"); assert.match(tidy.result, /answer them now/); assert.equal(meant.status, "done");
+  assert.equal((await use({ access: "edit" }, [w(1), w(2), call("create_folder", { path: "yes" })].join("\n"), true, true)).asked, 2, "one yes covers the same tool for this answer");
 });
 test("a model without a tool format of its own can use tools too", async () => {
   fs.mkdirSync(path.join(root, "mine/plain")); fs.writeFileSync(path.join(root, "mine/plain/plain.gguf"), tinyGguf("{{ messages }}"));

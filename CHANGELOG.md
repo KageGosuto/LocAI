@@ -36,6 +36,7 @@
 - LocAI swaps models when they don't fit in memory together, and tells you when that makes answers slower.
 - Looking for a file also finds near matches, so a model that describes a file instead of naming it still finds it.
 - A model that repeats a failing call is told to try something else.
+- Small models stop using tools sooner once a job is done, and a model can't delete a file that it just made for you by accident.
 
 ## 0.2.1
 
