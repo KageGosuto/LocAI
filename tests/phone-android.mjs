@@ -63,7 +63,7 @@ try {
   await until(() => /Open LocAI|BiometricPrompt|ConfirmDeviceCredential|ConfirmLock/i.test(sh("dumpsys window windows")), "the lock", 30000);
   await new Promise((r) => setTimeout(r, 3000)); shot("6-lock");
   sh("input text 1234"); sh("input keyevent 66");
-  await until(() => !/BiometricPrompt|ConfirmDeviceCredential|ConfirmLock/i.test(sh("dumpsys window windows | grep -i 'mCurrentFocus\\|BiometricPrompt'")), "the lock to open", 30000);
+  await until(() => !sh("dumpsys window windows").split("\n").some((l) => /mCurrentFocus|BiometricPrompt/i.test(l) && /BiometricPrompt|ConfirmDeviceCredential|ConfirmLock/i.test(l)), "the lock to open", 30000);
   sh("locksettings clear --old 1234");
   p = await pages(); await p.waitForSelector(".composer"); step("the PIN opens the app, which connects by itself"); shot("7-again");
 
