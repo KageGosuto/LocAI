@@ -9,6 +9,7 @@ export { allowedPath, policy, withPolicy } from "./access.ts";
 export { isPrivate, htmlToText, parseDuck } from "./tools.ts";
 export { checkRecipe, fill } from "./recipes.ts";
 export { makeExcel, readOffice } from "./office.ts";
+export { buildSolid, readParts } from "./solid.ts";
 export { readCards } from "./cards.ts";
 export { readChart, toNumber } from "./charts.ts";
 export { split } from "./knowledge.ts";

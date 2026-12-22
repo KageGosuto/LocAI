@@ -6,7 +6,7 @@ import path from "node:path";
 import { startServer } from "../dist-test/testing.mjs";
 
 const root = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "locai-meaning-")), s = await startServer({ dataDir: root, port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}/api/`;
-const api = async (method, p, b) => { const r = await fetch(base + p, { method, headers: { cookie: "locai=tok" }, body: b && (typeof b === "string" ? b : JSON.stringify(b)) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
+const api = async (method, p, b) => { const r = await fetch(base + p, { method, headers: { cookie: "locai=tok", ...(b && typeof b !== "string" ? { "content-type": "application/json" } : {}) }, body: b && (typeof b === "string" ? b : JSON.stringify(b)) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
 const until = async (f, min) => { for (const t = Date.now(); Date.now() - t < min * 60000; await new Promise((r) => setTimeout(r, 1000))) { const v = await f(); if (v) return v; } throw new Error("Timed out"); };
 const job = await api("POST", "engine/install"), done = await until(async () => { const j = await api("GET", `jobs/${job.id}`); return j.status !== "running" && j; }, 10);
 assert.equal(done.status, "done", done.error);

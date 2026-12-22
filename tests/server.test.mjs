@@ -658,3 +658,13 @@ test("a model makes study cards, and each answer decides when a card comes back"
   await assert.rejects(api("POST", `/api/decks/${id}/cards`, { cards: "nothing here" }), /front \| back/); await assert.rejects(api("POST", `/api/cards/${(await api("GET", `/api/decks/${id}`)).list[0].id}/rate`, { grade: 9 }), /four/);
   await api("DELETE", `/api/decks/${id}`); assert.deepEqual(await api("GET", "/api/decks"), []);
 });
+
+test("a model builds a 3D object, and mistakes in it are explained", async () => {
+  const make = async (parts) => { const c = await api("POST", "/api/chats", { model: ref }); return (await follow((await api("POST", `/api/chats/${c.id}/send`, { text: `A 3D print please\n${call("create_3d_model", { title: "Name: plate", parts })}` })).run)).parts.find((p) => p.name === "create_3d_model"); };
+  const hole = { shape: "cylinder", diameter: 8, height: 7, at: [20, 0, -1], cut: true }, p = await make([{ shape: "box", width: 60, depth: 40, height: 5 }, hole]);
+  assert.equal(p.status, "done"); assert.deepEqual([p.view.solid.size, p.view.solid.volume, p.view.solid.name], [[60, 40, 5], 11.7, "Name plate.stl"]);
+  const r = await fetch(`${base}${p.view.solid.url}`, { headers: H }), b = Buffer.from(await r.arrayBuffer()); assert.equal(b.length, 84 + b.readUInt32LE(80) * 50); assert.match(r.headers.get("content-disposition") || "", /attachment/);
+  assert.match((await make('[{"shape":"cube","size":10},{"shape":"ball","radius":5,"position":{"x":50}},]')).result, /2 separate pieces/);
+  assert.match((await make([hole])).result, /nothing to cut/); assert.match((await make([{ shape: "box", width: 5 }])).result, /depth is missing|height is missing/);
+  assert.match((await make([{ shape: "outline", height: 4, points: [[0, 0], [0, 10], [20, 0]] }])).result, /20 x 10 x 4/);
+});
