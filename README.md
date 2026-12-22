@@ -12,7 +12,7 @@ Get the newest setup file from [Releases](https://github.com/KageGosuto/LocAI/re
 2. Open **Models** and get one, or use a model you already have.
 3. Choose it at the top of **Chat**.
 
-Closing the window keeps LocAI running near the clock so training carries on. Quit it from that icon. Chats, models and settings are in `%LOCALAPPDATA%\LocAI\data`.
+Closing the window keeps LocAI running near the clock so training and agents carry on. Quit it from that icon. Chats, models and settings are in `%LOCALAPPDATA%\LocAI\data`.
 
 Training sets up its own Python the first time, which is a download of several gigabytes. QLoRA needs an NVIDIA card.
 
@@ -38,6 +38,17 @@ You choose the level beside the message box. It applies to every chat, and lower
 | Whole computer | Also reach other files, run commands and run Python |
 
 LocAI asks before every change, deletion and command unless you choose otherwise, and the **Access** page lists everything models did. Password and key folders stay closed to the file tools at every level. Commands and Python run with your own permissions and can't be fenced in, so they exist only at the last level. Tool servers (MCP) that you add do their own work outside these levels.
+
+## Agents
+
+An agent is a model with a job that lasts. You name it, write its instructions and pick its model on the **Agents** page. After that you can chat with it, give it work to do alone, or set up tasks that repeat.
+
+- **Memory**: it keeps short notes between chats and tasks. You can read, change and remove every note.
+- **Access**: it follows the same levels as chats, or limits of its own that only you can change. No tool lets an agent raise its access or turn on a task by itself. It can only suggest one.
+- **Work**: one piece runs at a time. When something needs your OK, the question waits on the Agents page and the next agent carries on. If you don't answer in time, it goes on without that step.
+- **Control**: every step and report is kept, and you can stop one piece of work, pause one agent or pause them all.
+
+Tasks run while LocAI is running, also with its window closed. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
 
 ## Work on the code
 

@@ -72,6 +72,22 @@ test("search results and pages become plain text", () => {
   assert.deepEqual(h, { title: "A & B", url: "https://example.com/a", text: "Some text" });
   assert.equal(t.htmlToText("<script>x</script><h1>T</h1><p>a&nbsp;b</p>"), "## T\na b");
 });
+test("schedules find the next time on this computer's clock", () => {
+  const { nextTime, checkSchedule } = t;
+  const at = (...a) => new Date(...a).getTime();
+  const s = checkSchedule({ kind: "days", days: [5, 1, 1], time: "09:00" });
+  assert.deepEqual(s.days, [1, 5]);
+  assert.equal(nextTime(s, at(2026, 11, 21, 8, 59)), at(2026, 11, 21, 9)); // A Monday.
+  assert.equal(nextTime(s, at(2026, 11, 21, 9, 0)), at(2026, 11, 25, 9));
+  assert.equal(nextTime({ kind: "days", days: [1], time: "09:00" }, at(2026, 11, 21, 9, 0)), at(2026, 11, 28, 9));
+  assert.equal(nextTime({ kind: "hand" }, 5), null);
+  for (const bad of [{}, { kind: "days", days: [], time: "09:00" }, { kind: "days", days: [7], time: "09:00" }, { kind: "days", days: [1], time: "25:00" }]) assert.throws(() => checkSchedule(bad));
+});
+test("old tool results shrink when an agent runs out of room", () => {
+  const long = "x".repeat(5000), m = { role: "assistant", parts: [1, 2, 3, 4].map((id) => ({ type: "tool", id: `${id}`, name: "a", args: "{}", result: long })) };
+  const sizes = (n) => t.toWire([m], false, n).filter((x) => x.role === "tool").map((x) => x.content.length > 4000 ? "all" : x.content.length > 1000 ? "part" : "little");
+  assert.deepEqual([sizes(0), sizes(1), sizes(2)], [["all", "all", "all", "all"], ["little", "little", "all", "all"], ["little", "little", "part", "part"]]);
+});
 test("the engine is found without GitHub's API too", async () => {
   const http = await import("node:http");
   const s = http.createServer((q, r) => { if (q.url === "/api") { r.statusCode = 403; return r.end(); } r.end(q.url === "/releases" ? '<a href="/o/r/releases/tag/b9"></a>' : '<a href="/o/r/releases/download/b9/llama-b9-bin-win-cpu-x64.zip"></a>'); }).listen(0);

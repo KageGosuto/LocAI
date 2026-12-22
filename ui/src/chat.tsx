@@ -2,6 +2,7 @@ import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Pape
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
+import { AgentBar } from "./agents";
 import { Markdown } from "./markdown";
 import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
 
@@ -50,7 +51,7 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
 }
 
 type Answer = (id: string, ok: boolean, rest?: string) => void;
-const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match" };
+const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", note: "Note", number: "Note number", report: "Report", title: "Name", prompt: "What to do", repeat: "Repeats", time: "Time" };
 function Tool({ p, answer }: { p: any; answer: Answer }) {
   let args: any = null;
   try { args = JSON.parse(p.args); } catch { /* Shown as it came. */ }
@@ -195,10 +196,10 @@ export function ChatPage() {
 
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
-  return <main className={`chat ${panel ? "with-panel" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
-    <header className="top"><ModelPicker value={model} set={setModel} /><span className="grow" />
+  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+    <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : <ModelPicker value={model} set={setModel} />}<span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
-      <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon></header>
+      {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon>}</header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
       {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} on={on} />)}</div>
         : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
@@ -207,9 +208,9 @@ export function ChatPage() {
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
       <textarea rows={1} aria-label="Message" placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
-        <AccessButton /><span className="grow" />
+        {!chat?.agent && <AccessButton />}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
-    {panel && <Options o={options} set={setOptions} close={() => setPanel(false)} />}
+    {panel && !chat?.agent && <Options o={options} set={setOptions} close={() => setPanel(false)} />}
   </main>;
 }

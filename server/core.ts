@@ -122,12 +122,22 @@ export function openCore(folder: string, c?: Cipher) {
     CREATE TABLE IF NOT EXISTS downloads(id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS gguf_cache(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, info TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS access_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, chat TEXT NOT NULL, label TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, private INTEGER NOT NULL DEFAULT 0, fresh INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS agent_notes(id INTEGER PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, text TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS agent_tasks(
+      id TEXT PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, title TEXT NOT NULL, prompt TEXT NOT NULL, schedule TEXT NOT NULL,
+      persist INTEGER NOT NULL DEFAULT 0, late INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1, suggested INTEGER NOT NULL DEFAULT 0, next INTEGER, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS agent_runs(
+      id INTEGER PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, task TEXT, title TEXT NOT NULL, prompt TEXT NOT NULL, persist INTEGER NOT NULL DEFAULT 0,
+      chat TEXT, status TEXT NOT NULL, report TEXT, seen INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, started INTEGER, finished INTEGER);
+    CREATE INDEX IF NOT EXISTS agent_runs_agent ON agent_runs(agent, id);
     -- Version 0.1 could use cloud models and serve other apps. Nothing of that is kept, including saved keys.
     DROP TABLE IF EXISTS providers; DROP TABLE IF EXISTS requests;
     DELETE FROM secrets WHERE key LIKE 'provider:%'; DELETE FROM kv WHERE key='apiKeys';
     UPDATE chats SET model=NULL WHERE model LIKE 'provider:%';
     UPDATE jobs SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('running','queued','stopping');
   `);
+  for (const table of ["chats", "access_log"]) if (!(db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === "agent")) db.exec(`ALTER TABLE ${table} ADD COLUMN agent TEXT`);
 }
 
 export const kvGet = <T>(key: string, fallback: T): T => {

@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+- Agents: give a local model a name, instructions, memory and its own access limits. It can chat, work alone, repeat tasks on a schedule and report back, and you can pause or stop it at any time.
+
 ## 0.2.1
 
 - Models that weren't trained to call tools can now use them too. LocAI describes the tools in words and reads the calls out of the answer.

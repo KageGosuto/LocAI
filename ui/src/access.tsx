@@ -33,7 +33,7 @@ function useLevel() {
   return { pick, ask, save, busy };
 }
 
-const Levels = ({ now, pick, busy, name }: { now: string; pick: (l: string) => void; busy: boolean; name: string }) => <fieldset className="choices"><legend className="hide">Access level</legend>{levels.map(([k, l, h]) => <label key={k}><input type="radio" name={name} checked={now === k} disabled={busy} onChange={() => pick(k)} /><span><b>{l}</b><small>{h}</small></span></label>)}</fieldset>;
+export const Levels = ({ now, pick, busy, name }: { now: string; pick: (l: string) => void; busy: boolean; name: string }) => <fieldset className="choices"><legend className="hide">Access level</legend>{levels.map(([k, l, h]) => <label key={k}><input type="radio" name={name} checked={now === k} disabled={busy} onChange={() => pick(k)} /><span><b>{l}</b><small>{h}</small></span></label>)}</fieldset>;
 
 /** The switch beside the message box. */
 export function AccessButton() {
@@ -75,7 +75,7 @@ export function AccessPage() {
   if (!status) return null;
   const s = status.settings;
   const add = (f: string) => f && void save({ accessFolders: [...s.accessFolders, f] }, "Folder added").then(() => setFolder(""));
-  return <Page title="Computer access" about="Choose how much of this computer your local models may use. It applies to every chat, and lowering it stops work in progress.">
+  return <Page title="Computer access" about="Choose how much of this computer your local models may use. It applies to every chat and to agents without limits of their own, and lowering it stops work in progress.">
     <section className="card"><Levels name="level" now={s.access} busy={busy} pick={(l) => void pick(l)} /></section>
     <section className="card"><h2>Folders</h2><p className="help">{s.access === "full" ? "With whole computer access, models look here first." : "Models can open these folders and everything inside them, and no others."}</p>
       {s.accessFolders.length ? <ul className="rows tight">{s.accessFolders.map((f: string) => <li key={f}><code className="grow">{f}</code><Icon label={`Remove ${f}`} onClick={() => void save({ accessFolders: s.accessFolders.filter((x: string) => x !== f) }, "Models can't open that folder any more")}><Trash2 size={15} /></Icon></li>)}</ul> : (s.access === "read" || s.access === "edit") && <p className="fair">No folder is chosen, so models can't open anything yet.</p>}
@@ -85,7 +85,7 @@ export function AccessPage() {
       {s.webAccess && <Field label="Your own search server" help="The address of a SearXNG server. Leave empty to use DuckDuckGo."><input value={url} placeholder="http://127.0.0.1:8888" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== s.searchUrl && void save({ searchUrl: url }, "Search server saved")} /></Field>}</section>
     <Servers />
     <section className="card"><div className="row between"><h2>What models did</h2>{!!log.data?.length && <Button onClick={() => act(() => call("DELETE", "access/log"), "History cleared")}>Clear history</Button>}</div>
-      {log.data?.length ? <ul className="rows tight">{log.data.map((l) => <li key={l.id}><div className="grow"><b>{l.label}</b><small className="clip">{l.detail}</small></div><small className="outcome">{l.outcome}<br />{when(l.at)}</small></li>)}</ul> : <Empty title="Nothing yet"><p>Every file a model opens and every command it runs is listed here.</p></Empty>}</section>
+      {log.data?.length ? <ul className="rows tight">{log.data.map((l) => <li key={l.id}><div className="grow"><b>{l.label}</b>{l.who && <span className="tag">{l.who}</span>}<small className="clip">{l.detail}</small></div><small className="outcome">{l.outcome}<br />{when(l.at)}</small></li>)}</ul> : <Empty title="Nothing yet"><p>Every file a model opens and every command it runs is listed here.</p></Empty>}</section>
     {ask}
   </Page>;
 }

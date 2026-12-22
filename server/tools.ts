@@ -11,7 +11,7 @@ import { searchDocuments } from "./knowledge.ts";
 import { callMcp, mcpTools } from "./mcp.ts";
 import { scriptPython } from "./python.ts";
 
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp";
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp" | "agent";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
 export interface ToolContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; signal: AbortSignal; note?: (text: string) => void }

@@ -1,12 +1,13 @@
 import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./style.css";
-import { Boxes, Columns2, FileText, GraduationCap, ListTree, MessageSquare, PackageOpen, Power, Settings, ShieldCheck, Table2 } from "lucide-react";
+import { Bot, Boxes, Columns2, FileText, GraduationCap, ListTree, MessageSquare, PackageOpen, Power, Settings, ShieldCheck, Table2 } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
 import { App, Button, Icon, Toasts, toast, useAction } from "./ui";
 import { ChatList, ChatPage } from "./chat";
+import { AgentsPage } from "./agents";
 import { ComparePage } from "./compare";
 import { ModelsPage } from "./models";
 import { DocumentsPage } from "./documents";
@@ -18,7 +19,7 @@ import { AccessPage } from "./access";
 import { SettingsPage } from "./settings";
 
 const pages: [string, string, any, any][] = [
-  ["chat", "Chat", MessageSquare, ChatPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
+  ["chat", "Chat", MessageSquare, ChatPage], ["agents", "Agents", Bot, AgentsPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
   ["documents", "Documents", FileText, DocumentsPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
   ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["access", "Access", ShieldCheck, AccessPage], ["settings", "Settings", Settings, SettingsPage],
 ];
@@ -49,6 +50,9 @@ function Root() {
   const [route, setRoute] = useState(parse);
   const { data: status, reload, error } = useData<any>("status", ["engine", "settings", "python", "models"], 4000);
   useEffect(() => { const f = () => setRoute(parse()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  const agents = useData<any>("agents", ["agents"]).data?.agents;
+  // What is waiting for the person: questions first, then reports they haven't opened.
+  const news = agents?.reduce((n: number, a: any) => n + a.asking.length + a.unseen + a.suggested, 0) || 0;
   const go = useCallback((page: string, arg = "") => { location.hash = `/${page}${arg ? `/${arg}` : ""}`; }, []);
   const theme = status?.settings.theme;
   useEffect(() => { if (theme) document.documentElement.dataset.theme = theme; }, [theme]);
@@ -58,7 +62,7 @@ function Root() {
   return <App.Provider value={ctx}>
     <nav className="side">
       <div className="brand"><img src="/icon.png" alt="" width={26} height={26} />LocAI</div>
-      <ul>{pages.map(([k, l, I]) => <li key={k}><a href={`#/${k}`} aria-current={route.page === k ? "page" : undefined}><I size={17} /><span>{l}</span></a></li>)}</ul>
+      <ul>{pages.map(([k, l, I]) => <li key={k}><a href={`#/${k}`} aria-current={route.page === k ? "page" : undefined}><I size={17} /><span>{l}</span>{k === "agents" && news > 0 && <b className="count" aria-label={`${news} waiting for you`}>{news}</b>}</a></li>)}</ul>
       {route.page === "chat" ? <ChatList /> : <div className="grow" />}
       <Machine status={status} />
     </nav>
