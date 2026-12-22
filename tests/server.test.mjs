@@ -499,6 +499,13 @@ test("what an agent learned from files stays private in later work", async () =>
   assert.equal((await steps((await finished(id, 4)).runs[0]))[0].status, "failed");
   await api("DELETE", `/api/agents/${id}`);
 });
+test("an agent whose work outgrows the model lets go of old steps and finishes", async () => {
+  const id = await agent(), text = `room for 10 messages\n${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => call("remember", { note: `fact ${n}` })).join("\n")}`;
+  await api("POST", `/api/agents/${id}/work`, { text });
+  const a = await finished(id); assert.equal(a.runs[0].status, "done", a.runs[0].report); assert.equal(a.notes.length, 8);
+  const sent = llm.seen().at(-1).messages; assert.ok(sent.length <= 10); assert.match(sent[1].content, /room for 10[\s\S]*Earlier steps were left out/);
+  await api("DELETE", `/api/agents/${id}`);
+});
 test("an agent uses tool servers within its own limits, and their questions reach the Agents page", async () => {
   const target = `"${process.execPath}" "${path.resolve("tests/mcp-server.mjs")}"`, access = (b) => own({ mcp: true, mcpAsk: false, ...b });
   await api("PATCH", "/api/settings", { access: "full", accessFolders: [files], accessAsk: "never" });

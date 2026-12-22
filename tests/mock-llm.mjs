@@ -38,6 +38,9 @@ if (process.argv.includes("--port")) {
     let b = ""; for await (const c of q) b += c;
     const j = JSON.parse(b); n++;
     fs.appendFileSync(path.join(here, "seen.jsonl"), `${JSON.stringify(j)}\n`);
+    // "room for 10 messages" stands in for a model that can't take in more.
+    const room = JSON.stringify(j.messages).match(/room for (\d+) messages/);
+    if (room && j.messages.length > Number(room[1])) { r.writeHead(400, { "content-type": "application/json" }); return r.end('{"error":{"message":"the request exceeds the available context size"}}'); }
     r.writeHead(200, { "content-type": "text/event-stream" });
     const send = (delta, finish_reason = null) => r.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\n\n`);
     const last = j.messages.at(-1), text = typeof last.content === "string" ? last.content : last.content.at(-1).text;
