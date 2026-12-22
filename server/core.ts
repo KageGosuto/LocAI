@@ -42,6 +42,7 @@ export interface Settings {
   accessFolders: string[];
   accessAsk: "changes" | "commands" | "never";
   webAccess: boolean;
+  browserAccess: boolean;
   mcpAsk: boolean;
   searchUrl: string;
   systemPrompt: string;
@@ -64,6 +65,7 @@ const defaults: Settings = {
   accessFolders: [],
   accessAsk: "changes",
   webAccess: false,
+  browserAccess: false,
   mcpAsk: true,
   searchUrl: "",
   systemPrompt: "",

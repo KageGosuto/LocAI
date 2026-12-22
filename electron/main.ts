@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { createBrowser, shortcut } from "./browser.ts";
+
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let server: { port: number; url: string; close(): Promise<void> } | null = null;
@@ -12,6 +14,9 @@ let quitting = false;
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return { width: 1280, height: 820 }; } };
 const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
+
+const dataDir = () => process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data");
+const browser = createBrowser({ window: () => win, folder: dataDir });
 
 function open() {
   if (win) { win.show(); win.focus(); return; }
@@ -22,12 +27,19 @@ function open() {
   });
   if (s.maximized) win.maximize();
   win.once("ready-to-show", () => win?.show());
-  win.on("close", () => { if (win) fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); });
+  // The pages outlive the window, so a model can finish what it is doing.
+  win.on("close", () => { browser.place(null); if (win) fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); });
   win.on("closed", () => { win = null; });
   const mine = `http://127.0.0.1:${server!.port}/`;
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(mine)) { e.preventDefault(); if (/^https?:/.test(url)) void shell.openExternal(url); } });
   win.webContents.session.setPermissionRequestHandler((_w, p, done) => done(p === "clipboard-sanitized-write"));
+  win.webContents.on("before-input-event", (e, k) => {
+    if (k.type !== "keyDown" || !win?.webContents.getURL().includes("#/browser")) return;
+    const c = shortcut(k);
+    if (c) { e.preventDefault(); win.webContents.send("browser-key", c); }
+  });
+  win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) browser.place(null); });
   void win.loadURL(server!.url);
 }
 
@@ -40,7 +52,7 @@ else {
     if (quitting) return;
     e.preventDefault();
     quitting = true;
-    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => app.quit());
+    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => { browser.shutdown(); app.quit(); });
   });
   void app.whenReady().then(async () => {
     try {
@@ -49,12 +61,16 @@ else {
       const locked = safeStorage.isEncryptionAvailable();
       server = await startServer({
         trash: (p: string) => shell.trashItem(p),
-        dataDir: process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data"),
+        dataDir: dataDir(),
+        browser: browser.driver,
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
       ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] }); return r.filePaths[0] || null; });
       ipcMain.handle("pick-model", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [{ name: "GGUF models", extensions: ["gguf"] }] }); return r.filePaths[0] || null; });
       ipcMain.handle("show-folder", (_e, p: string) => { if (typeof p === "string" && fs.existsSync(p) && fs.statSync(p).isDirectory()) void shell.openPath(p); });
+      const box = (r: any) => (r && ["x", "y", "width", "height"].every((k) => Number.isFinite(r[k])) ? r : undefined);
+      ipcMain.on("browser-place", (e, id, r) => { if (e.sender === win?.webContents) browser.place(typeof id === "string" ? id : null, box(r)); });
+      ipcMain.on("browser-focus", (e) => { if (e.sender === win?.webContents) browser.focus(); });
       open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
       tray.setToolTip("LocAI");

@@ -6,10 +6,12 @@ import { extractText, searchDocuments } from "./knowledge.ts";
 import { findModel } from "./models.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
 import { parseArgs, pickTool } from "./toolcalls.ts";
-import { describeAccess, logAccess } from "./access.ts";
 import { asDataUrl, dropMedia, type Media } from "./media.ts";
 import type { Question, Reply } from "./mcp.ts";
-import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolSpec } from "./tools.ts";
+import { describeAccess, guarded, logAccess } from "./access.ts";
+import { chatRests, chatTabs, update } from "./browser.ts";
+import { describeBrowser, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
+import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec } from "./tools.ts";
 
 export type Part =
   | { type: "text"; text: string }
@@ -17,7 +19,7 @@ export type Part =
   | { type: "image"; url: string; name: string }
   | { type: "file"; name: string; text: string }
   | { type: "sources"; items: { name: string; text: string }[] }
-  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; ask?: Question };
+  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; ask?: Question; once?: boolean; rest?: string };
 export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
 export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; collections?: string[]; contextSize?: number; gpuLayers?: number;
   /** The models that take part in this chat, in the order they answer, and which of them answer now. */
@@ -77,6 +79,8 @@ export function exportChat(id: string, format: string) {
 /** Turns stored messages into the format models expect, including past tool calls. */
 export function toWire(msgs: Message[], vision: boolean) {
   const out: any[] = [];
+  const views = msgs.flatMap((m) => m.parts.filter((p) => p.type === "tool" && p.name.startsWith("browse_") && p.result?.includes("<web_page ")));
+  const old = new Set(views.slice(0, -2));
   for (const m of msgs) {
     if (m.role === "user") {
       const text = m.parts.map((p) => {
@@ -95,7 +99,7 @@ export function toWire(msgs: Message[], vision: boolean) {
       if (!text && !calls.length) return;
       if (!calls.length) out.push({ role: "assistant", content: text });
       // One call to a message, because some models' chat formats refuse several.
-      calls.forEach((c, i) => out.push({ role: "assistant", content: i ? "" : text, tool_calls: [{ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } }] }, { role: "tool", tool_call_id: c.id, content: c.result ?? "This call was stopped before it finished." }));
+      calls.forEach((c, i) => out.push({ role: "assistant", content: i ? "" : text, tool_calls: [{ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } }] }, { role: "tool", tool_call_id: c.id, content: c.result !== undefined ? old.has(c) ? shortenPage(c.result) : c.result : "This call was stopped before it finished." }));
       const seen = vision ? calls.flatMap((c) => c.media || []).filter((x) => x.type === "image").map((x) => asDataUrl(x.url)).filter(Boolean).slice(-4) : [];
       if (seen.length) out.push({ role: "user", content: [...seen.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: seen.length > 1 ? "These are the pictures from the tool." : "This is the picture from the tool." }] });
       text = ""; calls = [];
@@ -127,13 +131,14 @@ export function voices(msgs: Message[], ref: string): Message[] {
   }
   return out;
 }
+// A quote is part of a user message, so words from a web page stay out of it. Cutting one short would also lose the mark that ends the page.
 function quote(m: Message): Message {
   const short = (s: string) => (s.length > 1500 ? `${s.slice(0, 1500)} [shortened]` : s), pictures: Part[] = [];
   const text = m.parts.map((p) => {
     if (p.type === "text") return p.text;
     if (p.type !== "tool") return "";
     for (const x of p.media || []) { const url = x.type === "image" && asDataUrl(x.url); if (url) pictures.push({ type: "image", url, name: x.name }); }
-    return `(Used the tool "${p.label}" with ${short(p.args)}. Result: ${short(p.result || "none")})`;
+    return `(Used the tool "${p.label}" with ${short(p.args)}. Result: ${short(shortenPage(p.result || "none"))})`;
   }).filter((x) => x.trim()).join("\n\n");
   return { ...m, role: "user", parts: [...pictures.slice(-2), { type: "text", text: `[${m.meta.model} replied]\n${text || "(no answer)"}` }] };
 }
@@ -266,13 +271,16 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const company = others.length ? `You are ${name}. Other models take part in this chat: ${others.join(", ")}. Replies marked with a name in square brackets were written by that model, not by you or the user. Write only your own reply, without your name in front.` : "";
     const past = voices(history, model);
     const sawFiles = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && (touchesComputer(p.name) || (p.kind === "mcp" && !p.online))));
-    for (let round = 0; round < 25; round++) {
+    const sawPages = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
+    // Web tasks take many small steps, so they get more rounds.
+    const most = () => (answer.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")) ? 80 : 25);
+    for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
       const specs = await availableTools(!!o.collections?.length);
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
       const tools = narrow(specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [o.system ?? settings().systemPrompt, company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess()].filter(Boolean).join("\n\n");
+      const system = [o.system ?? settings().systemPrompt, company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat)].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {
@@ -293,9 +301,9 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
       if (!res.calls.length) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles(), model);
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles()), model);
       store();
-      if (round === 24) answer.meta.error = "The model reached the limit of 25 rounds of tool use.";
+      if (round === most() - 1) answer.meta.error = `The model reached the limit of ${most()} rounds of tool use.`;
     }
   } catch (e) {
     if (run.ctl.signal.aborted) answer.meta.stopped = true;
@@ -303,6 +311,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     for (const p of answer.parts) if (p.type === "tool" && (p.status === "running" || p.status === "waiting")) { p.status = "failed"; p.result ??= "Stopped."; }
   } finally {
     clearInterval(autosave);
+    chatRests(run.chat, run.id);
     delete answer.meta.wait;
     // Now and then a model copies the way replies are marked.
     const said = answer.parts.find((p) => p.type === "text");
@@ -311,8 +320,15 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   }
 }
 
-async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, sawFiles: boolean, model: string) {
-  const known = [...specs, ...narrow(specs, run.opened).filter((s) => s.kind === "find")], name = pickTool(c.name, known.map((s) => s.name)), t = known.find((s) => s.name === name);
+/** What the chat has read so far, for deciding whether an address or a form could carry something private away. */
+function whatIsKnown(msgs: Message[], files: boolean): Known {
+  const results = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.result ? [p.result] : [])));
+  const said = msgs.flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) : []));
+  return { files, hosts: [...new Set(results.flatMap(pageHosts))], text: [...said, ...results].join("\n") };
+}
+
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, known: () => Known, model: string) {
+  const usable = [...specs, ...narrow(specs, run.opened).filter((s) => s.kind === "find")], name = pickTool(c.name, usable.map((s) => s.name)), t = usable.find((s) => s.name === name);
   const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: name || c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind, online: t?.online };
   const index = answer.parts.push(p) - 1;
   const show = () => emit(run, { type: "part", index, part: { ...p } });
@@ -323,33 +339,37 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     // A small model can get stuck on a call that fails, so the third time it is told to move on.
     const again = answer.parts.filter((x) => x !== p && x.type === "tool" && x.name === p.name && x.args === p.args && x.status === "failed").length;
     if (again >= 2) throw new AppError("This exact call has failed twice already, so it wasn't tried again. Use another tool, change the details, or tell the user what went wrong.");
-    const detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
-    p.note = preview(t, args);
-    if (needsApproval(t, sawFiles) && !run.allowed.has(t.name)) {
+    let detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
+    const ctx: ToolContext = { chat: run.chat, work: run.chat, run: run.id, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); },
+      attach: (m) => { (p.media ??= []).push(m); show(); },
+      find: (q) => searchTools(specs, q, run.opened),
+      ask: (q) => new Promise<Reply>((yes, no) => {
+        p.ask = q; p.status = "waiting"; show();
+        run.asked.set(c.id, yes);
+        run.ctl.signal.addEventListener("abort", () => no(new Error("Stopped.")), { once: true });
+      }).finally(() => { run.asked.delete(c.id); delete p.ask; p.status = "running"; show(); }),
+      write: async (messages, max) => ({ text: (await stream({ model, messages, sampling: { max_tokens: max }, signal: run.ctl.signal }, () => {})).text, model: refName(model) }),
+    };
+    let note = "";
+    const plan = t.kind === "browse" ? await guarded("browser", run.ctl.signal, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
+    p.note = note = plan ? plan.note : preview(t, args);
+    if (plan) { ctx.plan = plan; p.label = plan.label; p.once = plan.once; p.rest = plan.key; detail = plan.log; }
+    if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, private_) && !run.allowed.has(t.name)) {
       p.status = "waiting";
       show();
+      // The browser shows the same question, because the person may be watching there.
+      const tab = plan && (plan.tab || chatTabs(run.chat)[0]);
+      if (tab) update(tab, { ask: { run: run.id, call: c.id, label: p.label, text: p.note, once: plan.once, rest: plan.key } });
       const ok = await new Promise<boolean>((yes, no) => {
         run.waiting.set(c.id, yes);
         run.ctl.signal.addEventListener("abort", () => no(new Error("Stopped.")), { once: true });
-      }).finally(() => run.waiting.delete(c.id));
+      }).finally(() => { run.waiting.delete(c.id); if (tab) update(tab, { ask: null }); });
       if (!ok) { logAccess(run.chat, t.label, detail, "Declined"); p.status = "declined"; p.result = "The user declined this call. Don't repeat it. Continue without it or ask what they prefer."; return; }
       p.status = "running";
     }
     show();
-    const note = p.note;
     try {
-      p.result = await runTool(t, args, {
-        chat: run.chat, work: run.chat, collections: o.collections || [], signal: run.ctl.signal,
-        note: (text) => { p.note = text || note; show(); },
-        attach: (m) => { (p.media ??= []).push(m); show(); },
-        find: (q) => searchTools(specs, q, run.opened),
-        ask: (q) => new Promise<Reply>((yes, no) => {
-          p.ask = q; p.status = "waiting"; show();
-          run.asked.set(c.id, yes);
-          run.ctl.signal.addEventListener("abort", () => no(new Error("Stopped.")), { once: true });
-        }).finally(() => { run.asked.delete(c.id); delete p.ask; p.status = "running"; show(); }),
-        write: async (messages, max) => ({ text: (await stream({ model, messages, sampling: { max_tokens: max }, signal: run.ctl.signal }, () => {})).text, model: refName(model) }),
-      });
+      p.result = await runTool(t, args, ctx);
       logAccess(run.chat, t.label, detail, "Done");
     } catch (e) { logAccess(run.chat, t.label, detail, errText(e)); throw e; } finally { p.note = note; }
     p.status = "done";

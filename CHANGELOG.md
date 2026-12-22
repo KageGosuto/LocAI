@@ -2,6 +2,8 @@
 
 ## Next
 
+- A web browser inside LocAI, built on Chromium, that you and your models share. You can take over a page at any moment and hand it back. Models can't use it until you turn it on.
+- LocAI asks before a model buys, sends, posts or deletes something on a website, or fills in a password or card number, whatever else you allowed.
 - A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
 - Online tool servers, which work only while web access is on. LocAI signs in through your own browser.
 - Tool servers can return pictures and sound, show their progress, ask you questions, offer prompts and files, and use your local model if you agree.

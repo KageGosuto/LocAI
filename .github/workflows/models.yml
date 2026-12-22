@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/mcp.ts"]
+    paths: ["tests/models.mjs", ".github/workflows/models.yml", "server/chat.ts", "server/llm.ts", "server/tools.ts", "server/mcp.ts", "server/browse-tools.ts", "server/page.ts", "tests/browser-models.mjs"]
 permissions:
   contents: read
 concurrency: { group: "models-${{ github.ref }}", cancel-in-progress: false }
 jobs:
   tools:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -21,5 +21,10 @@ jobs:
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: npm run build:server
-      - run: node tests/models.mjs ${{ matrix.model }}
+      - run: npm run build
+      - run: node tests/models.mjs "${{ matrix.model }}"
+        env: { LOCAI_DATA: "/tmp/locai-models" }
+      - name: Use the browser
+        if: ${{ !cancelled() }}
+        run: npx install-electron && xvfb-run -a node tests/browser-models.mjs "${{ matrix.model }}"
+        env: { LOCAI_DATA: "/tmp/locai-models" }

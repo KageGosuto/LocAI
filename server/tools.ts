@@ -4,6 +4,8 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { allowedPath, allows, guarded, policy, type Level } from "./access.ts";
+import { browseTools, runBrowse, type Plan } from "./browse-tools.ts";
+import { browserReady } from "./browser.ts";
 import { AppError, dir, errText, isWin, settings } from "./core.ts";
 import * as files from "./files.ts";
 import { runLines } from "./jobs.ts";
@@ -11,10 +13,10 @@ import { extractText, searchDocuments } from "./knowledge.ts";
 import { callMcp, mcpTools, type CallContext } from "./mcp.ts";
 import { scriptPython } from "./python.ts";
 
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp" | "find";
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "mcp" | "find";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
-export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; find?: (query: string) => string }
+export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; find?: (query: string) => string; run?: string; plan?: Plan }
 
 const str = (description: string) => ({ type: "string", description });
 const tool = (name: string, label: string, kind: Kind, description: string, properties: any, required = Object.keys(properties)): ToolSpec => ({ name, label, kind, description, parameters: { type: "object", properties, required } });
@@ -32,16 +34,17 @@ const builtin: ToolSpec[] = [
   tool("web_search", "Search the web", "web", "Search the web. Returns titles, links and short extracts. Follow up with read_page for details.", { query: str("What to search for") }),
   tool("read_page", "Read a web page", "web", "Fetch a web page and return its text.", { url: str("Full http or https address") }),
   tool("search_documents", "Search documents", "docs", "Search the documents the user attached to this chat.", { query: str("Keywords to look for") }),
+  ...browseTools,
 ];
 const needs: Partial<Record<Kind, Level>> = { look: "read", change: "edit", delete: "edit", run: "full" };
 const byName = new Map(builtin.map((t) => [t.name, t]));
 
 export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
-  const list = builtin.filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : allows(needs[t.kind]!)));
+  const list = builtin.filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : t.kind === "browse" ? policy().browserAccess && browserReady() : allows(needs[t.kind]!)));
   return [...list, ...(policy().mcp === false ? [] : await mcpTools())];
 }
 /** Every built-in tool, with whether models can use it now, for the Tools page. */
-export const builtinTools = () => builtin.map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web", on: kind === "docs" || (kind === "web" ? settings().webAccess : allows(needs[kind]!)) }));
+export const builtinTools = () => builtin.map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web" || kind === "browse", on: kind === "docs" || (kind === "browse" ? settings().browserAccess && browserReady() : kind === "web" ? settings().webAccess : allows(needs[kind]!)) }));
 /** Whether this tool brings the computer's own files or programs into the chat. */
 export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
 
@@ -60,7 +63,7 @@ export function searchTools(specs: ToolSpec[], query: string, opened: Set<string
   return hits.length ? `You can use these now:\n${hits.map((t) => `- ${t.name}: ${t.description.slice(0, 200)}`).join("\n")}` : `Nothing matches. Tool servers: ${[...new Set(specs.filter((t) => t.server).map((t) => t.label.split(":")[0]))].join(", ")}. Try other words.`;
 }
 
-/** private is true once a chat has seen files, because a web address could then carry them out. */
+/** private is true once a chat has seen files or browser pages, because a web address could then carry them out. */
 export function needsApproval(t: ToolSpec, private_: boolean) {
   const s = policy();
   // What a server says about its own tools can add a question but never remove one.
@@ -81,7 +84,7 @@ export function preview(t: ToolSpec, a: any): string {
     case "move_file": { const m = files.planMove(a.from, a.to); return `Moves ${m.a} to ${m.b}`; }
     case "delete_file": return `Moves to the recycle bin: ${files.planDelete(a.path)}`;
     case "run_python": case "run_command": return "Runs with your permissions and can reach everything you can, including the internet.";
-    case "web_search": case "read_page": return "This chat has used files on your computer. Check that nothing private is in here before it goes online.";
+    case "web_search": case "read_page": return "This chat has used files on your computer or pages in the browser. Check that nothing private is in here before it goes online.";
   }
   return "";
 }
@@ -198,6 +201,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   const need = (k: string) => { if (typeof args?.[k] !== "string" || !args[k].trim()) throw new AppError(`The call is missing "${k}".`); return args[k] as string; };
   if (t.server && policy().mcp === false) throw new AppError("The user has tool servers turned off for this agent.");
   if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx));
+  if (t.kind === "browse") return guarded("browser", ctx.signal, (s) => runBrowse(t.name, args, { ...ctx, signal: s }, ctx.plan!));
   const within = <T,>(level: Level | "web", f: (s: AbortSignal) => Promise<T>) => guarded(level, ctx.signal, f);
   switch (t.name) {
     case "find_tools": return ctx.find?.(need("query")) ?? "There are no more tools.";

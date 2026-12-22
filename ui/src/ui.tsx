@@ -53,10 +53,14 @@ export function Bar({ value, total }: { value: number; total: number }) {
 export function Page({ title, about, actions, children, wide }: { title: string; about?: string; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
   return <main className={wide ? "page wide" : "page"}><header><div><h1>{title}</h1>{about && <p>{about}</p>}</div>{actions && <div className="row">{actions}</div>}</header>{children}</main>;
 }
+// Web pages are drawn above the interface, so they step aside while a dialog is open.
+let covers = 0;
+const cover = (n: number) => { covers += n; dispatchEvent(new Event("covered")); };
+export const covered = () => covers > 0;
 export function Dialog({ title, close, children, foot }: { title: string; close: () => void; children: ReactNode; foot?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []);
+  useEffect(() => { const d = ref.current!; d.showModal(); cover(1); return () => { d.close(); cover(-1); }; }, []);
   return <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onMouseDown={(e) => { if (e.target === ref.current) close(); }}><div className="sheet"><header><h2 id={id}>{title}</h2><Icon label="Close" onClick={close}><X size={18} /></Icon></header><div className="body">{children}</div>{foot && <footer>{foot}</footer>}</div></dialog>;
 }
 export function Confirm({ title, text, action, run, close, keep = "Keep it" }: { title: string; keep?: string; text: string; action: string; run: () => Promise<unknown>; close: () => void }) {

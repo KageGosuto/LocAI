@@ -1,6 +1,6 @@
 # Unsloth Desktop feature map and LocAI coverage
 
-LocAI 0.2 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It doesn't yet cover images, video, audio, the built-in browser, deep research, characters or scheduled tasks.
+LocAI 0.2 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It doesn't yet cover images, video, audio, deep research, characters or scheduled tasks.
 
 This map comes from reading Unsloth's public repository at commit [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060) and its [Desktop](https://unsloth.ai/docs/desktop) and [Studio](https://unsloth.ai/docs/new/studio) documentation, on 22 December 2026. LocAI's code, screens, text and icon were written from scratch. None of Unsloth's Studio code, which is under AGPL-3.0, was copied.
 
@@ -23,7 +23,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | API and cloud models | Both | Left out on purpose | |
 | Images and video | Create and edit | No | All of it |
 | Audio | Speech to text, text to speech, voices, music | No | All of it |
-| Research and browser | Deep research, built-in browser | No | All of it |
+| Research and browser | Deep research, built-in browser | A Chromium browser shared by the person and their models | Deep research |
 | Characters, translation, scheduled tasks, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |
 

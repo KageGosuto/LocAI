@@ -10,7 +10,7 @@ const [name, ...more] = process.argv.slice(2), root = fs.realpathSync(fs.mkdtemp
 const s = await startServer({ dataDir: process.env.LOCAI_DATA || path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`, H = { cookie: "locai=tok" };
 const api = async (m, p, b) => { const raw = b instanceof Buffer, r = await fetch(base + p, { method: m, headers: { ...H, ...(b && !raw ? { "content-type": "application/json" } : {}) }, body: raw ? b : b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(`${p}: ${j.error}`); return j; };
 const until = async (f, min, what) => { for (const t = Date.now(); Date.now() - t < min * 60000; ) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 1000)); } throw new Error(`Timed out: ${what}`); };
-const has = (p) => fs.existsSync(path.join(files, p)), read = (p) => (has(p) ? fs.readFileSync(path.join(files, p), "utf8") : "");
+const has = (p) => fs.existsSync(path.join(files, p)), read = (p) => (fs.statSync(path.join(files, p), { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(path.join(files, p), "utf8") : "");
 
 const job = await api("POST", "/api/engine/install");
 const engine = await until(async () => { const j = await api("GET", `/api/jobs/${job.id}`); return j.status !== "running" && j; }, 10, "engine");
