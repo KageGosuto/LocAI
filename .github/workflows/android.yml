@@ -24,16 +24,19 @@ jobs:
       - run: npm ci
       - run: npm run build && npm run build:phone
       # The signing key is kept as a secret of this repository. Without it, as in a fork, the release build comes out unsigned.
-      - name: Get the signing key
+      # Only this step gets the key, so that nothing that runs later can read it.
+      - name: Build the app and sign it
+        working-directory: android
         env: { KEY: "${{ secrets.ANDROID_KEYSTORE }}", PASSWORD: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
         run: |
           [ -n "$KEY" ] || echo "::warning::There is no secret named ANDROID_KEYSTORE."
           [ -n "$PASSWORD" ] || echo "::warning::There is no secret named ANDROID_KEYSTORE_PASSWORD."
-          [ -n "$KEY" ] && [ -n "$PASSWORD" ] || exit 0
-          printf %s "$KEY" | base64 -d > "$RUNNER_TEMP/locai.jks"
-          { echo "LOCAI_KEYSTORE=$RUNNER_TEMP/locai.jks"; echo "LOCAI_KEYSTORE_PASSWORD=$PASSWORD"; echo "LOCAI_KEY_PASSWORD=$PASSWORD"; echo "LOCAI_KEY_ALIAS=locai"; } >> "$GITHUB_ENV"
-      - run: ./gradlew --no-daemon --console=plain assembleDebug assembleRelease lintRelease
-        working-directory: android
+          if [ -n "$KEY" ] && [ -n "$PASSWORD" ]; then
+            trap 'rm -f "$RUNNER_TEMP/locai.jks"' EXIT
+            printf %s "$KEY" | base64 -d > "$RUNNER_TEMP/locai.jks"
+            export LOCAI_KEYSTORE="$RUNNER_TEMP/locai.jks" LOCAI_KEYSTORE_PASSWORD="$PASSWORD" LOCAI_KEY_PASSWORD="$PASSWORD" LOCAI_KEY_ALIAS=locai
+          fi
+          ./gradlew --no-daemon --console=plain assembleDebug assembleRelease lintRelease
       - name: Name the app by its version
         run: |
           version=$(node -p "require('./package.json').version"); cd android/app/build/outputs/apk/release; mkdir -p "$GITHUB_WORKSPACE/app"
