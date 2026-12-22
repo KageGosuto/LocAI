@@ -13,6 +13,8 @@ import { killAll, childPids } from "./jobs.ts";
 import { closeLink, cutLink, linkState, openLink, type ScreenSource } from "./link.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
+import { sendGame, shutGodot } from "./godot.ts";
+import { setPlayer, type Player } from "./godot-tools.ts";
 import { openHands, type Hands } from "./screen-tools.ts";
 import { setPrinter } from "./office.ts";
 import { setSealed, type SafeRunner } from "./sandbox.ts";
@@ -20,7 +22,7 @@ import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; desk?: Desk & { children?(pids: number[]): void } }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; player?: Player; desk?: Desk & { children?(pids: number[]): void } }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
@@ -28,6 +30,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
   restoreDownloads();
   openBrowser(o.browser);
   openHands(o.hands);
+  setPlayer(o.player);
   if (o.desk?.children) bus.on("children", () => o.desk!.children!(childPids()));
   startAgents(o.notify, o.desk);
   const token = o.token || randomBytes(24).toString("hex");
@@ -37,6 +40,8 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
     const url = new URL(req.url || "/", "http://localhost");
     // A web page can point its own name at this computer, so only local names are accepted.
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return sendJson(res, 403, { error: "Open LocAI at 127.0.0.1." });
+    // A game runs in a frame without an origin or a sign-in. It gets its own files and nothing else.
+    if (url.pathname.startsWith("/play/") && req.method === "GET") return sendGame(res, url.pathname, req.headers.host!);
     const origin = req.headers.origin;
     if (origin && origin !== `http://${req.headers.host}`) return sendJson(res, 403, { error: "Other websites can't use LocAI." });
     if (url.pathname === "/open") {
@@ -65,6 +70,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
       stopAllRuns();
       closeBrowser();
       await Promise.race([closeMcp(), new Promise((r) => setTimeout(r, 1500))]);
+      await shutGodot();
       killAll();
       server.closeAllConnections();
       server.close();

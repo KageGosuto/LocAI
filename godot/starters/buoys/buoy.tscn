@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://buoy.gd" id="1"]
+
+[sub_resource type="StandardMaterial3D" id="red"]
+albedo_color = Color(0.851, 0.392, 0.29, 1)
+
+[sub_resource type="StandardMaterial3D" id="white"]
+albedo_color = Color(0.957, 0.937, 0.886, 1)
+
+[sub_resource type="SphereMesh" id="ball"]
+material = SubResource("red")
+radius = 0.5
+height = 1.0
+
+[sub_resource type="TorusMesh" id="band"]
+material = SubResource("white")
+inner_radius = 0.42
+outer_radius = 0.53
+
+[sub_resource type="SphereShape3D" id="shape"]
+radius = 0.5
+
+[node name="Buoy" type="RigidBody3D"]
+mass = 1.0
+angular_damp = 1.5
+linear_damp = 0.4
+script = ExtResource("1")
+
+[node name="Ball" type="MeshInstance3D" parent="."]
+mesh = SubResource("ball")
+
+[node name="Band" type="MeshInstance3D" parent="."]
+mesh = SubResource("band")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("shape")

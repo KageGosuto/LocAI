@@ -105,7 +105,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   track(req.socket as TLSSocket, who);
   if (req.method === "GET" && url.pathname === "/hello") return sendJson(res, 200, { name: os.hostname(), version: VERSION, addresses: addresses(), port: saved().port, screen: phone.screen, screenProblem: source ? source.problem() : "This LocAI runs without a window, so it can't show the screen." });
   if (!open(req.method || "", url.pathname)) return sendJson(res, 403, { error: "This can only be changed in LocAI on the computer." });
-  pass(req, res, url, req.method === "POST" || req.method === "PATCH" ? await readBody(req, 40e6) : null);
+  let body = req.method === "POST" || req.method === "PATCH" ? await readBody(req, 40e6) : null;
+  // A phone may say yes to a step, but letting models use a program from now on is decided at the computer.
+  if (body && url.pathname.endsWith("/approve")) body = Buffer.from(JSON.stringify({ ...JSON.parse(body.toString() || "{}"), always: undefined }));
+  pass(req, res, url, body);
 }
 
 async function pair(req: IncomingMessage, res: ServerResponse, who: string) {

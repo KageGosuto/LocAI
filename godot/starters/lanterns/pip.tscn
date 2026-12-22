@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://pip.gd" id="1"]
+
+[sub_resource type="CapsuleShape2D" id="body"]
+radius = 12.0
+height = 34.0
+
+[node name="Pip" type="CharacterBody2D"]
+script = ExtResource("1")
+
+[node name="Shape" type="CollisionShape2D" parent="."]
+position = Vector2(0, -3)
+shape = SubResource("body")
+
+[node name="Look" type="Node2D" parent="."]
+
+[node name="Body" type="Polygon2D" parent="Look"]
+color = Color(0.914, 0.541, 0.357, 1)
+polygon = PackedVector2Array(0, -22, 10.7, -12.3, 12.5, -9.3, 13.6, -5.9, 14, -2.3, 13.7, 1.3, 12.7, 4.8, 11, 7.9, 8.8, 10.4, 6.1, 12.4, 3.1, 13.6, 0, 14, -3.1, 13.6, -6.1, 12.4, -8.8, 10.4, -11, 7.9, -12.7, 4.8, -13.7, 1.3, -14, -2.3, -13.6, -5.9, -12.5, -9.3, -10.7, -12.3)
+
+[node name="Belly" type="Polygon2D" parent="Look"]
+color = Color(0.965, 0.827, 0.659, 1)
+polygon = PackedVector2Array(10, 5, 9.6, 7.5, 8.5, 9.7, 6.7, 11.5, 4.5, 12.6, 2, 13, -0.5, 12.6, -2.7, 11.5, -4.5, 9.7, -5.6, 7.5, -6, 5, -5.6, 2.5, -4.5, 0.3, -2.7, -1.5, -0.5, -2.6, 2, -3, 4.5, -2.6, 6.7, -1.5, 8.5, 0.3, 9.6, 2.5)
+
+[node name="Leaf" type="Polygon2D" parent="Look"]
+color = Color(0.435, 0.749, 0.451, 1)
+polygon = PackedVector2Array(-1, -20, 4, -33, 17, -37, 12, -25)
+
+[node name="EyeBack" type="Polygon2D" parent="Look"]
+color = Color(0.169, 0.141, 0.22, 1)
+polygon = PackedVector2Array(3.4, -6, 3.1, -4.4, 2.2, -3.2, 1, -2.8, -0.2, -3.2, -1.1, -4.4, -1.4, -6, -1.1, -7.6, -0.2, -8.8, 1, -9.2, 2.2, -8.8, 3.1, -7.6)
+
+[node name="EyeFront" type="Polygon2D" parent="Look"]
+color = Color(0.169, 0.141, 0.22, 1)
+polygon = PackedVector2Array(11.4, -6, 11.1, -4.4, 10.2, -3.2, 9, -2.8, 7.8, -3.2, 6.9, -4.4, 6.6, -6, 6.9, -7.6, 7.8, -8.8, 9, -9.2, 10.2, -8.8, 11.1, -7.6)
+
