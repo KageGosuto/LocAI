@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.3.0
 
 - An Android app. Pair it with a code, then chat with your computer's models from the phone, answer when they ask first, and see and control the computer's screen. It works on your home network, or from anywhere through Tailscale.
 - A Phone page that turns the link on, lists paired phones and decides which of them may use the screen. It is off until you turn it on.
@@ -40,6 +40,14 @@
 - Looking for a file also finds near matches, so a model that describes a file instead of naming it still finds it.
 - A model that repeats a failing call is told to try something else.
 - Small models stop using tools sooner once a job is done, and a model can't delete a file that it just made for you by accident.
+
+Good to know:
+
+- Small models are less reliable than large ones. They can stop early on long jobs, use the wrong tool or say something is done when it isn't, so check the result of anything that matters. In our tests, Granite 4 3B did best among models of its size.
+- Browsing websites is the hardest job for small models. Expect it to work with larger ones.
+- Making video without a suitable graphics card can take hours. The video model and the sound effects model start, but neither has finished one of our real tests yet.
+- Nothing here has been tested on a graphics card yet, and signing in to online tool servers, Suno included, hasn't been tested with real accounts.
+- Windows may warn you when you open the installer, because it isn't signed.
 
 ## 0.2.1
 
