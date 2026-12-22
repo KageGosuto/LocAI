@@ -97,7 +97,7 @@ test("shows the screen, and on Windows controls it", { skip, timeout: 90000 }, a
   await app.evaluate(() => globalThis.pad.destroy());
   await sign.evaluate(() => 0).catch(() => {});
   // The Stop button ends it and keeps it off.
-  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith("data:") && x.getTitle() === "LocAI phone link"); const [width, height] = w.getContentSize(); for (const type of ["mouseDown", "mouseUp"]) w.webContents.sendInputEvent({ type, x: width - 34, y: height / 2, button: "left", clickCount: 1 }); });
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith("data:") && x.getTitle() === "LocAI"); const [width, height] = w.getContentSize(); for (const type of ["mouseDown", "mouseUp"]) w.webContents.sendInputEvent({ type, x: width - 34, y: height / 2, button: "left", clickCount: 1 }); });
   await p.waitForSelector("text=Screen control was stopped on the computer.");
   assert.equal((await api("GET", "phone")).phones[0].screen, false);
   await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1), "the sign to go");
