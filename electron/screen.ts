@@ -29,7 +29,8 @@ export async function screenshot(id?: string, most = 1600) {
 }
 
 // Mouse and keys go through Windows' SendInput, called directly so that no helper program is needed.
-interface Win { SendInput(n: number, data: Buffer, size: number): number; GetSystemMetrics(i: number): number; MapVirtualKeyW(k: number, how: number): number; VkKeyScanW(c: number): number }
+interface Win { SendInput(n: number, data: Buffer, size: number): number; GetSystemMetrics(i: number): number; MapVirtualKeyW(k: number, how: number): number; VkKeyScanW(c: number): number;
+  GetForegroundWindow(): bigint | number; SetForegroundWindow(h: bigint): number; ShowWindow(h: bigint, how: number): number; IsIconic(h: bigint): number; WindowFromPoint(p: bigint): bigint | number; GetAncestor(h: bigint, how: number): bigint | number; GetWindowThreadProcessId(h: bigint, pid: Buffer): number }
 let win: Win | null | undefined, failed = "";
 function windows(): Win | null {
   if (win !== undefined) return win;
@@ -42,6 +43,8 @@ function windows(): Win | null {
     win = {
       SendInput: lib.func("__stdcall", "SendInput", "uint32", ["uint32", "void *", "int"]), GetSystemMetrics: lib.func("__stdcall", "GetSystemMetrics", "int", ["int"]),
       MapVirtualKeyW: lib.func("__stdcall", "MapVirtualKeyW", "uint32", ["uint32", "uint32"]), VkKeyScanW: lib.func("__stdcall", "VkKeyScanW", "int16", ["uint16"]),
+      GetForegroundWindow: lib.func("__stdcall", "GetForegroundWindow", "int64", []), SetForegroundWindow: lib.func("__stdcall", "SetForegroundWindow", "int", ["int64"]), ShowWindow: lib.func("__stdcall", "ShowWindow", "int", ["int64", "int"]), IsIconic: lib.func("__stdcall", "IsIconic", "int", ["int64"]),
+      WindowFromPoint: lib.func("__stdcall", "WindowFromPoint", "int64", ["int64"]), GetAncestor: lib.func("__stdcall", "GetAncestor", "int64", ["int64", "uint32"]), GetWindowThreadProcessId: lib.func("__stdcall", "GetWindowThreadProcessId", "uint32", ["int64", "void *"]),
     };
   } catch (e) { failed = `LocAI couldn't reach the mouse and keyboard. ${e instanceof Error ? e.message : e}`; }
   return win;
@@ -63,6 +66,35 @@ function keyRecord(vk: number, scan: number, flags: number) {
 }
 /** Windows takes the whole list or part of it. It takes none while a program with administrator rights is in front. */
 const push = (list: Buffer[]) => { const w = windows(); return !w || !list.length ? false : w.SendInput(list.length, Buffer.concat(list), SIZE) === list.length; };
+
+/** Puts the pointer on a pixel, counted over all screens together. */
+export function moveToPixel(x: number, y: number) {
+  const w = windows();
+  if (!w) return false;
+  const at = (p: number, from: number, all: number) => Math.round(((p - from) * 65535) / Math.max(1, all - 1));
+  return push([mouseRecord(0x0001 | 0x8000 | 0x4000, at(x, w.GetSystemMetrics(76), w.GetSystemMetrics(78)), at(y, w.GetSystemMetrics(77), w.GetSystemMetrics(79)))]);
+}
+/** Which program a window belongs to. */
+export function ownerOf(h: bigint | number) { const b = Buffer.alloc(4); windows()?.GetWindowThreadProcessId(BigInt(h), b); return b.readUInt32LE(0); }
+/** The program that gets the keys now. */
+export const frontOwner = () => { const h = windows()?.GetForegroundWindow(); return h ? ownerOf(h) : 0; };
+/** The program whose window is at a pixel. */
+export function ownerAt(x: number, y: number) {
+  const w = windows();
+  if (!w) return 0;
+  // Windows takes the two halves of the place as one number.
+  const h = w.WindowFromPoint(BigInt.asIntN(64, (BigInt.asUintN(32, BigInt(y)) << 32n) | BigInt.asUintN(32, BigInt(x))));
+  return h ? ownerOf(w.GetAncestor(BigInt(h), 2) || h) : 0;
+}
+/** Brings a window to the front. */
+export function toFront(id: string) {
+  const w = windows(), h = BigInt(id);
+  if (!w) return;
+  if (w.IsIconic(h)) w.ShowWindow(h, 9);
+  // Windows lets a program do this only right after some input, and an empty mouse event counts.
+  push([mouseRecord(0)]);
+  w.SetForegroundWindow(h);
+}
 
 /** Puts the pointer somewhere on a screen. */
 export function moveTo(id: string | undefined, x: number, y: number) {

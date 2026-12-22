@@ -15,6 +15,7 @@ import { hf, downloadModel, downloadWeights, modelVersions, searchModels } from 
 import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as cards from "./cards.ts";
+import { screenReady } from "./screen-tools.ts";
 import * as docs from "./knowledge.ts";
 import * as link from "./link.ts";
 import * as meaning from "./meaning.ts";
@@ -51,7 +52,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
     version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"),
+    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(),
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();

@@ -9,7 +9,7 @@ await build({ ...shared, entryPoints: ["server/index.ts"], outfile: "dist/server
 await build({ ...shared, entryPoints: ["server/testing.ts"], outfile: "dist-test/testing.mjs", format: "esm", banner });
 await build({ ...shared, entryPoints: ["electron/main.ts"], outfile: "dist/main.cjs", format: "cjs", external: ["electron", "./server.mjs"] });
 cpSync("python", "dist/python", { recursive: true });
-for (const f of ["preload.cjs", "live-preload.cjs", "live.html"]) cpSync(`electron/${f}`, `dist/${f}`);
+for (const f of ["preload.cjs", "live-preload.cjs", "live.html", "eyes.ps1"]) cpSync(`electron/${f}`, `dist/${f}`);
 cpSync("electron/icon.png", "dist/icon.png");
 // Python for the sealed space where models may always run code.
 for (const f of ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]) cpSync(`node_modules/pyodide/${f}`, `dist/pyodide/${f}`);

@@ -6,14 +6,14 @@ import type { ScreenSource } from "../server/link.ts";
 import * as pc from "./screen.ts";
 
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-function bar(who: string, stop: () => void) {
+export function bar(who: string, stop: () => void, low = false) {
   const area = screen.getPrimaryDisplay().workArea, width = 440, height = 44;
-  const w = new BrowserWindow({ width, height, x: Math.round(area.x + (area.width - width) / 2), y: area.y, frame: false, resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, show: false, alwaysOnTop: true, backgroundColor: "#17324a", title: "LocAI phone link", webPreferences: { javascript: false, sandbox: true } });
+  const w = new BrowserWindow({ width, height, x: Math.round(area.x + (area.width - width) / 2), y: low ? area.y + area.height - height : area.y, frame: false, resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, show: false, alwaysOnTop: true, backgroundColor: "#17324a", title: "LocAI", webPreferences: { javascript: false, sandbox: true } });
   w.setAlwaysOnTop(true, "screen-saver");
   w.webContents.on("will-navigate", (e, url) => { e.preventDefault(); if (url.startsWith("locai://stop")) stop(); });
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   w.once("ready-to-show", () => w.showInactive());
-  void w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>LocAI phone link</title><style>body{margin:0;height:44px;display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;font:14px "Segoe UI",system-ui,sans-serif;color:#fff;background:#17324a;-webkit-app-region:drag;box-sizing:border-box;overflow:hidden}i{width:9px;height:9px;border-radius:50%;background:#e8a33d;flex:none}span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}a{-webkit-app-region:no-drag;color:#17324a;background:#fff;border-radius:6px;padding:6px 14px;text-decoration:none;font-weight:600}</style><i></i><span>${escape(who)} is using this computer</span><a href="locai://stop">Stop</a>`)}`);
+  void w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>LocAI</title><style>body{margin:0;height:44px;display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;font:14px "Segoe UI",system-ui,sans-serif;color:#fff;background:#17324a;-webkit-app-region:drag;box-sizing:border-box;overflow:hidden}i{width:9px;height:9px;border-radius:50%;background:#e8a33d;flex:none}span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}a{-webkit-app-region:no-drag;color:#17324a;background:#fff;border-radius:6px;padding:6px 14px;text-decoration:none;font-weight:600}</style><i></i><span>${escape(who)} is using this computer</span><a href="locai://stop">Stop</a>`)}`);
   return w;
 }
 

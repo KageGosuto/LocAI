@@ -105,7 +105,7 @@ function Find({ have, add }: { have: Set<string>; add: (s: any) => void }) {
   </section>;
 }
 
-const kinds: Record<string, string> = { look: "Read files", change: "Change files", delete: "Change files", run: "Run programs", web: "Use the web", browse: "Use the browser", docs: "Your documents", make: "Create", show: "Charts and code", file: "Make documents" };
+const kinds: Record<string, string> = { look: "Read files", change: "Change files", delete: "Change files", run: "Run programs", web: "Use the web", browse: "Use the browser", screen: "Use the screen", docs: "Your documents", make: "Create", show: "Charts and code", file: "Make documents" };
 export function ToolsPage() {
   const { status, go } = useApp();
   const mcp = useData<any[]>("mcp", ["mcp", "settings"]), tools = useData<any[]>("tools", ["settings", "create"]);
@@ -119,7 +119,7 @@ export function ToolsPage() {
       <Switch label="Ask me before each call to a tool server" help="With this off, LocAI still asks before calls marked as destructive, and before online calls once a chat has used your files." on={status.settings.mcpAsk} set={(mcpAsk) => void save({ mcpAsk })} /></section>
     <Find have={new Set(mcp.data?.map((m) => m.target))} add={setAdd} />
     <section className="card"><div className="row between"><h2>Built into LocAI</h2><Button onClick={() => go("access")}>Change access</Button></div>
-      {groups.map((g) => <div key={g}><h3>{g}</h3><ul className="rows tight">{tools.data!.filter((t) => (kinds[t.kind] || "More") === g).map((t) => <li key={t.name}><div className="grow"><b>{t.label}</b>{t.online && <span className="tag">Online</span>}<small>{t.about}</small></div><small>{t.on ? "On" : t.off ? t.off : ["web", "browse"].includes(t.kind) ? "Off" : "Off at your access level"}</small></li>)}</ul></div>)}</section>
+      {groups.map((g) => <div key={g}><h3>{g}</h3><ul className="rows tight">{tools.data!.filter((t) => (kinds[t.kind] || "More") === g).map((t) => <li key={t.name}><div className="grow"><b>{t.label}</b>{t.online && <span className="tag">Online</span>}<small>{t.about}</small></div><small>{t.on ? "On" : t.off ? t.off : ["web", "browse", "screen"].includes(t.kind) ? "Off" : "Off at your access level"}</small></li>)}</ul></div>)}</section>
     {add && <Add s={add} close={() => setAdd(null)} />}
   </Page>;
 }

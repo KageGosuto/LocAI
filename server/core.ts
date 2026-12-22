@@ -47,6 +47,8 @@ export interface Settings {
   accessAsk: "changes" | "commands" | "never";
   webAccess: boolean;
   browserAccess: boolean;
+  /** Seeing the screen and using the mouse and keyboard. It only counts with access to the whole computer. */
+  screenAccess: boolean;
   mcpAsk: boolean;
   makeMedia: boolean;
   searchUrl: string;
@@ -75,6 +77,7 @@ const defaults: Settings = {
   accessAsk: "changes",
   webAccess: false,
   browserAccess: false,
+  screenAccess: false,
   mcpAsk: true,
   makeMedia: true,
   searchUrl: "",

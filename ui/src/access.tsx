@@ -36,7 +36,8 @@ export function useLevel() {
 export const Levels = ({ now, pick, busy, name }: { now: string; pick: (l: string) => void; busy: boolean; name: string }) => <fieldset className="choices"><legend className="hide">Access level</legend>{levels.map(([k, l, h]) => <label key={k}><input type="radio" name={name} checked={now === k} disabled={busy} onChange={() => pick(k)} /><span><b>{l}</b><small>{h}</small></span></label>)}</fieldset>;
 
 const browserHelp = "Models can use tabs they open and tabs you hand over, including sites you are signed in to. You can take a tab back at any moment.";
-/** The switch beside the message box. */
+const screenHelp = "Models can look at open windows, click and type in any program. A bar shows while one does, with a button that stops it. LocAI asks first unless you chose never.";
+const screenOff = "This needs access to the whole computer.";
 /** Which service answers a model's web searches. */
 function SearchWith() {
   const { status } = useApp(), { save } = useLevel(), { data, reload } = useData<any[]>("searchers"), [, act] = useAction();
@@ -55,12 +56,13 @@ export function AccessButton() {
   // A phone shows the level. Only someone at the computer can change it.
   if (onPhone) return <button type="button" className={`btn access lv-${s.access}`} onClick={() => go("access")}><ShieldCheck size={15} />{levelName(s.access)}{s.webAccess ? ", web" : ""}</button>;
   const folders = s.accessFolders.length;
-  return <><Popover className="up" button={(open, is) => <button type="button" className={`btn access lv-${s.access}`} aria-expanded={is} onClick={open}><ShieldCheck size={15} />{levelName(s.access)}{s.webAccess ? ", web" : ""}{s.browserAccess && window.desktop ? ", browser" : ""}</button>}>
+  return <><Popover className="up" button={(open, is) => <button type="button" className={`btn access lv-${s.access}`} aria-expanded={is} onClick={open}><ShieldCheck size={15} />{levelName(s.access)}{s.webAccess ? ", web" : ""}{s.browserAccess && window.desktop ? ", browser" : ""}{s.screenAccess && s.access === "full" && status.screenReady ? ", screen" : ""}</button>}>
     {(close) => <><h3>What models can do on this computer</h3>
       <Levels name="quick-level" now={s.access} busy={busy} pick={(l) => void pick(l)} />
       {(s.access === "read" || s.access === "edit") && <p className={folders ? "help" : "fair"}>{folders ? `${folders === 1 ? "Folder" : "Folders"}: ${s.accessFolders.join(", ")}` : "Choose a folder first. Until then models can't open anything."}</p>}
       <Switch label="Let models use the web" on={s.webAccess} set={(webAccess) => void save({ webAccess })} />
       {window.desktop && <Switch label="Let models use the browser" help={browserHelp} on={s.browserAccess} set={(browserAccess) => void save({ browserAccess })} />}
+      {status.screenReady && s.access === "full" && <Switch label="Let models use the screen, mouse and keyboard" help={screenHelp} on={s.screenAccess} set={(screenAccess) => void save({ screenAccess })} />}
       <Button kind="quiet" onClick={() => { close(); go("access"); }}>Folders, questions and history</Button></>}
   </Popover>{ask}</>;
 }
@@ -84,6 +86,8 @@ export function AccessPage() {
     <section className="card"><Switch label="Let models use the web" help="Models can search and read public pages. What they search for leaves this computer. Once a chat has used your files, LocAI asks before each web request." on={s.webAccess} set={(webAccess) => void save({ webAccess })} />
       {s.webAccess && <SearchWith />}</section>
     <section className="card"><Switch label="Let models make pictures, video and sound" help="They use the models from the Create page, on this computer. What they make appears in the chat and on that page. Saving it to a folder needs access to change files." on={s.makeMedia} set={(makeMedia) => void save({ makeMedia })} /></section>
+    {status.screenReady && <section className="card"><h2>Screen, mouse and keyboard</h2>{s.access === "full" ? <Switch label="Let models use the screen, mouse and keyboard" help={screenHelp} on={s.screenAccess} set={(screenAccess) => void save({ screenAccess })} /> : <p className="help">{screenOff}</p>}
+      <p className="help">LocAI asks each time before a click that may buy, send or delete something, before Enter, and before typing into a password box. Hidden passwords are never read, and a model can't click in LocAI itself. Small models misread windows, so watch what they do.</p></section>}
     {window.desktop && <section className="card"><h2>Browser</h2><Switch label="Let models use the browser" help={browserHelp} on={s.browserAccess} set={(browserAccess) => void save({ browserAccess })} />
       <p className="help">LocAI always asks before a model buys, sends, posts or deletes something, or fills in a password or card number, even if you chose never above. Sites differ, so watch anything that matters. Models can't save or upload files, or open addresses on your own network unless you hand that page over.</p>
       <Button onClick={() => setWipe(true)}>Clear browsing data</Button></section>}
