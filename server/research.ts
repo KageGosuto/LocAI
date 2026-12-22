@@ -32,10 +32,17 @@ export function cite(text: string, sources: { title: string; url: string }[]) {
   return `${body.trim()}\n\n## Sources\n\n${list.map((s) => `- [${s.n}] [${s.title.replace(/[[\]]/g, "") || host(s.url)}](${s.url}), ${host(s.url)}`).join("\n")}${used.size ? "" : "\n\nThe model didn't mark which source each statement came from."}`;
 }
 
+/** Reads a list from an answer, whether it came as JSON or as lines. */
+export function readList(text: string, what: string): string[] {
+  const at = text.indexOf("{"), end = text.lastIndexOf("}");
+  if (at >= 0 && end > at) try { const v = JSON.parse(text.slice(at, end + 1))[what]; if (Array.isArray(v)) return v.map((q) => String(q).trim()).filter(Boolean); } catch { /* Perhaps it is plain lines. */ }
+  return text.split("\n").map((l) => l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/)?.[1].replace(/^["'`*]+|["'`*,]+$/g, "").trim() || "").filter((l) => l && l.length < 200);
+}
+
 export async function research(d: Desk): Promise<string> {
   const list = async (prompt: string, what: string, most: number): Promise<string[]> => {
-    const r = await d.ask([{ role: "user", content: prompt }], { schema: strings(what, most), thinking: false, sampling: { temperature: 0.3, max_tokens: 500 } });
-    try { return (JSON.parse(r.text)[what] as string[]).map((q) => String(q).trim()).filter(Boolean).slice(0, most); } catch { return []; }
+    const r = await d.ask([{ role: "user", content: `${prompt}\n\nAnswer with JSON only, like this: {"${what}": ["...", "..."]}` }], { schema: strings(what, most), thinking: false, sampling: { temperature: 0.3, max_tokens: 500 } });
+    return readList(r.text, what).slice(0, most);
   };
   let queries = await list(`Today is ${d.today}. Plan web searches for this request:\n\n${d.question}\n\nGive 3 to 5 short search queries, each about a different part of it. Write them the way someone types into a search engine.`, "queries", 5);
   if (!queries.length) queries = [d.question.split("\n").at(-1)!.slice(0, 200)];

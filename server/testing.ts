@@ -26,7 +26,7 @@ export { carries, isSecretField, pageResult, parts, shortenPage, weighEnter, wei
 export { toAddress } from "./browser.ts";
 export { fitting, parseSkill, skills } from "./skills.ts";
 export { makeTools, startsFromFile } from "./maketools.ts";
-export { cite, linksIn } from "./research.ts";
+export { readList, cite, linksIn } from "./research.ts";
 export { searchWeb } from "./search.ts";
 export { addresses, isNear, open as phoneMay, pairCode } from "./link.ts";
 export { makeCert } from "./cert.ts";

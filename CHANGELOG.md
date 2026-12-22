@@ -4,6 +4,8 @@
 
 - An Android app. Pair it with a code, then chat with your computer's models from the phone, answer when they ask first, and see and control the computer's screen. It works on your home network, or from anywhere through Tailscale.
 - A Phone page that turns the link on, lists paired phones and decides which of them may use the screen. It is off until you turn it on.
+- Research works with models that can't be held to a fixed answer form, such as Gemma 3.
+- A hole in a 3D model goes all the way through when the model gives no height for it.
 
 ## 0.3.0
 

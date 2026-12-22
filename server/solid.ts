@@ -17,7 +17,7 @@ const num = (description: string) => ({ type: "number", description }), three = 
 export const solidTool: ToolSpec = { name: "create_3d_model", label: "Make a 3D model", kind: "show", hint: wants, description: "Build a 3D object from simple shapes. The user can turn it around in the chat and save it for 3D printing. All sizes are in millimetres. z points up. Every shape stands on the point given in at, which is the middle of its underside, so [0,0,0] is the ground. Shapes join when they touch or overlap. A shape with cut set to true is removed from everything before it in the list. Make cuts a little longer than the part they go through. To change an object, send the whole list again.",
   parameters: { type: "object", properties: { title: { type: "string", description: "What it is" }, parts: { type: "array", description: 'The shapes in order. Example, a plate with a hole: [{"shape":"box","width":60,"depth":40,"height":5,"at":[0,0,0]},{"shape":"cylinder","diameter":8,"height":7,"at":[20,0,-1],"cut":true}]', items: { type: "object", properties: {
     shape: { type: "string", enum: shapes, description: "tube is a hollow cylinder, ring is a doughnut, prism has equal sides, outline is a flat drawing made thick, lathe is a profile turned around the z axis" },
-    width: num("x size of a box"), depth: num("y size of a box"), height: num("z size"), diameter: num("Outer diameter"), top: num("Diameter at the top of a cone, 0 for a point"), wall: num("Wall of a tube, or thickness of a ring"), sides: num("Number of sides of a prism, or of a cone that should be a pyramid"), round: num("Radius of the upright edges of a box"),
+    width: num("x size of a box"), depth: num("y size of a box"), height: num("z size. A cut without a height goes all the way through"), diameter: num("Outer diameter"), top: num("Diameter at the top of a cone, 0 for a point"), wall: num("Wall of a tube, or thickness of a ring"), sides: num("Number of sides of a prism, or of a cone that should be a pyramid"), round: num("Radius of the upright edges of a box"),
     points: { type: "array", items: { type: "array", items: { type: "number" } }, description: "Corners as [x,y] for outline, or [distance from the middle,z] for lathe" },
     at: three("Where it stands: [x,y,z]"), turn: three("Degrees around x, y and z, about the point it stands on"), cut: { type: "boolean", description: "Remove this shape instead of adding it" } }, required: ["shape"] } } }, required: ["title", "parts"] } };
 
@@ -44,6 +44,13 @@ export async function buildSolid(input: unknown) {
       const read = (names: string[]) => { for (const n of names) { const x = p[n]; if (x !== undefined && x !== null && x !== "") { const y = Number(String(x).replace(/\s*mm$/, "")); if (!Number.isFinite(y)) throw new AppError(`${here}: ${n} has to be a number.`); return y; } } };
       const size = Array.isArray(p.size) ? p.size.map(Number) : p.size !== undefined ? [Number(p.size), Number(p.size), Number(p.size)] : [];
       const want = (name: string, ...names: string[]) => { const x = read([name, ...names]); if (x === undefined) throw new AppError(`${here}: ${name} is missing.`); if (x <= 0 || x > 5000) throw new AppError(`${here}: ${name} has to be more than 0 and at most 5000 mm.`); return x; };
+      // A hole without a height goes all the way through what is there so far.
+      let through: number | null = null;
+      const tall = (...names: string[]) => {
+        if (p.cut !== true || !whole || read(["height", ...names]) !== undefined || (p.turn ?? p.rotate ?? p.rotation)?.some?.(Number)) return want("height", ...names);
+        const b = whole.boundingBox(); through = b.min[2] - 1;
+        return b.max[2] - b.min[2] + 2;
+      };
       const across = () => { const r = read(["radius", "r"]); return p.diameter === undefined && p.d === undefined && r !== undefined ? want("radius", "r") * 2 : want("diameter", "d", "width"); };
       const spot = (v: unknown, what: string): Vec3 => { const a = v === undefined || v === null ? [0, 0, 0] : Array.isArray(v) ? v : typeof v === "object" ? [(v as any).x ?? 0, (v as any).y ?? 0, (v as any).z ?? 0] : String(v).replace(/[[\]]/g, "").split(/[\s,]+/), n = [0, 1, 2].map((k) => Number(a[k] ?? 0)); if (n.some((x) => !Number.isFinite(x) || Math.abs(x) > 10000)) throw new AppError(`${here}: ${what} has to be three numbers, such as [0,0,10].`); return n as Vec3; };
       const drawing = (turned: boolean): CrossSection => {
@@ -56,21 +63,22 @@ export async function buildSolid(input: unknown) {
       };
       let s: Manifold;
       if (kind === "box") {
-        const [w, d, h] = size.length ? size.map((x: number, k: number) => { if (!(x > 0 && x <= 5000)) throw new AppError(`${here}: size has to be three numbers above 0.`); return x; }) : [want("width", "w", "length"), want("depth", "d", "width"), want("height", "h", "thickness")];
+        const [w, d, h] = size.length ? size.map((x: number, k: number) => { if (!(x > 0 && x <= 5000)) throw new AppError(`${here}: size has to be three numbers above 0.`); return x; }) : [want("width", "w", "length"), want("depth", "d", "width"), tall("h", "thickness")];
         const round = Math.min(read(["round", "radius"]) ?? 0, Math.min(w, d) / 2 - 0.01);
         s = keep(Manifold.extrude(round > 0 ? keep(keep(CrossSection.square([w - 2 * round, d - 2 * round], true)).offset(round, "Round", 2, FULL)) : keep(CrossSection.square([w, d], true)), h));
       } else if (kind === "sphere") { const r = across() / 2; s = keep(keep(Manifold.sphere(r, FULL)).translate(0, 0, r)); }
       else if (kind === "ring") { const d = across(), t = want("wall", "thickness", "tube"); if (t * 2 >= d) throw new AppError(`${here}: wall has to be less than half the diameter.`); s = keep(Manifold.revolve(keep(keep(CrossSection.circle(t / 2, 32)).translate(d / 2 - t / 2, t / 2)), FULL)); }
-      else if (kind === "outline") s = keep(Manifold.extrude(drawing(false), want("height", "h", "thickness")));
+      else if (kind === "outline") s = keep(Manifold.extrude(drawing(false), tall("h", "thickness")));
       else if (kind === "lathe") s = keep(Manifold.revolve(drawing(true), FULL));
       else {
-        const d = across(), h = want("height", "h", "length"), sides = kind === "prism" ? Math.round(read(["sides"]) ?? 6) : kind === "cone" ? Math.round(read(["sides"]) ?? (word === "pyramid" ? 4 : FULL)) : FULL;
+        const d = across(), h = tall("h", "length", "depth", "thickness"), sides = kind === "prism" ? Math.round(read(["sides"]) ?? 6) : kind === "cone" ? Math.round(read(["sides"]) ?? (word === "pyramid" ? 4 : FULL)) : FULL;
         if (sides < 3 || sides > 128) throw new AppError(`${here}: sides has to be from 3 to 128.`);
         const top = kind === "cone" ? Math.max(0, read(["top", "top_diameter"]) ?? 0) : d;
         s = keep(Manifold.cylinder(h, d / 2, top / 2, sides));
         if (kind === "tube") { const wall = want("wall", "thickness"); if (wall * 2 >= d) throw new AppError(`${here}: wall has to be less than half the diameter.`); s = keep(s.subtract(keep(keep(Manifold.cylinder(h + 2, d / 2 - wall, d / 2 - wall, sides)).translate(0, 0, -1)))); }
       }
       const turn = spot(p.turn ?? p.rotate ?? p.rotation, "turn"), at = spot(p.at ?? p.position ?? p.pos ?? p.translate, "at");
+      if (through !== null) at[2] = through;
       if (turn.some(Boolean)) s = keep(s.rotate(turn));
       s = keep(s.translate(at));
       const cut = p.cut === true || /^(true|cut|subtract|difference|remove|hole)$/i.test(String(p.cut ?? p.op ?? p.operation ?? ""));
