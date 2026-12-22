@@ -63,6 +63,16 @@ export async function unpack(archive: string, folder: string) {
   await runLines(tar, ["-xf", archive, "-C", folder], {});
 }
 
+/** GitHub's API allows few lookups an hour from one network, so its ordinary pages are the second way in. */
+export async function engineReleases(api = RELEASES, site = "https://github.com/ggml-org/llama.cpp"): Promise<any[]> {
+  const res = await fetch(api, { headers: { accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20000) });
+  if (res.ok) return (await res.json()) as any[];
+  if (res.status !== 403 && res.status !== 429) throw new AppError(`GitHub answered with error ${res.status}.`);
+  const page = async (p: string) => { const r = await fetch(site + p, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new AppError("GitHub is limiting requests from your network. Try again in an hour."); return r.text(); };
+  const tags = [...new Set([...(await page("/releases")).matchAll(/\/releases\/tag\/([\w.-]+)"/g)].map((m) => m[1]))].slice(0, 4);
+  return Promise.all(tags.map(async (tag) => ({ tag_name: tag, assets: [...(await page(`/releases/expanded_assets/${tag}`)).matchAll(/\/releases\/download\/[\w.-]+\/([\w.-]+)"/g)].map((m) => ({ name: m[1], size: 0, browser_download_url: `${site}/releases/download/${tag}/${m[1]}` })) })));
+}
+
 let installing: Promise<void> | null = null;
 export function installEngine() {
   const job = createJob("engine", "Install model engine", {}, { phase: "Finding the right version" });
@@ -70,9 +80,7 @@ export function installEngine() {
   installing = (async () => {
     try {
       const hw = await hardware();
-      const res = await fetch(RELEASES, { headers: { accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20000) });
-      if (!res.ok) throw new AppError(res.status === 403 || res.status === 429 ? "GitHub is limiting requests from your network. Try again in an hour." : `GitHub answered with error ${res.status}.`);
-      const releases = (await res.json()) as any[];
+      const releases = await engineReleases();
       let pick: ReturnType<typeof pickAssets> = null, tag = "";
       // The newest release can still be uploading its files, so fall back to an earlier one.
       for (const r of releases) if ((pick = pickAssets(r.assets, hw, settings().engineVariant))) { tag = r.tag_name; break; }

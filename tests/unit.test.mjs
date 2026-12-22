@@ -72,3 +72,10 @@ test("search results and pages become plain text", () => {
   assert.deepEqual(h, { title: "A & B", url: "https://example.com/a", text: "Some text" });
   assert.equal(t.htmlToText("<script>x</script><h1>T</h1><p>a&nbsp;b</p>"), "## T\na b");
 });
+test("the engine is found without GitHub's API too", async () => {
+  const http = await import("node:http");
+  const s = http.createServer((q, r) => { if (q.url === "/api") { r.statusCode = 403; return r.end(); } r.end(q.url === "/releases" ? '<a href="/o/r/releases/tag/b9"></a>' : '<a href="/o/r/releases/download/b9/llama-b9-bin-win-cpu-x64.zip"></a>'); }).listen(0);
+  const site = `http://127.0.0.1:${s.address().port}`, [r] = await t.engineReleases(`${site}/api`, site);
+  s.close();
+  assert.deepEqual([r.tag_name, r.assets[0].browser_download_url], ["b9", `${site}/releases/download/b9/llama-b9-bin-win-cpu-x64.zip`]);
+});

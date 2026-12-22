@@ -2,7 +2,7 @@
 export { startServer } from "./index.ts";
 export { parseCsv, detect, convert, parseRows } from "./datasets.ts";
 export { quantFromName } from "./gguf.ts";
-export { pickAssets, splitArgs } from "./engine.ts";
+export { engineReleases, pickAssets, splitArgs } from "./engine.ts";
 export { parseArgs, toWire } from "./chat.ts";
 export { isPrivate, htmlToText, parseDuck } from "./tools.ts";
 export { checkRecipe, fill } from "./recipes.ts";

@@ -15,5 +15,5 @@ const head = Buffer.alloc(22); head.writeUInt16LE(1, 2); head.writeUInt16LE(1, 4
 fs.writeFileSync("release/icon.ico", Buffer.concat([head, png]));
 const abs = (p) => path.resolve(p);
 const out = abs(`release/LocAI-${version}-setup.exe`);
-execFileSync(nsis, ["-V2", `-DVERSION=${version}`, `-DOUT=${out}`, `-DAPP=${abs("release/win-unpacked")}`, `-DICON=${abs("release/icon.ico")}`, abs("electron/installer.nsi")], { stdio: "inherit", env: { ...process.env, ...(process.env.MAKENSIS ? {} : { NSISDIR: home }) } });
+execFileSync(nsis, ["-V2", `-DVERSION=${version}`, `-DOUT=${out}`, `-DAPP=${abs("release/win-unpacked")}`, `-DSEP=${path.sep}`, `-DICON=${abs("release/icon.ico")}`, abs("electron/installer.nsi")], { stdio: "inherit", env: { ...process.env, ...(process.env.MAKENSIS ? {} : { NSISDIR: home }) } });
 console.log(`${out}, ${Math.round(fs.statSync(out).size / 1e6)} MB`);

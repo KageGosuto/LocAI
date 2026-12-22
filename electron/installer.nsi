@@ -53,7 +53,7 @@ Section
   Call Closed
   RMDir /r "$INSTDIR\resources"
   SetOutPath "$INSTDIR"
-  File /r "${APP}/*"
+  File /r "${APP}${SEP}*"
   WriteUninstaller "$INSTDIR\Uninstall LocAI.exe"
   CreateShortcut "$SMPROGRAMS\LocAI.lnk" "$INSTDIR\LocAI.exe"
   CreateShortcut "$DESKTOP\LocAI.lnk" "$INSTDIR\LocAI.exe"
