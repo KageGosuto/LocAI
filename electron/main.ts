@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 
 import { desk, goodbye, hidden } from "./background.ts";
 import { createBrowser, shortcut } from "./browser.ts";
+import { createHands } from "./hands.ts";
 import { createRemote } from "./remote.ts";
 import { createSealed, nameScheme } from "./sandbox.ts";
 
@@ -118,6 +119,7 @@ else {
         dataDir: dataDir(),
         browser: browser.driver,
         screen: createRemote(trayMenu),
+        hands: createHands(() => win, dataDir),
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
       ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] }); return r.filePaths[0] || null; });

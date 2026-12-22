@@ -87,6 +87,18 @@ Models can't touch it until you turn on **Let models use the browser**, beside t
 
 LocAI judges a button by its words and its form. That is good but not perfect, so watch anything that matters. Small models also misread pages.
 
+## The screen, mouse and keyboard
+
+On Windows a model can use any program the way you do. It reads what a window shows as a numbered list, then clicks, types, presses keys and scrolls. Because it works from that list, models that can't see pictures can do it too. Models that can see also get a picture of the window.
+
+It is off at first. Give models the **Whole computer** under **Access**, then turn on **Let models use the screen, mouse and keyboard**. Agents with limits of their own have the same switch.
+
+- LocAI asks before the first click or entry. You can allow the ordinary ones for the whole answer. It asks every time before a click that may buy, send or delete something, before Enter or Delete, and before typing into a password box. If you set **Ask me first** to never, it doesn't ask at all.
+- A bar at the bottom of the screen says who is using the computer. **Stop** on it ends the answer at once. LocAI's window moves aside meanwhile and comes back for questions and at the end.
+- Hidden passwords are never read, and a model can't click or type in LocAI itself.
+- It can't use programs that run as administrator, the sign-in screen or Windows' questions about administrator rights. Some games and older programs don't say what is in their windows.
+- Small models misread windows and click the wrong thing. For files and commands the other tools are quicker and safer.
+
 ## Agents
 
 An agent is a model with a job that lasts. You name it, write its instructions and pick its model on the **Agents** page. After that you can chat with it, give it work to do alone, or set up tasks that repeat.

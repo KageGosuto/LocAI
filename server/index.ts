@@ -13,19 +13,21 @@ import { killAll, childPids } from "./jobs.ts";
 import { closeLink, cutLink, linkState, openLink, type ScreenSource } from "./link.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
+import { openHands, type Hands } from "./screen-tools.ts";
 import { setPrinter } from "./office.ts";
 import { setSealed, type SafeRunner } from "./sandbox.ts";
 import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; desk?: Desk & { children?(pids: number[]): void } }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; desk?: Desk & { children?(pids: number[]): void } }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
   setSealed(o.sealed, path.join(here, "pyodide"));
   restoreDownloads();
   openBrowser(o.browser);
+  openHands(o.hands);
   if (o.desk?.children) bus.on("children", () => o.desk!.children!(childPids()));
   startAgents(o.notify, o.desk);
   const token = o.token || randomBytes(24).toString("hex");

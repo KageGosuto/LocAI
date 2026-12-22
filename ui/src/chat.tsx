@@ -112,7 +112,7 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
     {p.media?.length > 0 && <Shown list={p.media} />}
     {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
-    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.kind === "screen" ? "Doesn't ask again for ordinary clicks and typing until this answer ends" : p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
     {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
   </div>;
 }
