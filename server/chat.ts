@@ -40,6 +40,9 @@ export interface Host {
   /** Whether it has ever used this computer's files. What it learned there can outlive one chat. */
   private(): boolean;
   touched(): void;
+  /** The sites it has read in the browser. What it learned there can outlive one chat too. */
+  sites(): string[];
+  sawSites(hosts: string[]): void;
 }
 let hostFor: (chat: any) => Host | undefined = () => undefined;
 export const setHosts = (f: typeof hostFor) => { hostFor = f; };
@@ -303,7 +306,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const wish = history.findLast((m) => m.role === "user")?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ") || "";
     const skill = settings().autoSkills ? skillTool(fitting(wish).filter((s) => !known.has(s.id))) : [];
     const sawFiles = () => !!host?.private() || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p)));
-    const sawPages = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
+    const sawPages = () => !!host?.sites().length || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds. An agent keeps to the limit it was given.
     const most = () => (answer.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")) && !host ? 80 : limit);
     for (let round = 0; round < most(); round++) {
@@ -338,7 +341,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
       if (!res.calls.length) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles()), model, host);
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, host);
       store();
       if (round === most() - 1) answer.meta.error = `The model reached the limit of ${most()} rounds of tool use.`;
     }
@@ -358,10 +361,10 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
 }
 
 /** What the chat has read so far, for deciding whether an address or a form could carry something private away. */
-function whatIsKnown(msgs: Message[], files: boolean): Known {
+function whatIsKnown(msgs: Message[], files: boolean, before: string[] = []): Known {
   const results = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.result ? [p.result] : [])));
   const said = msgs.flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) : []));
-  return { files, hosts: [...new Set(results.flatMap(pageHosts))], text: [...said, ...results].join("\n") };
+  return { files, hosts: [...new Set([...before, ...results.flatMap(pageHosts)])], text: [...said, ...results].join("\n") };
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
@@ -380,7 +383,16 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     const again = answer.parts.filter((x) => x !== p && x.type === "tool" && x.name === p.name && x.args === p.args && x.status === "failed").length;
     if (again >= 2) throw new AppError("This exact call has failed twice already, so it wasn't tried again. Use another tool, change the details, or tell the user what went wrong.");
     let detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
-    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold: (on) => { run.held = on; }, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); },
+    // Nobody may be there to hand the browser back to an agent, so it stops waiting after a while.
+    const gone = new AbortController(), alive = host ? AbortSignal.any([run.ctl.signal, gone.signal]) : run.ctl.signal;
+    let wait: NodeJS.Timeout | undefined;
+    const hold = (on: boolean) => {
+      run.held = on;
+      clearTimeout(wait);
+      if (on && host?.patience) (wait = setTimeout(() => gone.abort(new AppError("The user didn't hand the browser back in time. Leave this step and say in your report what still needs them.")), host.patience * 60000)).unref();
+      if (host) announce("agents");
+    };
+    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, note: (text) => { p.note = text || note; show(); },
       attach: (m) => { (p.media ??= []).push(m); show(); },
       find: (q) => searchTools(specs, q, run.opened),
       ask: (q) => new Promise<Reply>((yes, no) => {
@@ -394,7 +406,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       write: async (messages, max) => ({ text: (await stream({ model, messages, sampling: { max_tokens: max }, signal: run.ctl.signal }, () => {})).text, model: refName(model) }),
     };
     let note = "";
-    const plan = t.kind === "browse" ? await guarded("browser", run.ctl.signal, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
+    const plan = t.kind === "browse" ? await guarded("browser", alive, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
     p.note = note = plan ? plan.note : preview(t, args);
     if (plan) { ctx.plan = plan; p.label = plan.label; p.once = plan.once; p.rest = plan.key; detail = plan.log; }
     if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, private_) && !run.allowed.has(t.name)) {
@@ -420,6 +432,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       p.result = await runTool(t, args, ctx);
       logAccess(run.chat, t.label, detail, "Done", host?.id);
       if (seesComputer(t)) host?.touched();
+      if (t.kind === "browse") host?.sawSites(pageHosts(p.result));
     } catch (e) { logAccess(run.chat, t.label, detail, errText(e), host?.id); throw e; } finally { p.note = note; run.held = false; }
     p.status = "done";
   } catch (e) {

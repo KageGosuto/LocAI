@@ -55,7 +55,7 @@ function Root() {
   useEffect(() => { const f = () => setRoute(parse()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const agents = useData<any>("agents", ["agents"]).data?.agents;
   // What is waiting for the person: questions first, then reports they haven't opened.
-  const news = agents?.reduce((n: number, a: any) => n + a.asking.length + a.unseen + a.suggested, 0) || 0;
+  const news = agents?.reduce((n: number, a: any) => n + a.asking.length + a.going.filter((g: any) => g.held).length + a.unseen + a.suggested, 0) || 0;
   const go = useCallback((page: string, arg = "") => { location.hash = `/${page}${arg ? `/${arg}` : ""}`; }, []);
   const theme = status?.settings.theme;
   useEffect(() => { if (theme) document.documentElement.dataset.theme = theme; }, [theme]);

@@ -15,12 +15,12 @@ export interface AgentConfig {
 }
 export type Schedule = { kind: "hand" } | { kind: "once"; at: number } | { kind: "every"; minutes: number } | { kind: "days"; days: number[]; time: string };
 export interface Notice { title: string; text: string; agent: string }
-interface Agent { id: string; name: string; config: AgentConfig; paused: boolean; private: boolean; fresh: number; created: number }
+interface Agent { id: string; name: string; config: AgentConfig; paused: boolean; private: boolean; fresh: number; sites: string[]; created: number }
 interface Task { id: string; agent: string; title: string; prompt: string; schedule: Schedule; persist: boolean; late: boolean; active: boolean; suggested: boolean; next: number | null }
 interface Work { id: number; agent: string; task: string | null; title: string; prompt: string; persist: number; chat: string | null; status: "queued" | "running" | "done" | "failed" | "stopped" | "missed"; report: string | null; seen: number; created: number; started: number | null; finished: number | null }
 
 const defaults: AgentConfig = { role: "", model: "", face: 0, tone: 0, collections: [], access: null, rounds: 40, minutes: 30, patience: 60, notify: true };
-const asAgent = (r: any): Agent => ({ ...r, paused: !!r.paused, private: !!r.private, config: { ...defaults, ...JSON.parse(r.config) } });
+const asAgent = (r: any): Agent => ({ ...r, paused: !!r.paused, private: !!r.private, sites: JSON.parse(r.sites), config: { ...defaults, ...JSON.parse(r.config) } });
 const asTask = (r: any): Task => ({ ...r, schedule: JSON.parse(r.schedule), persist: !!r.persist, late: !!r.late, active: !!r.active, suggested: !!r.suggested });
 const findAgent = (id: string) => { const r = db.prepare("SELECT * FROM agents WHERE id=?").get(id); return r ? asAgent(r) : null; };
 const getAgent = (id: string) => { const a = findAgent(id); if (!a) throw notFound("That agent"); return a; };
@@ -113,6 +113,8 @@ function host(chat: any): Host | undefined {
     use: (name, args) => use(a.id, name, args, now),
     private: () => !!findAgent(a.id)?.private,
     touched: () => void db.prepare("UPDATE agents SET private=1 WHERE id=?").run(a.id),
+    sites: () => findAgent(a.id)?.sites || [],
+    sawSites: (hosts) => { const was = findAgent(a.id)?.sites || [], all = [...new Set([...was, ...hosts])].slice(0, 50); if (all.length > was.length) db.prepare("UPDATE agents SET sites=? WHERE id=?").run(JSON.stringify(all), a.id); },
     system: () => {
       const kept = notes(a.id);
       return [
@@ -164,13 +166,15 @@ async function execute(w: Work) {
   live.set(chat, me);
   db.prepare("UPDATE agent_runs SET status='running', chat=?, started=? WHERE id=?").run(chat, Date.now(), w.id);
   changed();
-  let used = 0, asked: unknown;
+  let used = 0, asked: unknown, held = false;
   // Time spent waiting for the person doesn't count.
   const clock = setInterval(() => {
     const r = runOf(chat);
     if (r?.asking && r.asking !== asked) { tell(findAgent(a.id), `${a.name} needs your OK`, `${r.asking.label}. ${r.asking.note || ""}`); pump(); }
     asked = r?.asking;
-    if (r?.held) pump();
+    if (r?.held && !held) tell(findAgent(a.id), `${a.name} is waiting for you in the browser`, "Do the step it asks for there, then hand the tab back.");
+    held = !!r?.held;
+    if (held) pump();
     if (!waits(r) && ++used > a.config.minutes * 60) { me.why = `Stopped at the limit of ${a.config.minutes} minutes.`; r?.ctl.abort(); }
   }, 1000);
   let status: Work["status"] = "done", report = "";
@@ -237,7 +241,7 @@ function stopAll(agent: string, why: string) {
 }
 function state(a: Agent) {
   const chats = db.prepare("SELECT id,title FROM chats WHERE agent=?").all(a.id) as { id: string; title: string }[];
-  const going = chats.flatMap((c) => { const r = runOf(c.id); return r ? [{ chat: c.id, title: c.title, run: r.id, asking: r.asking && { ...r.asking } }] : []; });
+  const going = chats.flatMap((c) => { const r = runOf(c.id); return r ? [{ chat: c.id, title: c.title, run: r.id, held: !!r.held, asking: r.asking && { ...r.asking } }] : []; });
   const one = (sql: string) => db.prepare(sql).get(a.id) as any;
   return {
     ...a, going, asking: going.filter((g) => g.asking), unseen: one("SELECT COUNT(*) n FROM agent_runs WHERE agent=? AND seen=0 AND status IN ('done','failed','missed')").n as number,
@@ -339,7 +343,7 @@ export function deleteNote(id: string, note: number) { db.prepare("DELETE FROM a
 export function clearNotes(id: string) {
   getAgent(id);
   db.prepare("DELETE FROM agent_notes WHERE agent=?").run(id);
-  db.prepare("UPDATE agents SET private=0, fresh=? WHERE id=?").run(Date.now(), id);
+  db.prepare("UPDATE agents SET private=0, sites='[]', fresh=? WHERE id=?").run(Date.now(), id);
   changed();
 }
 const findTask = (agent: string, id: string) => { const r = db.prepare("SELECT * FROM agent_tasks WHERE id=? AND agent=?").get(id, agent); if (!r) throw notFound("That task"); return asTask(r); };

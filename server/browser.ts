@@ -219,13 +219,14 @@ export async function clearBrowser() { db.exec("DELETE FROM browser_history"); a
 
 // What a chat does.
 export const ofChat = (chat: string) => [...tabs.values()].filter((t) => t.shared && t.chat === chat);
-const unclaimed = () => [...tabs.values()].filter((t) => t.shared && !t.chat);
-export const sharedCount = (chat: string) => ofChat(chat).length + unclaimed().length;
+/** Tabs shared with whichever chat needs one. An agent works unwatched, so it gets only tabs handed to its own chat. */
+const unclaimed = (chat: string) => (db.prepare("SELECT 1 FROM chats WHERE id=? AND agent IS NOT NULL").get(chat) ? [] : [...tabs.values()].filter((t) => t.shared && !t.chat));
+export const sharedCount = (chat: string) => ofChat(chat).length + unclaimed(chat).length;
 /** The tab a chat is working in. A tab the person handed over goes to the first chat that uses it. */
 export function chatTab(chat: string, run: string) {
   const mine = ofChat(chat);
   let t = tabs.get(current.get(chat) || "");
-  if (!t || !mine.includes(t)) t = unclaimed()[0] || mine.at(-1);
+  if (!t || !mine.includes(t)) t = unclaimed(chat)[0] || mine.at(-1);
   if (t) { current.set(chat, t.id); update(t, { chat, run }); }
   return t;
 }
@@ -239,7 +240,7 @@ export function chatOpens(chat: string, run: string) {
   return t;
 }
 export function chatPicks(chat: string, run: string, id: string) { const t = getTab(id); current.set(chat, id); update(t, { chat, run }); return t; }
-export const chatTabs = (chat: string) => [...ofChat(chat), ...unclaimed()];
+export const chatTabs = (chat: string) => [...ofChat(chat), ...unclaimed(chat)];
 
 /** Waits while the person has the tab. */
 export async function turn(t: Tab, signal: AbortSignal, note?: (s: string) => void, hold?: (on: boolean) => void): Promise<boolean> {

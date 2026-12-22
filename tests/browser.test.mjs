@@ -193,3 +193,26 @@ it("the browser opens beside a chat and shows the question there", async () => {
   await win.getByRole("button", { name: "Decline" }).click();
   await win.waitForSelector(".tool.declined"); assert.equal(posted.length, n);
 });
+it("an agent keeps what it read in the browser private, leaves other chats' tabs alone and doesn't wait for ever", async () => {
+  await api("PATCH", "settings", { browserAccess: true, accessAsk: "changes" });
+  const own = { access: "off", accessFolders: [], accessAsk: "commands", webAccess: false, browserAccess: true, mcpAsk: true, mcp: false };
+  const { id } = await api("POST", "agents", { name: "Scout", config: { model: ref, role: "Look around.", access: own } });
+  const about = () => api("GET", `agents/${id}`), work = (text) => api("POST", `agents/${id}/work`, { text }), ended = (n) => until(async () => { const a = await about(); return a.runs.filter((r) => r.finished).length >= n && a; }, "the agent", 30000);
+  const last = async (a) => (await api("GET", `chats/${a.runs[0].chat}`)).messages.flatMap((m) => m.parts).filter((p) => p.type === "tool");
+  // A tab shared with any chat isn't for an agent that works unwatched.
+  const t = await api("POST", "browser/tabs", { text: "http://shop.test/" }); await api("POST", `browser/tabs/${t.id}`, { do: "give" });
+  await work(call("browse_read")); assert.match((await last(await ended(1)))[0].result, /No page is open/);
+  assert.equal((await state()).tabs.find((x) => x.id === t.id).chat, ""); await api("DELETE", `browser/tabs/${t.id}`);
+  await work(call("browse_open", { url: "http://shop.test/" })); assert.equal((await last(await ended(2)))[0].status, "done"); assert.deepEqual((await about()).sites, ["shop.test"]);
+  // A later task has a new chat, but the agent may remember the page.
+  await work([call("browse_open", { url: "http://other.test/" }), call("browse_type", { ref: 1, text: "from the shop" })].join("\n"));
+  const a = await until(async () => { const x = await about(); return x.asking.length && x; }, "the question");
+  await api("POST", `runs/${a.asking[0].run}/approve`, { call: a.asking[0].asking.id, ok: false }); assert.equal((await last(await ended(3)))[1].status, "declined");
+  await api("DELETE", `agents/${id}/notes`); assert.deepEqual((await about()).sites, []);
+  const { DatabaseSync } = await import("node:sqlite"), db = new DatabaseSync(path.join(root, "data", "locai.db"));
+  db.prepare("UPDATE agents SET config=json_set(config,'$.patience',0.05) WHERE id=?").run(id); db.close();
+  await work([call("browse_open", { url: "http://shop.test/" }), call("browse_handoff", { request: "Sign in" })].join("\n"));
+  await until(async () => (await about()).going[0]?.held, "it to wait");
+  const [, h] = await last(await ended(4)); assert.equal(h.status, "failed"); assert.match(h.result, /didn't hand the browser back/); assert.ok(!(await about()).going.length);
+  await api("DELETE", `agents/${id}`);
+});
