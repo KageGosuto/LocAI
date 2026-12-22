@@ -137,9 +137,14 @@ export const program = new Program("godot", "Godot", {
 export const openGame = () => (now?.up ? now.game : null);
 
 /** Adds LocAI's part to a project and turns it on. It stays idle when somebody opens the project without LocAI. */
-function prepare(folder: string) {
+export function prepare(folder: string) {
   const to = path.join(folder, "addons", "locai");
   copy(parts("bridge"), to);
+  // Without this file Godot makes help pages for the game's scripts as it opens, on two threads that wait for each other. In a
+  // small game the first can finish before Godot has noted it down, and then all of Godot ends without a word (code 0xC000001D,
+  // https://github.com/godotengine/godot/issues/123273). An empty list of pages takes the other way, which has one thread.
+  const pages = path.join(folder, ".godot", "editor", "editor_script_doc_cache.res");
+  if (!fs.existsSync(pages)) { fs.mkdirSync(path.dirname(pages), { recursive: true }); fs.writeFileSync(pages, fs.readFileSync(parts("no-docs.res"))); }
   const file = path.join(folder, "project.godot"), text = fs.readFileSync(file, "utf8"), line = "res://addons/locai/plugin.cfg";
   if (text.includes(line)) return;
   const has = /^enabled=PackedStringArray\((.*)\)$/m.exec(text);
@@ -193,10 +198,11 @@ async function launch(g: Game) {
     throw e;
   } finally { door.close(); }
   child.once("exit", (code) => {
-    for (const f of me.asked.values()) f.no(new AppError("Godot was closed."));
+    const why = me.closing || code === 0 ? "" : `Godot stopped unexpectedly (code ${code}). Open the game again to go on.`;
+    for (const f of me.asked.values()) f.no(new AppError(why || "Godot was closed."));
     if (now !== me) return;
     now = null;
-    program.ended(me.closing || code === 0 ? "" : `Godot stopped unexpectedly (code ${code}). Open the game again to go on.`);
+    program.ended(why);
   });
   program.update({ running: true, starting: false, doing: "" });
   if (program.watched) await ask({ do: "watch", on: true });
