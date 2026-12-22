@@ -1,6 +1,6 @@
 # LocAI
 
-Run, compare and fine-tune language models on your own computer, and make pictures, video, speech, music and sound effects there too. Everything stays there: LocAI has no cloud models, no accounts and no paid features.
+Run, compare and fine-tune language models on your own computer, and make pictures, video, speech, music and sound effects there too. The models run only there: LocAI has no cloud models, no accounts and no paid features.
 
 Created by **Shaun Rustage**. Free and open source under the [MIT license](LICENSE).
 
@@ -24,7 +24,7 @@ Training sets up its own Python the first time, which is a download of several g
 - **A link** to a `.gguf` file or to a model's page
 - **Files you already have**, including those from LM Studio, Ollama and the Hugging Face cache
 
-LocAI goes online for models and the parts it needs to run them. Web search, page reading and the browser for models are off until you turn them on.
+LocAI goes online for models and the parts it needs to run them. Web search, page reading, online tool servers and the browser for models are off until you turn them on.
 
 ## Make pictures, video and sound
 
@@ -37,8 +37,25 @@ Open **Create**, choose a kind and get a model. Every model shows its license, i
 | Speech | Kokoro 82M (seven languages), Qwen3 TTS VoiceDesign (describe a voice) | Kokoro takes seconds |
 | Music | ACE-Step 1.5 Turbo, with or without singing | Minutes for a short piece |
 | Sound effects | MOSS-SoundEffect v2 | Minutes |
+| Speech to text | Parakeet TDT 0.6B v3 (25 European languages), Qwen3 ASR 0.6B (30 languages) | Both run on the processor |
 
 Clips are silent and up to five seconds long. LocAI can't copy a real person's voice. Chat models can make all of these as well, and you can turn that off on the **Access** page.
+
+## What models can do in a chat
+
+- **Several models at once**: add models at the top of a chat, tick who answers next, or have one reply to another. They share the same history.
+- **Files**: attach documents, pictures, tables and recordings. Models can make Word, Excel, PowerPoint and PDF files.
+- **Code**: Python runs in a sealed space without your files or the internet, at every access level.
+- **Charts, diagrams and pages**: drawn in the chat or in a panel beside it.
+- **Research**: the button beside the message box searches the web, reads up to ten pages and writes a report with its sources. It needs web access.
+- **Memory and projects**: a model can remember what you ask it to, and a project keeps chats, documents and instructions together. You can read and remove every note, or turn memory off.
+- **Speech**: dictate a message, turn a recording into text, or have an answer read aloud.
+- **Skills**: type `/` to pick from 42 sets of instructions, or add your own. Skills in the `SKILL.md` format from GitHub, a zip or a folder also load.
+- **Tool servers (MCP)**: the **Tools** page has about 50 to add and searches the public list. Some are online services, are marked so, and may need an account with that service.
+
+For web searches you can choose DuckDuckGo, Brave Search, Tavily, Exa or your own SearXNG server. Keys stay on your computer.
+
+Tools work with models that weren't trained to use them too, but bigger models do better. The model list marks which ones were trained for it.
 
 ## What a model may do on your computer
 
@@ -46,7 +63,7 @@ You choose the level beside the message box. It applies to every chat, and lower
 
 | Level | What models can do |
 |---|---|
-| No access (default) | Chat only |
+| No access (default) | Chat, sealed code and your attachments |
 | Read chosen folders | List, search and open files in folders you pick |
 | Change chosen folders | Also create, edit, move and delete there |
 | Whole computer | Also reach other files, run commands and run Python |
@@ -76,7 +93,7 @@ An agent is a model with a job that lasts. You name it, write its instructions a
 - **Work**: one piece runs at a time. When something needs your OK, the question waits on the Agents page and the next agent carries on. If you don't answer in time, it goes on without that step.
 - **Control**: every step and report is kept, and you can stop one piece of work, pause one agent or pause them all.
 
-Tasks run while LocAI is running, also with its window closed. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
+Tasks run while LocAI is running, also with its window closed. Small models sometimes stop early on long jobs, so check the report. Of the small ones tested, `granite4:3b` finished the most. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
 
 ## Work on the code
 

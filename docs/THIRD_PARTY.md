@@ -4,6 +4,8 @@ LocAI is built on the open-source libraries below. Electron and Chromium carry t
 
 These are not included. LocAI downloads them only when you use the feature that needs them: llama.cpp (MIT), stable-diffusion.cpp (MIT), audio.cpp (Apache-2.0), eSpeak NG (GPL-3.0, a separate library that audio.cpp loads for speech), uv (Apache-2.0 or MIT), the libraries that models import in the sealed Python, such as NumPy, pandas and Matplotlib (each under its own open license), and the Python packages for training, including unsloth (Apache-2.0), Transformers, PEFT and PyTorch.
 
+The models on the Create page are downloaded too, and each shows its license there. One asks for credit: Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), converted to another file format.
+
 ## @fontsource-variable/jetbrains-mono 5.3.1
 
 OFL-1.1

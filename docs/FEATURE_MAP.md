@@ -1,17 +1,17 @@
 # Unsloth Desktop feature map and LocAI coverage
 
-LocAI 0.2 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It doesn't yet cover speech to text, deep research or characters.
+LocAI 0.3 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It doesn't yet cover speech to text, deep research or characters.
 
 This map comes from reading Unsloth's public repository at commit [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060) and its [Desktop](https://unsloth.ai/docs/desktop) and [Studio](https://unsloth.ai/docs/new/studio) documentation, on 22 December 2026. LocAI's code, screens, text and icon were written from scratch. None of Unsloth's Studio code, which is under AGPL-3.0, was copied.
 
 ## Coverage
 
-| Area | Unsloth Desktop | LocAI 0.2 | Missing in LocAI |
+| Area | Unsloth Desktop | LocAI 0.3 | Missing in LocAI |
 |---|---|---|---|
 | Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac | Other engines, NPU, manual split across cards |
 | Find and manage models | Hugging Face browser, local folders, other apps' models | Yes, with resume and checksum. Sources are Hugging Face, GitHub, the Ollama library, links and files. Also finds Ollama, LM Studio and Hugging Face cache models | Model cards, trending lists |
-| Chat | Branches, thinking, files, images in, presets, projects, memory | Mostly | Projects, memory outside agents, long-chat summarizing, canvas |
-| Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, Python, commands, web search, page reading, MCP | Skills, computer use |
+| Chat | Branches, thinking, files, images in, presets, projects, memory | Yes, with projects, memory, a panel beside the chat and several models in one chat | Summarizing long chats |
+| Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, sealed and full Python, commands, web search with five services, page reading, Office and PDF files, charts, 42 skills, MCP servers on the computer and online | Computer use |
 | Computer access | Operating system sandbox | Four levels the person chooses, limited to chosen folders below the last one. Asks first, and keeps a history | A sandbox for programs |
 | Compare models | Yes | Two side by side | More than two |
 | Documents (RAG) | Yes | Yes, by keyword search | Search by meaning, scanned PDFs |
@@ -22,8 +22,8 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Export | GGUF, merged weights, adapter, upload to Hugging Face | GGUF in eight sizes, merged weights, adapter | Hugging Face upload, compressed formats for vLLM |
 | API and cloud models | Both | Left out on purpose | |
 | Images and video | Create and edit | Create and edit pictures, short clips from words or a picture | Other models, editing part of a picture, sound in video |
-| Audio | Speech to text, text to speech, voices, music | Text to speech, voices from a description, music, sound effects | Speech to text. Voice cloning is left out on purpose |
-| Research and browser | Deep research, built-in browser | A Chromium browser shared by the person and their models | Deep research |
+| Audio | Speech to text, text to speech, voices, music | Speech to text, dictation, text to speech, voices from a description, music, sound effects | Voice cloning is left out on purpose |
+| Research and browser | Deep research, built-in browser | Research with a cited report, and a Chromium browser shared by the person and their models | |
 | Scheduled tasks | Yes | Yes, by agents that keep a memory and have access limits of their own | Starting on events other than a time |
 | Characters, translation, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |
@@ -56,11 +56,11 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 
 ## What has been tested
 
-Tested on Linux without a graphics card: 13 unit tests, 17 server tests that include every access level and attempts to get around them, and a click-through of the pages. A tiny model was also downloaded from a stand-in for Hugging Face, trained, exported to GGUF, and answered correctly in chat with the real llama.cpp. The packaged Linux build starts and closes cleanly.
+Every change runs over 100 tests on Linux and on a Windows machine at GitHub, where the finished installer is also installed and opened. Real models from several families then do jobs with the tools, make pictures and sound, and work as agents, all without a graphics card.
 
 Not tested yet:
 
-- The Windows build on a real Windows PC
-- Chatting or training on a graphics card, including QLoRA and the Unsloth trainer
-- The automatic Python setup, and downloads from the real Hugging Face and Ollama library
-- Web search against the live search page
+- A person's own Windows PC
+- Chatting, making video or training on a graphics card, including QLoRA and the Unsloth trainer
+- Search services with a real key, and signing in to a real online tool server
+- Office files opened in Microsoft Office

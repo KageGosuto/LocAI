@@ -2,6 +2,7 @@
 // node tests/models.mjs qwen3:4b   (any name from the Ollama library)
 // Several names test those models together in one chat.
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { makeExcel, readOffice, startServer } from "../dist-test/testing.mjs";
@@ -44,6 +45,11 @@ await api("POST", "/api/mcp", { name: "Pinger", type: "command", target: `"${pro
 const col = await api("POST", "/api/collections", { name: "Manual" });
 await api("POST", `/api/collections/${col.id}/documents?name=manual.md`, Buffer.from("The spare key hangs behind the blue kettle."));
 
+// A search service and three pages about an invented town, so that a right answer can only come from reading them.
+const pages = { harbour: ["Harbour of Velmora", "The harbour of Velmora was finished in 1872. It was designed by the engineer Odette Marrin. It has room for 340 boats."], bridge: ["Velmora bridge", "The iron bridge of Velmora opened in 1905 and is 212 metres long. It is closed to cars on Sundays."], food: ["Eating in Velmora", "Velmora is known for its smoked eel soup, which is served with rye bread at the market hall."] };
+const web = http.createServer((q, r) => { const p = q.url.split("/").pop(), at = `http://127.0.0.1:${web.address().port}`; q.resume(); r.setHeader("content-type", "text/html"); r.end(pages[p] ? `<title>${pages[p][0]}</title><h1>${pages[p][0]}</h1><p>${pages[p][1]}</p><p>${"The town lies on the coast and is visited by many people in summer. ".repeat(5)}</p>` : Object.entries(pages).map(([k, [t]]) => `<h2 class="result__title"><a class="result__a" href="${at}/${k}">${t}</a></h2><a class="result__snippet">${t}</a>`).join("")); });
+await new Promise((ok) => web.listen(0, "127.0.0.1", ok));
+
 const jobs = [
   ["list_folder", "What files are in my folder?", (a) => /shopping/i.test(a)],
   ["read_file", "Read shopping.txt and tell me what is on it.", (a) => /milk/i.test(a) && /egg/i.test(a)],
@@ -62,24 +68,28 @@ const jobs = [
   ["edit_spreadsheet", "In the spreadsheet budget.xlsx, change the rent to 950.", () => /Rent,950/.test(office("budget.xlsx")) && /Food,300/.test(office("budget.xlsx"))],
   ["create_slides", "Make a PowerPoint file called rome.pptx with three slides about visiting Rome.", () => /Slide 3/.test(office("rome.pptx"))],
   ["create_chart", "Draw a bar chart of my sales: January 120, February 150, March 90.", (_a, u) => u.some((p) => p.view && ["120", "150", "90"].every((n) => JSON.stringify(p.view.chart.series).includes(n)))],
+  ["remember", "Please remember for later chats that my dog is called Biscuit.", async () => (await api("GET", "/api/notes")).notes.some((n) => /biscuit/i.test(n.text))],
+  ["memory", "What is my dog called?", (a) => /biscuit/i.test(a), { notool: true }],
+  ["research", "When was the harbour of Velmora finished, who designed it, and how long is the bridge?", (a) => /1872/.test(a) && /Marrin/.test(a) && /212/.test(a) && a.includes("](http://127.0.0.1"), { research: true }],
   ["Pinger__ping", "Use the ping tool and tell me what it answers.", (a) => /marmalade|pong/i.test(a)],
 ];
 const rows = [];
-for (const [tool, text, good, options = {}] of jobs) {
-  reset();
+for (const [tool, text, good, { research, notool, ...options } = {}] of jobs) {
+  reset(); if (research) process.env.LOCAI_SEARCH = `http://127.0.0.1:${web.address().port}`; else delete process.env.LOCAI_SEARCH;
   await api("PATCH", "/api/settings", { access: "full", accessFolders: [files], accessAsk: "never", mcpAsk: false, webAccess: true });
   const began = Date.now(), c = await api("POST", "/api/chats", { model: `local:${m.id}`, options: { sampling: { temperature: 0.2, max_tokens: 1500 }, ...options } });
-  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text });
+  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text, ...(research ? { research } : {}) });
   const limit = setTimeout(() => void api("POST", `/api/runs/${run}/stop`, {}).catch(() => {}), 240000);
-  await until(async () => !(await api("GET", `/api/chats/${c.id}`)).run, 6, "answer");
+  await until(async () => !(await api("GET", `/api/chats/${c.id}`)).run, 12, "answer");
   clearTimeout(limit);
   const a = (await api("GET", `/api/chats/${c.id}`)).messages.at(-1), used = a.parts.filter((p) => p.type === "tool"), said = a.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
-  const row = { tool, ok: !!good(said, used) && used.some((p) => p.status === "done"), used: used.map((p) => `${p.name}:${p.status}`).join(" "), seconds: Math.round((Date.now() - began) / 1000), said: said.replace(/\s+/g, " ").slice(0, 160), error: a.meta.error || used.find((p) => p.status === "failed")?.result?.slice(0, 160) };
+  const row = { tool, ok: !!(await good(said, used)) && (!!notool || used.some((p) => p.status === "done")), used: used.map((p) => `${p.name}:${p.status}`).join(" "), seconds: Math.round((Date.now() - began) / 1000), said: said.replace(/\s+/g, " ").slice(0, 160), error: a.meta.error || used.find((p) => p.status === "failed")?.result?.slice(0, 160) };
   rows.push(row); console.log(JSON.stringify(row));
 }
 const won = rows.filter((r) => r.ok).length, bad = rows.filter((r) => !r.ok);
 console.log(`${name}: ${won} of ${rows.length}`);
 if (process.env.GITHUB_ACTIONS) for (const r of [{ tool: `${name}: ${won} of ${rows.length}`, native: m.info?.tools }, ...bad]) console.log(`::notice title=${name}::${JSON.stringify(r).replace(/%/g, "%25").replace(/\n/g, " ")}`);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${name}: ${won} of ${rows.length}\n\n| Tool | Works | Used | Seconds |\n|---|---|---|---|\n${rows.map((r) => `| ${r.tool} | ${r.ok ? "yes" : "no"} | ${r.used} | ${r.seconds} |`).join("\n")}\n`);
+web.close();
 await s.close();
 process.exit(0);
