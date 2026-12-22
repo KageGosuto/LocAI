@@ -90,9 +90,9 @@ Section Uninstall
   Call un.Closed
   Delete "$SMPROGRAMS\LocAI.lnk"
   Delete "$DESKTOP\LocAI.lnk"
-  RMDir /r "$INSTDIR"
-  DeleteRegKey HKCU "${KEY}"
-  ; The entry that starts LocAI at sign-in, and what Windows noted about it.
+  ; The entry that starts LocAI at sign-in, and what Windows noted about it. It goes before the large folders, which take a moment.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LocAI"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "LocAI"
+  RMDir /r "$INSTDIR"
+  DeleteRegKey HKCU "${KEY}"
 SectionEnd

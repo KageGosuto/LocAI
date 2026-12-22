@@ -47,7 +47,7 @@ await start(); assert.ok(value(approved).endsWith(no), "a no in Windows' own set
 await new Promise((r) => setTimeout(r, 6000)); assert.equal(main(), undefined, "after a normal end it stays closed");
 const leaving = Date.now(), remove = fs.readdirSync(at).find((f) => /^uninst.*\.exe$/i.test(f));
 execFileSync(path.join(at, remove), ["/S"], { stdio: "inherit" });
-await wait(() => !fs.existsSync(exe), 120, "removal"); took("Removed", leaving);
+await wait(() => !fs.existsSync(at), 180, "removal"); took("Removed", leaving);
 assert.equal(value(run), "", "nothing is left that starts LocAI");
 console.log("Installed, opened, brought back and removed.");
 process.exit();
