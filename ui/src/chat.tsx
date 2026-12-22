@@ -1,5 +1,5 @@
 import { Aloud, Dictate, hear, isSound } from "./listen";
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Telescope, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DataChart } from "./datachart";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
@@ -159,7 +159,7 @@ export function ChatPage() {
   const addSkill = (k: any) => { setPicked((x) => (x.some((y) => y.id === k.id) ? x : [...x, k].slice(-4))); setText((t) => t.replace(/^\/\S*$/, "")); };
   const pick = useSkillPick(text.match(/^\/(\S*)$/)?.[1] ?? null, addSkill);
   useEffect(() => { const id = sessionStorage.getItem("skill"), k = id && pick.all.find((x) => x.id === id); if (k) { sessionStorage.removeItem("skill"); addSkill(k); } }, [pick.all]);
-  const [run, setRun] = useState("");
+  const [run, setRun] = useState(""), [study, setStudy] = useState(false);
   const [panel, setPanel] = useState(false);
   const [web, setWeb] = useState(false);
   const [piece, setPiece] = useState<Piece | null>(null), writing = useRef<HTMLTextAreaElement>(null);
@@ -238,8 +238,8 @@ export function ChatPage() {
       setChat(c);
       go("chat", id);
     } else { clearTimeout(save.current); await patch(`chats/${id}`, { options }); }
-    await post2(id, { text, attachments: files.map(({ preview, ...f }) => f), skills: picked.map((k) => k.id) });
-    setText(""); setFiles([]); setPicked([]);
+    await post2(id, { text, attachments: files.map(({ preview, ...f }) => f), skills: picked.map((k) => k.id), ...(study ? { research: true } : {}) });
+    setStudy(false); setText(""); setFiles([]); setPicked([]);
   });
 
   const path = useMemo(() => {
@@ -287,7 +287,7 @@ export function ChatPage() {
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
       <textarea ref={writing} rows={1} aria-label="Message" placeholder="Write a message, or / for a skill" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (pick.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
-        <SkillButton all={pick.all} add={addSkill} /><Dictate write={(t) => { setText((x) => (x.trim() ? `${x.trimEnd()} ${t}` : t)); writing.current?.focus(); }} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
+        <SkillButton all={pick.all} add={addSkill} /><Dictate write={(t) => { setText((x) => (x.trim() ? `${x.trimEnd()} ${t}` : t)); writing.current?.focus(); }} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}{!chat?.agent && <button type="button" className={`btn study ${study ? "on" : ""}`} aria-pressed={study} title="Searches, reads several pages and writes a report with its sources. This takes minutes." onClick={() => { if (!study && !status?.settings.webAccess) return toast("Research reads the web. Turn on web access first, with the button next to this one."); setStudy(!study); }}><Telescope size={15} />Research</button>}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
     {panel && !chat?.agent ? <Options o={options} set={setOptions} project={project} move={move} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}

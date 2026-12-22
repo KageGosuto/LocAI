@@ -49,6 +49,9 @@ if (process.argv.includes("--port")) {
     const calls = last.role === "user" ? [...text.matchAll(/^call (\w+) (.*)$/gm)] : [];
     const loop = j.tools?.length && j.messages.findLast((m) => m.role === "user")?.content.match?.(/^again and again call (\w+) (.*)$/m);
     if (loop) { send({ tool_calls: [{ index: 0, id: `c${n}`, function: { name: loop[1], arguments: loop[2] } }] }); send({}, "tool_calls"); }
+    else if (j.response_format?.json_schema.schema.properties.queries) send({ content: JSON.stringify({ queries: /Notes so far/.test(text) ? [] : ["loam soil", "clay soil"] }) });
+    else if (/^The request: [^]*<page>/.test(text)) send({ content: /cookie wall/.test(text) ? "NOTHING" : `This page says: ${text.match(/fact: ([^.]*)/)?.[1]}.` });
+    else if (/^Today is [^]*Write a report/.test(text)) send({ content: `Loam drains well [1]. Clay holds water [2, 9].\n\n## Sources\n[1] https://made.up` });
     else if (j.response_format) {
       const p = j.response_format.json_schema.schema.properties;
       send({ content: JSON.stringify(Object.fromEntries(Object.keys(p).map((k) => [k, k === "score" ? (/reject/i.test(text) ? 1 : 5) : `${k} for ${text.slice(0, 20)}`]))) });

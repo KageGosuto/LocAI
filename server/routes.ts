@@ -25,6 +25,7 @@ import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
+import * as search from "./search.ts";
 import * as memory from "./memory.ts";
 import * as skill from "./skills.ts";
 import { keepPage, sendPage } from "./pages.ts";
@@ -89,6 +90,8 @@ router
   .on("GET /api/chats/:id", (c) => chat.getChat(c.params.id))
   .on("PATCH /api/chats/:id", async (c) => chat.patchChat(c.params.id, await c.json()))
   .on("DELETE /api/chats/:id", (c) => chat.deleteChat(c.params.id))
+  .on("GET /api/searchers", () => search.searchChoices())
+  .on("PUT /api/searchers/:id/key", async (c) => search.saveSearchKey(c.params.id, (await c.json()).key))
   // Projects and memory
   .on("GET /api/projects", () => memory.listProjects())
   .on("POST /api/projects", async (c) => memory.saveProject(await c.json()))

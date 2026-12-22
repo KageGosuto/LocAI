@@ -1,4 +1,6 @@
 // Things a model can do during a chat. What is offered, asked about or refused follows the access the person chose.
+import { decode, searchWeb } from "./search.ts";
+export { decode, parseDuck } from "./search.ts";
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import net from "node:net";
@@ -126,10 +128,10 @@ export async function fetchPublic(address: string, signal: AbortSignal, hops = 5
   let url: URL;
   try { url = new URL(address); } catch { throw new AppError("That isn't a full web address."); }
   if (!/^https?:$/.test(url.protocol)) throw new AppError("Only http and https pages can be read.");
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (/^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) throw new AppError("Addresses on this computer or network are blocked.");
-  if (net.isIP(host) ? isPrivate(host) : !proxied() && (await dns.lookup(host, { all: true }).catch(() => { throw new AppError(`${host} can't be found.`); })).some((a) => isPrivate(a.address))) throw new AppError("Addresses on this computer or network are blocked.");
-  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]), headers: { "user-agent": "Mozilla/5.0 (compatible; LocAI/0.2)", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+  const host = url.hostname.replace(/^\[|\]$/g, ""), testing = !!process.env.LOCAI_SEARCH && url.origin === new URL(process.env.LOCAI_SEARCH).origin;
+  if (!testing && /^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) throw new AppError("Addresses on this computer or network are blocked.");
+  if (!testing && (net.isIP(host) ? isPrivate(host) : !proxied() && (await dns.lookup(host, { all: true }).catch(() => { throw new AppError(`${host} can't be found.`); })).some((a) => isPrivate(a.address)))) throw new AppError("Addresses on this computer or network are blocked.");
+  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]), headers: { "user-agent": "Mozilla/5.0 (compatible; LocAI)", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
   const next = res.headers.get("location");
   if (res.status >= 300 && res.status < 400 && next) {
     if (!hops) throw new AppError("The page redirects too many times.");
@@ -139,12 +141,6 @@ export async function fetchPublic(address: string, signal: AbortSignal, hops = 5
   return res;
 }
 
-const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”" };
-export const decode = (s: string) => s.replace(/&(#x?[\da-f]+|\w+);/gi, (m, e: string) => {
-  if (e[0] !== "#") return entities[e.toLowerCase()] ?? m;
-  const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1));
-  return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
-});
 export function htmlToText(html: string) {
   const main = html.match(/<(main|article)[\s>][\s\S]*<\/\1>/i)?.[0] || html;
   return decode(main.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style|noscript|svg|nav|footer|header|form|template)[\s>][\s\S]*?<\/\1>/gi, " ")
@@ -169,28 +165,8 @@ async function readPage(address: string, signal: AbortSignal) {
 async function webSearch(query: string, signal: AbortSignal) {
   const page = query.trim().match(/^(?:open |read |go to )?(https?:\/\/\S+)$/i)?.[1];
   if (page) return readPage(page, signal);
-  const own = settings().searchUrl.trim();
-  let hits: { title: string; url: string; text: string }[];
-  if (own) {
-    const u = new URL("search", own.endsWith("/") ? own : own + "/");
-    u.searchParams.set("q", query); u.searchParams.set("format", "json");
-    const res = await fetch(u, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
-    if (!res.ok) throw new AppError(`Your SearXNG server answered with error ${res.status}.`);
-    hits = ((await res.json()) as any).results.map((r: any) => ({ title: r.title, url: r.url, text: r.content || "" }));
-  } else {
-    const res = await fetch("https://html.duckduckgo.com/html/", { method: "POST", body: new URLSearchParams({ q: query }), headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LocAI/0.2" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
-    hits = parseDuck(await res.text());
-    if (!hits.length) throw new AppError("The search returned nothing. DuckDuckGo may be limiting requests, so try again shortly or set a SearXNG server in Settings.");
-  }
-  return hits.slice(0, 8).map((h, i) => `${i + 1}. ${h.title}\n${h.url}\n${h.text}`).join("\n\n");
-}
-export function parseDuck(html: string) {
-  const strip = (s = "") => decode(s.replace(/<[^>]+>/g, "")).trim();
-  return html.split(/class="result__title"/).slice(1).map((b) => {
-    const href = decode(b.match(/href="([^"]+)"/)?.[1] || "");
-    const target = new URL(href, "https://duckduckgo.com").searchParams.get("uddg") || href;
-    return { title: strip(b.match(/class="result__a"[^>]*>([\s\S]*?)<\/a>/)?.[1]), url: target, text: strip(b.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/)?.[1]) };
-  }).filter((h) => /^https?:/.test(h.url) && !/duckduckgo\.com\/y\.js/.test(h.url));
+  const { hits, from } = await searchWeb(query, signal);
+  return `${/only/.test(from) ? `These come from ${from}.\n\n` : ""}${hits.map((h, i) => `${i + 1}. ${h.title}\n${h.url}\n${h.text}`).join("\n\n")}`;
 }
 
 const clip = (s: string, n = 16000) => (s.length > n ? `${s.slice(0, n)}\n[Cut here. ${s.length - n} more characters.]` : s);

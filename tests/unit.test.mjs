@@ -142,7 +142,7 @@ test("picture sizes, progress and failures are read correctly", () => {
   assert.match(t.whyFailed("vk::Device::allocateMemory: ErrorOutOfDeviceMemory", t.makers[0]), /Choose less detail/);
 });
 test("every model says its license and size, and only free licenses are listed", () => {
-  for (const m of t.makers) { assert.match(m.license, /^(MIT|Apache-2\.0)$/, m.id); assert.ok(m.files.every((f) => f.size > 0) && m.page.startsWith("https://huggingface.co/"), m.id); }
+  for (const m of t.makers) { assert.match(m.license, /^(MIT|Apache-2\.0|CC BY 4\.0)$/, m.id); assert.ok(m.files.every((f) => f.size > 0) && m.page.startsWith("https://huggingface.co/"), m.id); }
 });
 test("charts accept the numbers in the shapes that models write", () => {
   for (const [said, n] of [["1,200", 1200], ["$3.5k", 3500], ["45%", 45], ["-4", -4], ["(12)", -12], ["1.234,5", 1234.5], ["2 300 km", 2300], ["1,5", 1.5], ["n/a", null], ["", null], ["-$20", -20], ["1e3", 1000]]) assert.equal(t.toNumber(said), n, said);

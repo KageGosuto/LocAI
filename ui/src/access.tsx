@@ -37,6 +37,16 @@ export const Levels = ({ now, pick, busy, name }: { now: string; pick: (l: strin
 
 const browserHelp = "Models can use tabs they open and tabs you hand over, including sites you are signed in to. You can take a tab back at any moment.";
 /** The switch beside the message box. */
+/** Which service answers a model's web searches. */
+function SearchWith() {
+  const { status } = useApp(), { save } = useLevel(), { data, reload } = useData<any[]>("searchers"), [, act] = useAction();
+  const s = status.settings, now = data?.find((x) => x.id === (s.searchWith || (s.searchUrl ? "searxng" : "duckduckgo"))), [url, setUrl] = useState(s.searchUrl), [key, setKey] = useState("");
+  if (!now) return null;
+  return <><Field label="Search with" help={now.about}><select value={now.id} onChange={(e) => { setKey(""); void save({ searchWith: e.target.value }); }}>{data!.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+    {now.id === "searxng" && <Field label="Address of the server"><input value={url} placeholder="http://127.0.0.1:8888" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== s.searchUrl && void save({ searchUrl: url }, "Search server saved")} /></Field>}
+    {now.key && <form onSubmit={(e) => { e.preventDefault(); void act(async () => { await call("PUT", `searchers/${now.id}/key`, { key }); setKey(""); await reload(); }, "Key saved"); }}><Field label={`${now.name} key`} help={now.saved ? "A key is saved on this computer. It goes only to this service." : undefined}><div className="row"><input type="password" autoComplete="off" value={key} placeholder={now.saved ? "Saved" : ""} onChange={(e) => setKey(e.target.value)} /><Button type="submit" disabled={!key.trim()}>Save key</Button>{now.saved && <Button onClick={() => act(async () => { await call("PUT", `searchers/${now.id}/key`, { key: "" }); await reload(); }, "Key removed")}>Remove</Button>}</div></Field><p className="help"><a href={now.key} target="_blank" rel="noreferrer">Get a key from {now.name}</a></p></form>}</>;
+}
+
 export function AccessButton() {
   const { status, go } = useApp();
   const { pick, ask, save, busy } = useLevel();
@@ -56,7 +66,7 @@ export function AccessPage() {
   const { status, go } = useApp();
   const { pick, ask, save, busy } = useLevel();
   const log = useData<any[]>("access/log", ["access"]);
-  const [folder, setFolder] = useState(""), [url, setUrl] = useState(status?.settings.searchUrl || "");
+  const [folder, setFolder] = useState("");
   const [, act] = useAction();
   const [wipe, setWipe] = useState(false);
   if (!status) return null;
@@ -69,7 +79,7 @@ export function AccessPage() {
       {window.desktop ? <Button onClick={async () => { const f = await window.desktop!.pickFolder(); if (f) add(f); }}>Add a folder</Button> : <form className="row filters" onSubmit={(e) => { e.preventDefault(); add(folder); }}><input aria-label="Folder path" placeholder="Full path to a folder" value={folder} onChange={(e) => setFolder(e.target.value)} /><Button type="submit">Add folder</Button></form>}</section>
     <section className="card"><Field label="Ask me first" help={s.accessAsk === "never" ? "Nothing will check with you, even deletions and commands." : undefined}><select value={s.accessAsk} onChange={(e) => void save({ accessAsk: e.target.value })}><option value="changes">Before every change, deletion and command</option><option value="commands">Only before deletions and commands</option><option value="never">Never</option></select></Field></section>
     <section className="card"><Switch label="Let models use the web" help="Models can search and read public pages. What they search for leaves this computer. Once a chat has used your files, LocAI asks before each web request." on={s.webAccess} set={(webAccess) => void save({ webAccess })} />
-      {s.webAccess && <Field label="Your own search server" help="The address of a SearXNG server. Leave empty to use DuckDuckGo."><input value={url} placeholder="http://127.0.0.1:8888" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== s.searchUrl && void save({ searchUrl: url }, "Search server saved")} /></Field>}</section>
+      {s.webAccess && <SearchWith />}</section>
     <section className="card"><Switch label="Let models make pictures, video and sound" help="They use the models from the Create page, on this computer. What they make appears in the chat and on that page. Saving it to a folder needs access to change files." on={s.makeMedia} set={(makeMedia) => void save({ makeMedia })} /></section>
     {window.desktop && <section className="card"><h2>Browser</h2><Switch label="Let models use the browser" help={browserHelp} on={s.browserAccess} set={(browserAccess) => void save({ browserAccess })} />
       <p className="help">LocAI always asks before a model buys, sends, posts or deletes something, or fills in a password or card number, even if you chose never above. Sites differ, so watch anything that matters. Models can't save or upload files, or open addresses on your own network unless you hand that page over.</p>

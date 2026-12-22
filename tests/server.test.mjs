@@ -316,6 +316,45 @@ test("notes and projects carry over between chats", async () => {
   await api("DELETE", `/api/projects/${p}`); assert.equal((await api("GET", `/api/chats/${inside}`)).project, null); assert.equal((await list(`?project=${p}`)).length, 0);
   await api("DELETE", "/api/notes"); assert.equal((await list()).length, 0); await api("DELETE", `/api/collections/${col}`);
 });
+test("research searches, reads page after page and writes a report with real sources", async () => {
+  const hits = { "loam soil": ["loam", "wall"], "clay soil": ["clay", "loam"] }, seen = [];
+  const site = http.createServer(async (q, r) => {
+    let b = ""; for await (const x of q) b += x;
+    const at = new URL(q.url, "http://x"), here = `http://127.0.0.1:${site.address().port}`; seen.push({ path: at.pathname, headers: q.headers, body: b, q: at.searchParams });
+    const send = (o, type = "application/json") => { r.setHeader("content-type", type); r.end(typeof o === "string" ? o : JSON.stringify(o)); }, list = (w) => (hits[w] || []).map((x) => ({ title: `About ${x}`, url: `${here}/page/${x}` }));
+    if (at.pathname === "/duckduckgo") { const w = new URLSearchParams(b).get("q"); return send(w === "nothing" ? "<html></html>" : list(w).map((h) => `<h2 class="result__title"><a class="result__a" href="${h.url}">${h.title}</a></h2><a class="result__snippet">x</a>`).join(""), "text/html"); }
+    if (at.pathname === "/wikipedia") return send({ query: { search: [{ title: "Loam (soil)", snippet: "A <b>soil</b>" }] } });
+    if (at.pathname === "/brave") return q.headers["x-subscription-token"] === "bk" ? send({ web: { results: [{ title: "B", url: "https://b.example", description: "a &amp; b" }] } }) : (r.statusCode = 401, r.end("{}"));
+    if (at.pathname === "/tavily") return q.headers.authorization === "Bearer tk" ? send({ results: [{ title: "T", url: "https://t.example", content: "t" }] }) : (r.statusCode = 432, r.end("{}"));
+    if (at.pathname === "/exa") return send({ results: [{ title: null, url: "https://e.example", text: JSON.parse(b).contents.text.maxCharacters + q.headers["x-api-key"] }] });
+    send(at.pathname === "/page/wall" ? `cookie wall ${"x ".repeat(200)}` : `<p>fact: ${at.pathname.slice(6)} is a soil. ${"More words. ".repeat(40)}</p>`, "text/html");
+  });
+  await new Promise((ok) => site.listen(0, "127.0.0.1", ok)); process.env.LOCAI_SEARCH = `http://127.0.0.1:${site.address().port}`;
+  try {
+    await api("PATCH", "/api/settings", { access: "off", webAccess: false, searchUrl: "", searchWith: "" });
+    const c = await api("POST", "/api/chats", { model: ref }), study = async (b) => follow((await api("POST", `/api/chats/${c.id}/send`, b)).run);
+    await assert.rejects(study({ text: "Which soil drains best?", research: true }), /web access/);
+    await api("PATCH", "/api/settings", { webAccess: true });
+    let m = await study({ text: "Which soil drains best?", research: true }); assert.equal(m.meta.error, undefined);
+    assert.deepEqual(m.parts.map((p) => p.type === "tool" ? p.name : p.type), ["reasoning", "web_search", "read_page", "read_page", "web_search", "read_page", "text"], "no page is read twice");
+    assert.deepEqual([m.parts[2].result, m.parts[3].result], ["Notes from this page:\nThis page says: loam is a soil.", "Nothing useful was on this page."]);
+    const u = process.env.LOCAI_SEARCH, text = m.parts.at(-1).text;
+    assert.ok(text.startsWith(`Loam drains well [[1]](${u}/page/loam). Clay holds water [[2]](${u}/page/clay).`)); assert.match(text, /## Sources\n\n- \[1\] \[About loam\]/); assert.ok(!/made\.up|9/.test(text.replace(/\d+\.\d+[\d.:]*/g, "")));
+    // Answering again does the research again, and the next message is an ordinary one.
+    m = await study({ retry: (await api("GET", `/api/chats/${c.id}`)).leaf }); assert.equal(m.parts.filter((p) => p.name === "web_search").length, 2);
+    m = await study({ text: "thanks" }); assert.ok(!m.parts.some((p) => p.type === "tool"));
+    // The other services, their keys, and what happens when one refuses.
+    const ask = async (q = "loam soil") => (await study({ text: `look it up\n${call("web_search", { query: q })}` })).parts[0];
+    assert.match((await ask("nothing")).result, /Wikipedia only[^]*en\.wikipedia\.org\/wiki\/Loam_\(soil\)|Loam_%28soil%29/);
+    await api("PATCH", "/api/settings", { searchWith: "brave" }); assert.match((await ask()).result, /needs a key/);
+    await api("PUT", "/api/searchers/brave/key", { key: "bad" }); assert.match((await ask()).result, /refused/); await api("PUT", "/api/searchers/brave/key", { key: "bk" }); assert.match((await ask()).result, /b\.example\na & b/);
+    await api("PATCH", "/api/settings", { searchWith: "tavily" }); await api("PUT", "/api/searchers/tavily/key", { key: "x" }); assert.match((await ask()).result, /limit is used up/); await api("PUT", "/api/searchers/tavily/key", { key: "tk" }); assert.match((await ask()).result, /t\.example/);
+    await api("PATCH", "/api/settings", { searchWith: "exa" }); await api("PUT", "/api/searchers/exa/key", { key: "ek" }); assert.match((await ask()).result, /600ek/);
+    const all = await api("GET", "/api/searchers"); assert.equal(all.find((x) => x.id === "exa").saved, true); assert.ok(!JSON.stringify(all).includes('"ek"'));
+    assert.ok(!seen.some((x) => x.path === "/brave" && /ek|tk/.test(JSON.stringify(x.headers))), "keys go only to their own service");
+    for (const id of ["brave", "tavily", "exa"]) await api("PUT", `/api/searchers/${id}/key`, { key: "" });
+  } finally { delete process.env.LOCAI_SEARCH; site.close(); await api("PATCH", "/api/settings", { webAccess: false, searchWith: "" }); }
+});
 test("skills are offered when they fit, picked by hand, written and imported", async () => {
   await api("PATCH", "/api/settings", { access: "off", webAccess: false });
   const ask = async (b) => { const c = await api("POST", "/api/chats", { model: ref }), m = await follow((await api("POST", `/api/chats/${c.id}/send`, b)).run); return { m, sent: llm.seen().at(-1) }; };

@@ -50,6 +50,8 @@ export interface Settings {
   mcpAsk: boolean;
   makeMedia: boolean;
   searchUrl: string;
+  /** Empty means DuckDuckGo, or the SearXNG server when there is an address. */
+  searchWith: string;
   systemPrompt: string;
   theme: "system" | "light" | "dark";
   hfEndpoint: string;
@@ -76,6 +78,7 @@ const defaults: Settings = {
   mcpAsk: true,
   makeMedia: true,
   searchUrl: "",
+  searchWith: "",
   systemPrompt: "",
   theme: "system",
   hfEndpoint: process.env.HF_ENDPOINT || "https://huggingface.co",

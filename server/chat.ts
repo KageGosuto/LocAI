@@ -5,7 +5,8 @@ import { AppError, announce, db, errText, newId, notFound, settings } from "./co
 import { contextOf, isLoaded } from "./engine.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { findModel } from "./models.ts";
-import { modelSees, parseRef, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
+import { modelSees, parseRef, refName, stream, type Sampling, type StreamResult, type ToolCall } from "./llm.ts";
+import { research } from "./research.ts";
 import { parseArgs, pickTool } from "./toolcalls.ts";
 import { startsFromFile } from "./maketools.ts";
 import { copiesFiles } from "./sandbox.ts";
@@ -13,7 +14,7 @@ import { asDataUrl, dropMedia, mediaFile, saveMedia, type Media } from "./media.
 import { describeMemory, findProject, memoryTools, useMemory } from "./memory.ts";
 import { fitting, skillParts, skillTool } from "./skills.ts";
 import type { Question, Reply } from "./mcp.ts";
-import { describeAccess, guarded, logAccess, withPolicy, type Policy } from "./access.ts";
+import { describeAccess, guarded, logAccess, policy, withPolicy, type Policy } from "./access.ts";
 import { chatRests, chatTabs, update } from "./browser.ts";
 import { describeBrowser, pageAddresses, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
 import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec, type View } from "./tools.ts";
@@ -263,7 +264,7 @@ function answering(chat: any): string[] {
   return all.filter((m) => !chat.options.answering || chat.options.answering.includes(m));
 }
 /** Starts answers to a new message, again to an old one (retry), or adds another model's reply after an answer (after). */
-export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[]; skills?: string[] }, meta: any = {}) {
+export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[]; skills?: string[]; research?: boolean }, meta: any = {}) {
   const chat = getChat(chatId);
   if (chat.run) throw new AppError("This chat is still answering. Stop it first.");
   const host = hostFor(chat), about = findProject(chat.project);
@@ -273,6 +274,7 @@ export async function send(chatId: string, b: { text?: string; attachments?: Att
   let models = host ? [host.model] : [...new Set(b.models?.length ? b.models : answering(chat))].slice(0, 8), at: string;
   if (!models[0]) throw new AppError(chat.model ? "Choose at least one model to answer." : "Choose a model first.");
   models.forEach((m) => parseRef(m));
+  if (b.research) { if (!policy().webAccess) throw new AppError("Research needs the web. Turn on web access first."); meta = { ...meta, research: true }; }
   const find = (id: string) => { const m = chat.messages.find((x: Message) => x.id === id); if (!m) throw notFound("That message"); return m as Message; };
   if (b.after) at = find(b.after).id;
   else if (b.retry) {
@@ -300,7 +302,10 @@ export async function send(chatId: string, b: { text?: string; attachments?: Att
   }
   const history = pathTo(getChat(chatId).messages, at), user = history.findLast((m) => m.role === "user")!;
   const run = newRun(chatId), answer = begin(run, models[0], at);
-  void withPolicy(host?.policy, () => turn(run, models, options, history, answer, host));
+  // One model does the research, however many are in the chat. Answering again does it again.
+  const study = !host && !b.after && user.meta.research && policy().webAccess;
+  if (study) void withPolicy(undefined, () => researchTurn(run, models[0], options, history, answer));
+  else void withPolicy(host?.policy, () => turn(run, models, options, history, answer, host));
   announce("chats");
   return { run: run.id, user, answer };
 }
@@ -311,6 +316,46 @@ function begin(run: Run, model: string, parent: string): Message {
   emit(run, { type: "start", message: answer });
   return answer;
 }
+async function researchTurn(run: Run, model: string, o: ChatOptions, history: Message[], answer: Message) {
+  const store = () => db.prepare("UPDATE messages SET parts=?, meta=? WHERE id=?").run(JSON.stringify(answer.parts), JSON.stringify(answer.meta), answer.id);
+  const autosave = setInterval(store, 3000), load = { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal = run.ctl.signal;
+  const words = (m: Message) => m.parts.map((p) => (p.type === "text" || p.type === "file" ? p.text.slice(0, 3000) : "")).filter(Boolean).join("\n");
+  const said = history.slice(-5).map((m, i, all) => (i === all.length - 1 ? words(m) : `${m.role === "user" ? "The user said" : "The answer was"}: ${words(m).slice(0, 600)}`)).filter(Boolean), about = describeMemory(projectOf(run.chat), o.memory !== false && settings().memory);
+  const add = (p: Part) => { const index = answer.parts.push(p) - 1; emit(run, { type: "part", index, part: { ...p } }); return index; };
+  const lookAt = [...history, answer], files = lookAt.some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p))) || lookAt.some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
+  let output = 0;
+  const count = (r: StreamResult) => { output += r.output || 0; Object.assign(answer.meta, { output, input: r.input, speed: r.speed, finish: r.finish }); return r; };
+  try {
+    const specs = await availableTools(false);
+    const text = await research({
+      question: said.length > 1 ? `${said.at(-1)}\n\n(Earlier in the chat:\n${said.slice(0, -1).join("\n")})` : said[0] || "", today: new Date().toDateString(), signal,
+      ask: async (messages, more) => count(await stream({ model, messages, load, signal, ...more }, () => {})),
+      step: async (name, args) => {
+        if (!policy().webAccess) throw new AppError("The user has web access turned off.");
+        await oneCall(run, answer, specs, { id: newId("call_"), name, args: JSON.stringify(args) }, o, files, false, () => whatIsKnown(lookAt, files), model, {});
+        store();
+        const p = answer.parts.at(-1)!;
+        return p.type === "tool" && p.status === "done" ? p.result || "" : p.type === "tool" && p.status === "declined" ? "You didn't allow the search." : p.type === "tool" ? p.result || "" : "";
+      },
+      shorten: (t) => { const index = answer.parts.length - 1, p = answer.parts[index]; if (p.type === "tool") { p.result = t; emit(run, { type: "part", index, part: { ...p } }); } },
+      think: (t) => void add({ type: "reasoning", text: t }),
+      write: async (messages) => {
+        const part = { type: "text" as const, text: "" }, index = answer.parts.push(part) - 1;
+        const r = count(await stream({ model, messages: [...(about ? [{ role: "system", content: about }] : []), ...messages], load, signal, sampling: o.sampling, thinking: false }, (d) => { if (d.text) { part.text += d.text; emit(run, { type: "delta", kind: "text", index, text: d.text }); } }));
+        return r.text;
+      },
+    });
+    const at = answer.parts.findIndex((p) => p.type === "text");
+    if (at < 0) add({ type: "text", text }); else { (answer.parts[at] as any).text = text; emit(run, { type: "part", index: at, part: { ...answer.parts[at] } }); }
+  } catch (e) {
+    if (signal.aborted) answer.meta.stopped = true; else answer.meta.error = errText(e);
+    for (const p of answer.parts) if (p.type === "tool" && (p.status === "running" || p.status === "waiting")) { p.status = "failed"; p.result ??= "Stopped."; }
+  } finally { clearInterval(autosave); delete answer.meta.wait; store(); }
+  emit(run, { type: "end", message: answer });
+  finish(run);
+  announce("chats");
+}
+
 /** Lets each model answer in turn. They share one history, one access level and one stop button. */
 async function turn(run: Run, models: string[], o: ChatOptions, history: Message[], first: Message, host?: Host) {
   const line = [...history], asked = history.findLastIndex((m) => m.role === "user") + 1;
@@ -464,7 +509,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     };
     let note = "";
     const plan = t.kind === "browse" ? await guarded("browser", alive, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
-    p.note = note = plan ? plan.note : preview(t, args);
+    p.note = note = plan ? plan.note : t.kind === "web" && !private_ ? "" : preview(t, args);
     if (plan) { ctx.plan = plan; p.label = plan.label; p.once = plan.once; p.rest = plan.key; detail = plan.log; }
     if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, t.kind === "note" ? outside : private_) && !run.allowed.has(t.name)) {
       p.status = "waiting";

@@ -20,6 +20,8 @@
 - Projects: keep chats about one subject together, with shared instructions, documents and notes.
 - Speech to text: speak a message instead of typing it, attach a recording or video so a model gets its words, or write down a whole file on the Create page. It runs on your computer without a graphics card.
 - Answers can be read aloud with your system's own voices.
+- Research: press the button next to the message box and a model searches the web, reads up to ten pages, follows up on what is missing and writes a report with links to the pages it used. This takes minutes.
+- Choose who searches the web for your models: DuckDuckGo, Brave Search, Tavily, Exa or a SearXNG server of your own. Keys are stored on your computer.
 - Skills: instructions for 42 kinds of jobs, from proofreading to finding bugs. Pick one with / in the message box, or let a model open the one that fits. Write your own, change ours, or add skills from GitHub, a zip file or a folder.
 - A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
 - Online tool servers, which work only while web access is on. LocAI signs in through your own browser.
