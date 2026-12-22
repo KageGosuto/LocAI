@@ -78,14 +78,15 @@ class Session {
     const python = /^python/i.test(path.basename(exe)), quiet = hidden || blind() || windowless;
     // Scripts inside opened files never start by themselves, and Blender doesn't go online.
     const args = python ? [script] : [...(quiet ? ["--background"] : ["--no-window-focus", "--window-geometry", "60", "60", "1600", "900"]), "--disable-autoexec", "--offline-mode", "--python-exit-code", "3", "--python", script];
-    const me = new Session(track(spawn(exe, args, { env, cwd: home(), detached: !isWin, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })));
+    // Windows applies "hidden" to the program's first window too, so it is only used when there is no window to show.
+    const me = new Session(track(spawn(exe, args, { env, cwd: home(), detached: !isWin, windowsHide: quiet, stdio: ["ignore", "pipe", "pipe"] })));
     let watch: NodeJS.Timeout | undefined;
     try {
       await new Promise<void>((ok, no) => {
         if (isWin && !quiet && me.child.pid) watch = setInterval(() => void complains(me.child.pid!).then((bad) => { if (bad) no(new NoWindow("Blender needs a graphics driver with OpenGL 4.3 or Vulkan for its window.")); }), 4000);
         const late = setTimeout(() => no(new (quiet ? AppError : NoWindow)("Blender didn't get ready within two minutes.")), 120000);
         me.child.once("error", (e) => no(new AppError(`Blender couldn't start. ${e.message}`)));
-        void me.gone.then(() => { clearTimeout(late); no(new (quiet ? AppError : NoWindow)(`Blender closed while it was starting. It needs a graphics driver with OpenGL 4.3 or Vulkan. ${me.tail.filter((l) => /error|fail/i.test(l)).slice(-2).join(" ")}`.trim())); });
+        void me.gone.then(() => { clearTimeout(late); no(new (quiet ? AppError : NoWindow)(`Blender closed while it was starting. ${quiet ? "" : "It needs a graphics driver with OpenGL 4.3 or Vulkan. "}${me.tail.filter((l) => /error|fail/i.test(l)).slice(-2).join(" ")}`.trim())); });
         door.on("connection", (line) => {
           let rest = "", up = false;
           line.setEncoding("utf8"); line.on("error", () => {});
@@ -165,7 +166,7 @@ async function wake() {
   if (now) return;
   program.update({ starting: true, problem: "", by: "model", doing: "Opening Blender" });
   try {
-    const s = await Session.start(false).catch((e) => { if (!(e instanceof NoWindow)) throw e; windowless = true; return Session.start(false); }); now = s;
+    const s = await Session.start(false).catch((e) => { if (!(e instanceof NoWindow)) throw e; windowless = true; console.warn(`Blender works without its window. ${e.message}`); return Session.start(false); }); now = s;
     void s.gone.then((code) => { if (now !== s) return; now = null; project = ""; mine = 0; clearTimeout(timer); clearTimeout(idle); clearInterval(looking); program.ended(!code || closing ? "" : "Blender stopped unexpectedly. Your project is kept as it was after the last step."); announce("blenderProjects"); });
     const h = await s.ask<{ window?: number }>("stage", { front: false }).catch(() => ({ window: undefined }));
     program.update({ running: true, starting: false, doing: "", window: !windowless, ...(h.window ? { handle: String(h.window) } : {}) });

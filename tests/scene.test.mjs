@@ -27,7 +27,7 @@ test("a person builds, edits faces, undoes and saves", { skip, timeout: 60000 },
   const s = await until(async () => { const x = await scene(); return x.doc.things[0].mesh && x; }, "the edit"); assert.match(s.steps.at(-1).label, /Pull out/); await win.waitForSelector("text=1 face picked");
   await win.locator(".view").focus(); await win.keyboard.press("Control+z"); await until(async () => (await scene()).doc.things[0].shape, "undo"); await win.keyboard.press("Control+y"); await until(async () => (await scene()).doc.things[0].mesh, "redo");
   await win.keyboard.press("Escape"); await win.keyboard.press("1"); await win.click('.tools >> text="Add"'); await win.click('.shapes >> text="Sphere"'); const two = await things(2); assert.ok(two.doc.things[1].at[0] > 0.5, "a new shape stands beside the others");
-  await win.locator(".three input").nth(0).fill("0.4"); await until(async () => (await scene()).doc.things[1].at[0] === 0.4, "the new place");
+  await win.waitForSelector('h3 >> text="Sphere"'); await win.locator(".three input").nth(0).fill("0.4"); await until(async () => (await scene()).doc.things[1].at[0] === 0.4, "the new place");
   await win.locator(".view").focus(); await win.keyboard.press("Control+a"); await win.click('text="Join"'); await things(1);
 });
 

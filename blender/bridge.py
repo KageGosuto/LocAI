@@ -809,7 +809,8 @@ def prepare():
     p = bpy.context.preferences
     p.filepaths.use_scripts_auto_execute = False
     p.view.show_splash = False
-    if hasattr(p.system, "use_online_access"):
+    # Blender locks this switch in its off position when it is started with --offline-mode, as LocAI does.
+    if hasattr(p.system, "use_online_access") and not p.system.is_property_readonly("use_online_access"):
         p.system.use_online_access = False
     p.filepaths.save_version = 0
     p.edit.undo_steps = 128
