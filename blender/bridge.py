@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Runs inside Blender and does what LocAI asks for, one step at a time. LocAI is a separate program: the two only talk over a connection on this computer.
 # LocAI starts Blender with --disable-autoexec --python bridge.py, and puts the port and a one-time key in LOCAI_PORT and LOCAI_KEY.
+import contextlib
 import json
 import math
 import os
@@ -12,6 +13,7 @@ import traceback
 
 import bpy
 import bmesh
+import numpy
 from mathutils import Euler, Matrix, Vector
 
 
@@ -801,7 +803,8 @@ def prepare():
     p = bpy.context.preferences
     p.filepaths.use_scripts_auto_execute = False
     p.view.show_splash = False
-    p.system.use_online_access = False
+    if hasattr(p.system, "use_online_access"):
+        p.system.use_online_access = False
     p.filepaths.save_version = 0
     p.edit.undo_steps = 128
     s = bpy.context.scene
@@ -865,21 +868,53 @@ def screen(a):
     w = bpy.context.window_manager.windows
     if bpy.app.background or not w:
         return {}
-    big = a["path"] + ".png"
+    big, wide = a["path"] + ".png", int(number(a.get("width"), "width", 1600, 200, 4000))
     with bpy.context.temp_override(window=w[0], screen=w[0].screen):
-        bpy.ops.wm.redraw_timer(type="DRAW_WIN", iterations=1)
+        bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)
         bpy.ops.screen.screenshot(filepath=big)
     i = bpy.data.images.load(big)
     try:
-        wide = int(number(a.get("width"), "width", 1600, 200, 4000))
-        if i.size[0] > wide:
-            i.scale(wide, max(1, round(i.size[1] * wide / i.size[0])))
-        i.file_format = "JPEG"
-        i.save(filepath=a["path"], quality=82)
-        return {"path": a["path"], "width": i.size[0], "height": i.size[1]}
+        # Some graphics drivers don't hand out what a window shows. Then the picture has the 3D view alone.
+        dots = numpy.empty(len(i.pixels), dtype=numpy.float32)
+        i.pixels.foreach_get(dots)
+        if not a.get("view") and dots.reshape(-1, 4)[::97, :3].max(initial=0) > 0.02:
+            made, whole = i, True
+        else:
+            made, whole = view_picture(w[0]), False
+        if made is None:
+            return {}
+        if made.size[0] > wide:
+            made.scale(wide, max(1, round(made.size[1] * wide / made.size[0])))
+        made.file_format = "JPEG"
+        made.save(filepath=a["path"], quality=82)
+        r = {"path": a["path"], "width": made.size[0], "height": made.size[1], "whole": whole}
+        if made is not i:
+            bpy.data.images.remove(made)
+        return r
     finally:
         bpy.data.images.remove(i)
         os.remove(big)
+
+
+def view_picture(w):
+    import gpu
+    area = max((x for x in w.screen.areas if x.type == "VIEW_3D"), key=lambda x: x.width * x.height, default=None)
+    region = area and next((r for r in area.regions if r.type == "WINDOW"), None)
+    if not region:
+        return None
+    space, wide, high = area.spaces.active, region.width, region.height
+    with bpy.context.temp_override(window=w, area=area, region=region):
+        off = gpu.types.GPUOffScreen(wide, high)
+        try:
+            off.draw_view3d(bpy.context.scene, bpy.context.view_layer, space, region, space.region_3d.view_matrix, space.region_3d.window_matrix, do_color_management=True)
+            read = off.texture_color.read()
+        finally:
+            off.free()
+    read.dimensions = wide * high * 4
+    dots = numpy.array(read, dtype=numpy.float32)
+    i = bpy.data.images.new("View", wide, high)
+    i.pixels.foreach_set(dots / 255 if dots.max(initial=0) > 1.5 else dots)
+    return i
 
 
 def handle(_a):
@@ -952,7 +987,6 @@ def see(a):
 
 def script(a):
     """Free Python. LocAI only sends this when the person allowed the whole computer."""
-    import contextlib
     import io
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -961,11 +995,9 @@ def script(a):
 
 
 def undo(_a):
-    w = bpy.context.window_manager.windows
-    with bpy.context.temp_override(**({"window": w[0]} if w else {})):
-        if not bpy.ops.ed.undo.poll():
-            raise Plain("There is nothing to undo.")
-        bpy.ops.ed.undo()
+    if not bpy.ops.ed.undo.poll():
+        raise Plain("There is nothing to undo.")
+    bpy.ops.ed.undo()
     return look({})
 
 
@@ -974,26 +1006,35 @@ does.update(new=empty, open=open_file, save=save, bring=bring, send=send)
 steps = {"add", "change", "arrange", "shape", "animate", "skeleton", "surroundings", "bring", "script"}
 
 
+def inside():
+    """Work that starts from a timer has no window, and many of Blender's own steps want one. Opening a file makes a new one, so this looks each time."""
+    w = bpy.context.window_manager.windows
+    return bpy.context.temp_override(window=w[0]) if w else contextlib.nullcontext()
+
+
 def do(job):
     name, a = job.get("do"), job.get("args") or {}
     if name not in does:
         raise Plain("Blender doesn't know that step.")
-    if bpy.context.mode != "OBJECT" and name in steps:
-        bpy.ops.object.mode_set(mode="OBJECT")
     try:
-        r = does[name](a)
+        with inside():
+            if bpy.context.mode != "OBJECT" and name in steps:
+                bpy.ops.object.mode_set(mode="OBJECT")
+            r = does[name](a)
     except Exception:
         # Half a step is taken back, so a failed call leaves the project as it was.
         if name in steps:
             try:
-                bpy.ops.ed.undo_push(message="Half a step")
-                undo({})
+                with inside():
+                    bpy.ops.ed.undo_push(message="Half a step")
+                    undo({})
             except Exception:
                 pass
         raise
     if name in steps or name in ("new", "open"):
-        bpy.context.view_layer.update()
-        bpy.ops.ed.undo_push(message=str(job.get("label") or name)[:60])
+        with inside():
+            bpy.context.view_layer.update()
+            bpy.ops.ed.undo_push(message=str(job.get("label") or name)[:60])
     return r
 
 
