@@ -6,7 +6,7 @@ on:
     paths: [".github/workflows/media.yml", "tests/media.mjs", "server/create.ts", "server/makers.ts"]
 permissions:
   contents: read
-concurrency: { group: "media-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "media-${{ github.sha }}" }
 jobs:
   make:
     runs-on: windows-latest
@@ -27,7 +27,8 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir "$RUNNER_TEMP/ear" && cd "$RUNNER_TEMP/ear"
-          gh release download -R ggml-org/whisper.cpp -p whisper-bin-x64.zip
+          # The newest release doesn't always have a Windows build yet.
+          for t in $(gh release list -R ggml-org/whisper.cpp -L 15 --json tagName -q '.[].tagName'); do gh release download $t -R ggml-org/whisper.cpp -p whisper-bin-x64.zip && break; done
           /c/Windows/System32/tar.exe -xf whisper-bin-x64.zip
           curl -sSfL -o ear.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
           echo "WHISPER=$(cygpath -w "$(find . -name whisper-cli.exe | head -1 | xargs realpath)")" >> "$GITHUB_ENV"
