@@ -2,6 +2,8 @@
 
 ## Next
 
+- A 3D page for building models by hand: shapes, drawn outlines, editing of points, edges and faces, joining, cutting, rounding, colors, patterns and pictures. It opens GLB, glTF, OBJ, STL, FBX, DAE, 3MF and PLY files, and saves GLB, OBJ, STL and 3MF.
+- Models can build in a 3D scene with the same tools while you watch. Every step shows who made it and can be undone.
 - Models can see open windows, click, type and press keys in any program on Windows. It works from a numbered list, so models that can't see pictures can do it too. It is off until you give them the whole computer and turn it on, and LocAI asks first.
 - An Android app. Pair it with a code, then chat with your computer's models from the phone, answer when they ask first, and see and control the computer's screen. It works on your home network, or from anywhere through Tailscale.
 - A Phone page that turns the link on, lists paired phones and decides which of them may use the screen. It is off until you turn it on.
