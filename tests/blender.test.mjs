@@ -85,7 +85,10 @@ test("files follow the access level, and scripts in opened files stay asleep", {
 });
 test("the person takes over, the model waits, and hands back", { skip }, async () => {
   await access({ access: "off", programs: { blender: "always" } });
-  await works("blender_look", {}); await api("POST", "/api/programs/blender/take"); assert.equal((await api("GET", "/api/blender")).state.by, "you");
+  await works("blender_look", {});
+  // Without a graphics driver there is no window to take over. That is said, and models go on working.
+  if ((await api("GET", "/api/blender")).state.window === false) { await assert.rejects(api("POST", "/api/programs/blender/take"), /can't open its window/); await works("blender_add", { objects: [{ name: "Late", shape: "box", size: [1, 1, 1] }] }); return; }
+  await api("POST", "/api/programs/blender/take"); assert.equal((await api("GET", "/api/blender")).state.by, "you");
   let done = false; const later = works("blender_add", { objects: [{ name: "Late", shape: "box", size: [1, 1, 1] }] }).then((p) => { done = true; return p; });
   await until(async () => (await api("GET", "/api/blender")).state.waiting); assert.equal(done, false);
   await assert.rejects(api("POST", "/api/blender/close"), /Stop it first|Hand it back/);

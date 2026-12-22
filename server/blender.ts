@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { drawPattern, PATTERN_SIZE } from "../scene/pattern.ts";
 import { patterns, type PatternKind } from "../scene/doc.ts";
 import { AppError, announce, db, dir, errText, isWin, kvGet, kvSet, notFound, sleep } from "./core.ts";
+import { run } from "./hardware.ts";
 import { killTree, track } from "./jobs.ts";
 import { Program } from "./programs.ts";
 import { toPng } from "./scenes.ts";
@@ -47,6 +48,11 @@ export function patternPicture(kind: PatternKind) {
 export { patterns };
 
 // ---- One running Blender
+/** Blender's window needs a graphics driver that some computers lack. Then it works without one, and only the live picture and taking over are missing. */
+class NoWindow extends AppError {}
+let windowless = false;
+/** Blender shows a message box and waits when the graphics driver is too old, so its title is the only sign. */
+const complains = async (pid: number) => /unsupported|graphics|driver|error|fail/i.test(await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).MainWindowTitle`], 10000));
 interface Told { ok(v: any): void; no(e: Error): void; note?: (s: string) => void }
 class Session {
   readonly child: ChildProcess;
@@ -68,15 +74,17 @@ class Session {
     // Blender gets a settings folder of its own, so one that the person installed keeps its settings, and no keys from LocAI's surroundings.
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/TOKEN|SECRET|PASSWORD|API_?KEY|CREDENTIAL|^(BLENDER|PYTHON|LOCAI)/i.test(k)));
     Object.assign(env, { BLENDER_USER_RESOURCES: home("settings"), LOCAI_PORT: String((door.address() as net.AddressInfo).port), LOCAI_KEY: key });
-    const python = /^python/i.test(path.basename(exe)), quiet = hidden || blind();
+    const python = /^python/i.test(path.basename(exe)), quiet = hidden || blind() || windowless;
     // Scripts inside opened files never start by themselves, and Blender doesn't go online.
     const args = python ? [script] : [...(quiet ? ["--background"] : ["--no-window-focus", "--window-geometry", "60", "60", "1600", "900"]), "--disable-autoexec", "--offline-mode", "--python-exit-code", "3", "--python", script];
     const me = new Session(track(spawn(exe, args, { env, cwd: home(), detached: !isWin, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })));
+    let watch: NodeJS.Timeout | undefined;
     try {
       await new Promise<void>((ok, no) => {
-        const late = setTimeout(() => no(new AppError("Blender didn't get ready within two minutes.")), 120000);
+        if (isWin && !quiet && me.child.pid) watch = setInterval(() => void complains(me.child.pid!).then((bad) => { if (bad) no(new NoWindow("Blender needs a graphics driver with OpenGL 4.3 or Vulkan for its window.")); }), 4000);
+        const late = setTimeout(() => no(new (quiet ? AppError : NoWindow)("Blender didn't get ready within two minutes.")), 120000);
         me.child.once("error", (e) => no(new AppError(`Blender couldn't start. ${e.message}`)));
-        void me.gone.then(() => { clearTimeout(late); no(new AppError(`Blender closed while it was starting. It needs a graphics driver with OpenGL 4.3 or Vulkan. ${me.tail.filter((l) => /error|fail/i.test(l)).slice(-2).join(" ")}`.trim())); });
+        void me.gone.then(() => { clearTimeout(late); no(new (quiet ? AppError : NoWindow)(`Blender closed while it was starting. It needs a graphics driver with OpenGL 4.3 or Vulkan. ${me.tail.filter((l) => /error|fail/i.test(l)).slice(-2).join(" ")}`.trim())); });
         door.on("connection", (line) => {
           let rest = "", up = false;
           line.setEncoding("utf8"); line.on("error", () => {});
@@ -94,7 +102,7 @@ class Session {
           });
         });
       });
-    } catch (e) { killTree(me.child); throw e; } finally { door.close(); }
+    } catch (e) { killTree(me.child); throw e; } finally { clearInterval(watch); door.close(); }
     return me;
   }
   ask<T = any>(what: string, args: unknown = {}, o: { label?: string; signal?: AbortSignal; ms?: number; note?: (s: string) => void } = {}): Promise<T> {
@@ -156,10 +164,10 @@ async function wake() {
   if (now) return;
   program.update({ starting: true, problem: "", by: "model", doing: "Opening Blender" });
   try {
-    const s = await Session.start(false); now = s;
+    const s = await Session.start(false).catch((e) => { if (!(e instanceof NoWindow)) throw e; windowless = true; return Session.start(false); }); now = s;
     void s.gone.then((code) => { if (now !== s) return; now = null; project = ""; mine = 0; clearTimeout(timer); clearTimeout(idle); clearInterval(looking); program.ended(!code || closing ? "" : "Blender stopped unexpectedly. Your project is kept as it was after the last step."); announce("blenderProjects"); });
     const h = await s.ask<{ window?: number }>("stage", { front: false }).catch(() => ({ window: undefined }));
-    program.update({ running: true, starting: false, doing: "", ...(h.window ? { handle: String(h.window) } : {}) });
+    program.update({ running: true, starting: false, doing: "", window: !windowless, ...(h.window ? { handle: String(h.window) } : {}) });
     stayAwake();
   } catch (e) { now = null; program.ended(errText(e)); throw e; }
 }
@@ -244,4 +252,4 @@ export async function closeBlender() {
   closing = true;
   try { await Promise.race([queue(settle).catch(() => {}), sleep(8000)]); await s.quit(); } finally { closing = false; }
 }
-export const blenderState = () => ({ state: program.seen(), open: openProject() || "", pictures: !blind(), ready: blenderReady(), version: version.version, source: version.source, projects: listProjects() });
+export const blenderState = () => ({ state: program.seen(), open: openProject() || "", pictures: !blind() && !windowless, ready: blenderReady(), version: version.version, source: version.source, projects: listProjects() });

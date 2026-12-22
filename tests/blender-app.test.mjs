@@ -10,7 +10,7 @@ import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 const isWin = process.platform === "win32", here = process.env.LOCAI_BLENDER || path.resolve("vendor/blender", isWin ? "win/blender.exe" : "linux/blender");
 const skip = noApp || (/python/i.test(path.basename(here)) ? "This Blender has no window" : fs.existsSync(here) ? false : "Blender isn't here");
 const root = skip ? "" : fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-blend-")));
-let live, win, api, ref, chat;
+let live, win, api, ref, chat, windowless = false;
 const blender = () => api("GET", "blender"), go = (h) => win.evaluate((x) => { location.hash = x; }, h), shot = (n) => process.env.SHOTS && win.screenshot({ path: path.join(process.env.SHOTS, `${n}.png`) });
 const call = (n, a = {}) => `In Blender:\ncall ${n} ${JSON.stringify(a)}`, say = async (text) => api("POST", `chats/${chat}/send`, { text });
 const answered = (id) => until(async () => { const c = await api("GET", `chats/${chat}`); return !c.run && c.messages.find((x) => x.id === id); }, "the answer", 110000);
@@ -36,11 +36,15 @@ it("the page asks for a yes, then shows the model at work", async () => {
   await go(`/chat/${chat}`); await win.getByRole("button", { name: "Always allow" }).waitFor(); await shot("ask");
   await win.getByRole("button", { name: "Always allow" }).click();
   const [p] = tools(await answered(answer.id)); assert.equal(p.status, "done", p.result);
+  // On a computer whose graphics driver is too old for the window, the page says so and the model works all the same.
+  windowless = (await blender()).state.window === false; console.log(windowless ? "Blender has no window here" : "Blender has a window here");
+  if (windowless) { await win.getByText("can't open its window on this computer").waitFor(); assert.ok(await win.getByRole("button", { name: "Take over" }).isDisabled()); await shot("windowless"); return; }
   // It opens beside the chat by itself.
   const img = win.locator(".stage.live img"); await img.waitFor(); await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture", 30000); await shot("beside");
   assert.equal((await blender()).access, "always");
 });
 it("the person takes over, the model waits, and hands back", async () => {
+  if (windowless) return void (await assert.rejects(api("POST", "programs/blender/take"), /can't open its window/));
   await go(`/blender/${encodeURIComponent((await blender()).open)}`); await win.getByRole("button", { name: "Take over" }).waitFor(); await win.waitForTimeout(500); await shot("page");
   await win.getByRole("button", { name: "Take over" }).click(); await win.getByText("You have Blender").waitFor();
   const { answer } = await say(call("blender_change", { objects: [{ name: "Moon", at: [4, 3, 3] }] })); await until(async () => (await blender()).state.waiting, "the model to wait"); await win.getByText("The model is waiting for you").waitFor(); await shot("taken");
@@ -48,10 +52,12 @@ it("the person takes over, the model waits, and hands back", async () => {
   const [p] = tools(await answered(answer.id)); assert.equal(p.status, "done", p.result); assert.match(p.result, /The user used Blender meanwhile/);
 });
 it("projects are renamed, kept and opened again from the page", async () => {
+  if (windowless) await go(`/blender/${encodeURIComponent((await blender()).open)}`);
   const name = win.getByRole("textbox", { name: "Name of the project" }); await name.fill("Moon hut"); await name.press("Enter"); await until(async () => (await blender()).projects.some((p) => p.name === "Moon hut"), "the new name");
   await win.getByRole("button", { name: "Save a file or send it on" }).click(); await shot("menu"); await win.keyboard.press("Escape");
   await win.getByRole("button", { name: "Save and close Blender" }).click(); await win.getByText("This project isn't open in Blender").waitFor({ timeout: 30000 }); await shot("closed");
   await win.getByRole("button", { name: "Open in Blender" }).click(); await win.getByRole("button", { name: "Take over" }).waitFor({ timeout: 60000 });
+  if (windowless) return;
   // Leaving the page ends its live picture. Too many open ones would leave no connection for anything else.
   for (let i = 0; i < 8; i++) { await go("/blender"); await win.getByRole("link", { name: "Moon hut" }).click(); await win.locator(".stage.live img").waitFor(); await win.waitForTimeout(150); }
   assert.ok(await Promise.race([blender(), new Promise((r) => setTimeout(() => r(null), 5000))]), "LocAI still answers");
