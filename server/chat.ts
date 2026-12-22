@@ -240,7 +240,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     show();
     const note = p.note;
     try {
-      p.result = await runTool(t, args, { chat: run.chat, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); } });
+      p.result = await runTool(t, args, { chat: run.chat, work: run.chat, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); } });
       logAccess(run.chat, t.label, detail, "Done");
     } catch (e) { logAccess(run.chat, t.label, detail, errText(e)); throw e; } finally { p.note = note; }
     p.status = "done";

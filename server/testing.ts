@@ -5,6 +5,7 @@ export { quantFromName } from "./gguf.ts";
 export { engineReleases, pickAssets, splitArgs } from "./engine.ts";
 export { toWire } from "./chat.ts";
 export { asText, CallReader, parseArgs } from "./toolcalls.ts";
+export { allowedPath, policy, withPolicy } from "./access.ts";
 export { isPrivate, htmlToText, parseDuck } from "./tools.ts";
 export { checkRecipe, fill } from "./recipes.ts";
 export { split } from "./knowledge.ts";

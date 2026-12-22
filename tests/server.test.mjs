@@ -156,6 +156,20 @@ test("lowering the level stops what is running", async () => {
   const m = await follow(run, async (e) => { if (e.part?.status === "running" && !off) { off = true; setTimeout(() => void api("PATCH", "/api/settings", { access: "off" }), 200); } });
   assert.match(m.parts[0].result, /turned this access off/); assert.ok(Date.now() - began < 8000);
 });
+test("limits of their own replace the settings, and changes apply at once", async () => {
+  const { allowedPath, policy, withPolicy } = await import("../dist-test/testing.mjs");
+  await api("PATCH", "/api/settings", { access: "full", accessFolders: [files] });
+  const own = { access: "read", accessFolders: [path.join(files, "sub")], accessAsk: "never", webAccess: false, mcpAsk: true };
+  await withPolicy(() => own, async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(policy().access, "read");
+    assert.throws(() => allowedPath(path.join(files, "notes.txt")), /outside the folders/);
+    assert.throws(() => allowedPath(path.join(files, "sub/x"), true), /reading files only/);
+    own.access = "off";
+    assert.throws(() => allowedPath(path.join(files, "sub")), /off for this agent/);
+  });
+  assert.equal(policy().access, "full");
+});
 test("pages on this computer's network can't be read", async () => {
   const p = await use({ webAccess: true }, call("read_page", { url: "http://169.254.169.254/latest" }));
   assert.equal(p[0].status, "failed"); assert.match(p[0].result, /blocked/);
