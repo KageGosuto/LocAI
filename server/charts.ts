@@ -36,6 +36,10 @@ export function readChart(a: any): Chart {
   if (!type) throw new AppError(`There is no chart type called ${a.type}. Use one of: ${chartTypes.join(", ")}.`);
   let given = a.data ?? a.values;
   // Some models answer in the shape of a charting library.
+  if (typeof given === "string" && /^\s*\{/.test(given)) try { given = JSON.parse(given); } catch { /* Read as text below. */ }
+  // Others give each column as a list under its heading.
+  const lists = given && typeof given === "object" && !Array.isArray(given) && !given.datasets ? Object.entries<any>(given) : [];
+  if (lists.length > 1 && lists.every(([, v]) => Array.isArray(v) && v.every((x: any) => typeof x !== "object"))) given = [lists.map(([k]) => k), ...lists[0][1].map((_: any, i: number) => lists.map(([, v]) => v[i] ?? ""))];
   if (given && typeof given === "object" && !Array.isArray(given)) given = Array.isArray(given.datasets) ? [["", ...given.datasets.map((d: any, i: number) => d.label ?? `Series ${i + 1}`)], ...(given.labels || []).map((l: any, i: number) => [l, ...given.datasets.map((d: any) => d.data?.[i])])] : [["", String(a.title || "Value")], ...Object.entries(given)];
   if (given === undefined || given === "") throw new AppError('The call is missing "data". Give the numbers as CSV, headings first.');
   let rows = toRows(given).map((r) => r.map((c) => (typeof c === "string" ? c.trim() : c))).filter((r) => r.some((c) => c !== "" && c !== null && c !== undefined));
