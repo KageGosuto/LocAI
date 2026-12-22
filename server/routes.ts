@@ -27,6 +27,7 @@ import { catalog, searchRegistry } from "./catalog.ts";
 import { deleteModel, forgetModels, localModels } from "./models.ts";
 import * as godot from "./godot.ts";
 import { getProgram } from "./programs.ts";
+import { watch, watchable } from "./watch.ts";
 import { accessLog, applySettings, clearAccessLog, programAccess } from "./access.ts";
 import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
@@ -178,6 +179,8 @@ router
   .on("POST /api/mcp-prompt", async (c) => mcp.mcpPrompt(await c.json()))
   .on("POST /api/mcp-resource", async (c) => mcp.mcpResource(await c.json()))
   // Programs that ship with LocAI
+  .on("GET /api/programs", () => watchable())
+  .on("GET /api/programs/:id/watch", (c) => watch(c.params.id, c.res))
   .on("GET /api/programs/:id/live", (c) => void getProgram(c.params.id).stream(c.res))
   .on("POST /api/programs/:id/take", (c) => getProgram(c.params.id).take())
   .on("POST /api/programs/:id/give", (c) => getProgram(c.params.id).give())

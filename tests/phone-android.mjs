@@ -50,26 +50,37 @@ try {
   await until(() => fs.existsSync(path.join(root, "Notes", "new.txt")), "the file");
   await p.waitForSelector(".tool.done"); step("a model wrote a file on the computer after a yes on the phone"); shot("4-chat");
 
+  // Godot, live from the computer through the app's own connection.
+  await p.fill(".composer textarea", 'call game_open {"name":"Moss","start":"2d"}\ncall game_add {"type":"Label","name":"Hello","properties":{"text":"Hello from Moss","position":[300,200]}}'); await p.click(".composer >> text=Send");
+  await p.click(".live-now"); await p.click(".watch >> text=Answer"); await p.click(".tool.waiting >> text=Allow for this answer"); await p.click(".live-now");
+  await p.waitForSelector(".watch canvas:not([hidden])", { timeout: 90000 });
+  await until(() => p.evaluate(() => { const c = document.querySelector("canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, seen = new Set(); for (let i = 0; i < d.length; i += 4004) seen.add(`${d[i]},${d[i + 1]},${d[i + 2]}`); return c.width > 600 && seen.size > 5; }), "a picture of Godot", 40000);
+  shot("5-godot");
+  assert.equal(await p.evaluate(() => fetch("/api/programs/godot/take", { method: "POST", body: "{}" }).then((r) => r.status)), 403);
+  await until(async () => !(await api("GET", "godot")).state.run, "the model to finish in Godot", 60000);
+  await api("POST", "godot/close"); await p.waitForSelector("text=Godot isn't open on the computer"); step("the phone watches Godot live and can't take it over");
+  await p.click('[aria-label="Back to chats"]');
+
   await app.evaluate(({ BrowserWindow, screen }) => { const a = screen.getPrimaryDisplay().workArea; const w = new BrowserWindow({ ...a, title: "Pad" }); return w.loadURL("data:text/html,<body style='background:rgb(0,200,0);font:60px sans-serif'>The computer's screen"); });
   await p.click(".phone-bar >> text=Screen");
   await p.waitForSelector(".glass canvas:not([hidden])");
   await until(() => p.evaluate(() => { const c = document.querySelector("canvas"), [r, g, b] = c.getContext("2d").getImageData(c.width / 2, c.height * 0.8, 1, 1).data; return g > 150 && r < 90 && b < 90; }), "the green window", 40000);
-  await new Promise((r) => setTimeout(r, 1500)); step("the computer's screen shows on the phone"); shot("5-screen");
+  await new Promise((r) => setTimeout(r, 1500)); step("the computer's screen shows on the phone"); shot("6-screen");
   sh("input keyevent KEYCODE_HOME");
   await until(async () => !(await api("GET", "phone")).phones[0].watching, "the screen to close in the background"); step("the screen closes when the app is left");
 
   // With a PIN on the phone, the app asks for it when it opens again.
   sh("locksettings set-pin 1234"); sh(`am force-stop ${pkg}`); start();
   await until(() => /Open LocAI|BiometricPrompt|ConfirmDeviceCredential|ConfirmLock/i.test(sh("dumpsys window windows")), "the lock", 30000);
-  await new Promise((r) => setTimeout(r, 3000)); shot("6-lock");
+  await new Promise((r) => setTimeout(r, 3000)); shot("7-lock");
   sh("input text 1234"); sh("input keyevent 66");
   await until(() => !sh("dumpsys window windows").split("\n").some((l) => /mCurrentFocus|BiometricPrompt/i.test(l) && /BiometricPrompt|ConfirmDeviceCredential|ConfirmLock/i.test(l)), "the lock to open", 30000);
   sh("locksettings clear --old 1234");
-  p = await pages(); await p.waitForSelector(".composer"); step("the PIN opens the app, which connects by itself"); shot("7-again");
+  p = await pages(); await p.waitForSelector(".composer"); step("the PIN opens the app, which connects by itself"); shot("8-again");
 
   await api("DELETE", `phone/${(await api("GET", "phone")).phones[0].id}`);
   await p.waitForSelector("text=no longer knows this phone", { timeout: 30000 });
-  step("a removed phone is locked out"); shot("8-removed");
+  step("a removed phone is locked out"); shot("9-removed");
   console.log("Passed.");
 } catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
 await live?.close(); process.exit();

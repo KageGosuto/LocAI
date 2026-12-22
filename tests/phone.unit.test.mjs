@@ -12,7 +12,7 @@ import { fakePhone, readLink } from "./fake-phone.mjs";
 // Another test file may have the usual port open at the same time.
 const port = 8791;
 process.env.LOCAI_PHONE_PORT = String(port);
-const { addresses, Gestures, isNear, makeCert, phoneMay, startServer, typed } = await import("../dist-test/testing.mjs");
+const { addresses, Gestures, isNear, makeCert, phoneMay, Program, startServer, typed } = await import("../dist-test/testing.mjs");
 let s, cookie;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "locai-phone-")), views = [];
 const screen = { problem: () => "", open: (o) => { const v = { ...o, got: [], closed: false }; views.push(v); o.send(JSON.stringify({ t: "screens", list: [] })); return { message: (m) => v.got.push(m), close: () => { v.closed = true; } }; } };
@@ -36,8 +36,8 @@ test("only home and private networks count as near", () => {
   assert.deepEqual(addresses({ "vEthernet (WSL)": [{ family: "IPv4", address: "172.20.0.1" }], Tailscale: [{ family: "IPv4", address: "100.90.1.2" }], "Wi-Fi": [{ family: "IPv4", address: "192.168.1.5" }], Dial: [{ family: "IPv4", address: "81.2.3.4" }] }), ["192.168.1.5", "100.90.1.2", "172.20.0.1"]);
 });
 test("a phone reaches chats and nothing that changes the computer", () => {
-  for (const [m, p] of [["GET", "/api/chats"], ["POST", "/api/chats/ab12/send"], ["POST", "/api/runs/ab12/approve"], ["GET", "/api/media/ab12.png"], ["DELETE", "/api/chats/ab12"]]) assert.ok(phoneMay(m, p), p);
-  for (const [m, p] of [["PATCH", "/api/settings"], ["POST", "/api/mcp"], ["PUT", "/api/phone"], ["GET", "/api/phone"], ["POST", "/api/phone/pair"], ["PATCH", "/api/phone/x"], ["DELETE", "/api/models/x"], ["PUT", "/api/hf-token"], ["GET", "/api/access/log"], ["GET", "/api/media/../settings"], ["GET", "/api/media/%2e%2e"], ["POST", "/api/skills"], ["GET", "/api/chats/a/b/c"], ["GET", "/open"]]) assert.ok(!phoneMay(m, p), p);
+  for (const [m, p] of [["GET", "/api/chats"], ["POST", "/api/chats/ab12/send"], ["POST", "/api/runs/ab12/approve"], ["GET", "/api/media/ab12.png"], ["DELETE", "/api/chats/ab12"], ["GET", "/api/programs"], ["GET", "/api/programs/blender/watch"]]) assert.ok(phoneMay(m, p), p);
+  for (const [m, p] of [["PATCH", "/api/settings"], ["POST", "/api/mcp"], ["PUT", "/api/phone"], ["GET", "/api/phone"], ["POST", "/api/phone/pair"], ["PATCH", "/api/phone/x"], ["DELETE", "/api/models/x"], ["PUT", "/api/hf-token"], ["GET", "/api/access/log"], ["GET", "/api/media/../settings"], ["GET", "/api/media/%2e%2e"], ["POST", "/api/skills"], ["GET", "/api/chats/a/b/c"], ["GET", "/open"], ["POST", "/api/programs/godot/take"], ["POST", "/api/programs/godot/give"], ["GET", "/api/programs/godot/live"], ["POST", "/api/programs/godot/watch"], ["GET", "/api/godot"], ["POST", "/api/godot/games"], ["POST", "/api/godot/close"], ["DELETE", "/api/godot/games/x"]]) assert.ok(!phoneMay(m, p), p);
 });
 test("the link is closed until it is turned on", async () => {
   const st = await api("GET", "phone");
@@ -98,6 +98,20 @@ test("pairing, chatting, the screen and removal", async (t) => {
     u.send("LocAI? wrong", port, "127.0.0.1");
     u.send(`LocAI? ${createHash("sha256").update(`find ${print}`).digest("base64url").slice(0, 22)}`, port, "127.0.0.1");
     assert.equal(await answer, `LocAI! ${port}`); u.close();
+  });
+  await t.test("a phone watches a program live and can't touch it", async () => {
+    const shown = [], looks = [], program = new Program("sketch", "Sketch", { show: async (on) => { shown.push(on); }, watch: (on) => looks.push(on) });
+    program.update({ running: true, project: "Boat", chat: id, run: "r1", model: "Mock", doing: "Adding a sail", handle: "1234" });
+    const seen = (await p.request("GET", "/api/programs")).json.find((x) => x.id === "sketch");
+    assert.equal(seen.doing, "Adding a sail"); assert.ok(!("handle" in seen) && !("run" in seen));
+    let text = "", stop; const got = () => text.split("\n\n").filter((x) => x.startsWith("data: ")).flatMap((x) => { try { return [JSON.parse(x.slice(6))]; } catch { return []; } });
+    void p.request("GET", "/api/programs/sketch/watch", undefined, { body: (d) => { text += d; }, stop: (f) => { stop = f; } }).catch(() => {});
+    await wait(() => got()[0]?.state?.project === "Boat"); assert.deepEqual(looks, [true]);
+    program.pictured(Buffer.from("one")); await wait(() => got().some((x) => x.picture === Buffer.from("one").toString("base64")));
+    program.update({ doing: "Painting it" }); await wait(() => got().some((x) => x.state?.doing === "Painting it"));
+    for (const [m, path] of [["POST", "take"], ["POST", "give"], ["POST", "watch"], ["GET", "live"]]) assert.equal((await p.request(m, `/api/programs/sketch/${path}`, m === "POST" ? "{}" : undefined)).status, 403, path);
+    assert.deepEqual(shown, []); assert.equal(program.state.by, "model");
+    stop(); await wait(() => looks.length === 2); assert.deepEqual(looks, [true, false], "no pictures are made once nobody looks");
   });
   await t.test("removing a phone ends its open connections", async () => {
     let ended = false;
