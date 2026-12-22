@@ -11,6 +11,11 @@ const at = path.join(process.env.LOCALAPPDATA, "Programs", "LocAI"), exe = path.
 const wait = async (f, s, what) => { for (let i = 0; i < s * 2; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 500)); } throw new Error(`Timed out: ${what}`); };
 execFileSync(path.resolve(`release/LocAI-${version}-setup.exe`), ["/S"], { stdio: "inherit" });
 await wait(() => fs.existsSync(exe), 60, "install");
+const godot = JSON.parse(fs.readFileSync("godot/version.json", "utf8")), engine = path.join(at, "resources", "godot");
+assert.match(execFileSync(path.join(engine, godot.editor.win.file), ["--headless", "--version"], { encoding: "utf8" }), new RegExp(`^${godot.folder}`), "Godot came along and starts");
+for (const f of ["LICENSE.txt", "COPYRIGHT.txt", "web_nothreads_debug.zip", "web_nothreads_release.zip"]) assert.ok(fs.existsSync(path.join(engine, f)), f);
+const weight = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? weight(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0);
+console.log(`Setup file ${Math.round(fs.statSync(`release/LocAI-${version}-setup.exe`).size / 1e6)} MB. Installed ${Math.round(weight(at) / 1e6)} MB, of which Godot is ${Math.round(weight(engine) / 1e6)} MB.`);
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "locai-"));
 const app = spawn(exe, ["--no-sandbox"], { env: { ...process.env, LOCAI_DATA: data }, stdio: "inherit" });
 await wait(() => fs.existsSync(path.join(data, "locai.db")), 60, "the app's database");
