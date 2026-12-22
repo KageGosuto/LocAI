@@ -53,8 +53,9 @@ function Add({ s, close }: { s: any; close: () => void }) {
   return <Dialog title={`Add ${s.name || "a tool server"}`} close={close} foot={<Button kind="main" busy={busy} disabled={!name.trim() || !target.trim()} onClick={() => act(async () => {
     const secrets = { ...lines(more), ...Object.fromEntries(Object.entries(keys).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()])) };
     const { id } = await post("mcp", { name, type: s.type, target, secrets, everywhere, web: s.web });
-    if (s.needs === "sign-in" && status.settings.webAccess) { const r = await post(`mcp/${id}/sign-in`); if (r.url) window.open(r.url); }
+    // The server is saved, so a sign-in that fails can be tried again from the list.
     close();
+    if (s.needs === "sign-in" && status.settings.webAccess) { const r = await post(`mcp/${id}/sign-in`); if (r.url) window.open(r.url); }
   }, "Server added")}>Add server</Button>}>
     {s.about && <p>{s.about}</p>}
     <p className={online ? "help" : "fair"}>{online ? "This is an online service. What a model sends to it leaves this computer, and its own terms apply. LocAI uses it only while web access is on." : s.type === "url" ? "This connects to a server that is already running on this computer." : "This downloads and runs a program made by someone else, with your permissions. Add it only if you trust its maker."}{s.web && " It also goes online, so it works only while web access is on."}{s.home && <> <a href={s.home} target="_blank" rel="noreferrer">About this server</a></>}</p>
