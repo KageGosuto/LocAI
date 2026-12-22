@@ -34,8 +34,9 @@ const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
 async function print(html: string) {
   const file = path.join(app.getPath("temp"), `locai-${randomUUID()}.html`), only = session.fromPartition(`print-${randomUUID()}`);
   fs.writeFileSync(file, html);
-  const page = pathToFileURL(file).href, w = new BrowserWindow({ show: false, webPreferences: { session: only, javascript: false, sandbox: true } });
-  only.webRequest.onBeforeRequest((r, done) => done({ cancel: r.url !== page && !r.url.startsWith("data:") }));
+  // Windows and Chromium can spell the folder differently, so the page is known by its random name.
+  const name = `/${path.basename(file)}`, w = new BrowserWindow({ show: false, webPreferences: { session: only, javascript: false, sandbox: true } });
+  only.webRequest.onBeforeRequest((r, done) => done({ cancel: !(r.url.startsWith("file:") && r.url.endsWith(name)) && !r.url.startsWith("data:") }));
   try {
     await w.loadFile(file);
     const small = "font-size:8px;width:100%;text-align:center;color:#66747f";
