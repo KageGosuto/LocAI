@@ -10,12 +10,34 @@ export function parseArgs(raw: string): any {
   for (const t of tries) { try { const v = JSON.parse(t || "{}"); if (typeof v === "string") return parseArgs(v); if (v && typeof v === "object") return v; } catch { /* Try the next repair. */ } }
   throw new AppError("The model's tool call isn't valid JSON. Send the arguments again as one JSON object.");
 }
+// Names that models use for the same thing, usually from the tools they saw in training. The first tool that exists is meant.
+const alsoCalled: Record<string, string> = Object.fromEntries(Object.entries({
+  "write_file": "create_file make_file save_file new_file file_write write_to_file", "edit_file": "modify_file update_file replace_in_file str_replace change_file", "read_file": "open_file view_file cat file_read get_file read_text_file",
+  "list_folder": "list_files list_directory list_dir ls dir view_folder read_folder", "find_files": "search_files find_file file_search grep", "create_folder": "make_folder new_folder create_directory make_directory create_dir mkdir",
+  "move_file": "rename_file rename move mv move_folder rename_folder", "delete_file": "remove_file delete remove rm trash_file delete_folder", "web_search": "search_web google_search google internet_search brave_search duckduckgo_search search_internet",
+  "read_page": "open_url fetch_url fetch open_page visit_page read_url get_url web_fetch open_website read_webpage", "run_python": "python execute_python python_interpreter code_interpreter execute_code run_python_code", "run_command": "shell bash terminal execute_command run_shell powershell run_terminal_command",
+  "search_documents": "document_search search_document search_docs file_search_documents", "create_document": "create_word_document make_document write_document create_docx", "create_spreadsheet": "create_excel create_excel_file make_spreadsheet create_xlsx", "create_slides": "create_presentation create_powerpoint make_slides make_presentation create_pptx",
+  "create_chart": "draw_chart make_chart plot_chart bar_chart create_graph",
+}).flatMap(([tool, names]) => names.split(" ").map((n) => [n, tool])));
 /** Finds the tool a model means when it leaves out the server's name or changes the spelling a little. */
 export function pickTool(name: unknown, all: string[]) {
   const n = String(name ?? "").trim().replace(/^(functions?|tools?|default_api)[.:]/, "").replace(/\(\)$/, "");
   if (all.includes(n)) return n;
   const low = n.toLowerCase().replace(/[\s-]+/g, "_"), same = all.filter((k) => k.toLowerCase() === low), end = all.filter((k) => k.toLowerCase().endsWith(`__${low}`));
-  return same.length === 1 ? same[0] : low && end.length === 1 ? end[0] : undefined;
+  return same.length === 1 ? same[0] : low && end.length === 1 ? end[0] : nickname(low, all);
+}
+/** A server's own tools are never picked this way, because their names say nothing about what they do. */
+function nickname(n: string, all: string[]) { const t = Object.hasOwn(alsoCalled, n) ? alsoCalled[n] : ""; return all.includes(t) ? t : t === "run_python" && all.includes("run_code") ? "run_code" : undefined; }
+/** Gives arguments the names that the tool uses, when a needed one is missing and the model used a common other word for it. */
+export function mendArgs(args: any, parameters: any) {
+  const words: Record<string, string[]> = { path: ["file_path", "filepath", "file", "filename", "file_name", "folder", "directory", "dir", "name"], content: ["text", "contents", "data", "body"], query: ["q", "search", "search_query", "text", "question"], url: ["address", "link", "page", "uri"], command: ["cmd", "script", "code"], code: ["script", "python", "source", "command"], from: ["source", "old_path", "src", "path", "old_name"], to: ["destination", "new_path", "dest", "target", "new_name"], name: ["file_name", "filename", "path", "file", "title"], text: ["content", "body"] };
+  const known = parameters?.properties || {};
+  for (const k of parameters?.required || []) {
+    if (args[k] !== undefined || !Object.hasOwn(words, k)) continue;
+    const other = words[k].find((w) => typeof args[w] === "string" && !(w in known));
+    if (other) { args[k] = args[other]; delete args[other]; }
+  }
+  return args;
 }
 /** Line breaks typed straight into a JSON string. */
 function escapeBreaks(s: string) {
@@ -153,6 +175,8 @@ export class CallReader {
       if (!o || typeof o !== "object") return;
       const f = o.function && typeof o.function === "object" ? o.function : o, said = f.name ?? f.tool ?? f.tool_name ?? f.function ?? f.action, name = this.match(said);
       if (!name && !(sure && typeof said === "string")) return;
+      // Data that only looks like a call, such as a list of names, stays in the answer.
+      if (!sure && name && nickname(String(said).toLowerCase(), [name]) && !(f.arguments ?? f.parameters ?? f.args ?? f.input)) return;
       const { name: _n, tool: _t, tool_name: _tn, function: _f, action: _a, type: _ty, id: _i, ...rest } = f;
       add(name || String(said), f.arguments ?? f.parameters ?? f.args ?? f.input ?? rest);
     };

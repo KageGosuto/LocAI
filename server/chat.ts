@@ -7,7 +7,7 @@ import { extractText, searchDocuments } from "./knowledge.ts";
 import { findModel } from "./models.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type StreamResult, type ToolCall } from "./llm.ts";
 import { research } from "./research.ts";
-import { parseArgs, pickTool } from "./toolcalls.ts";
+import { mendArgs, parseArgs, pickTool } from "./toolcalls.ts";
 import { startsFromFile } from "./maketools.ts";
 import { copiesFiles } from "./sandbox.ts";
 import { asDataUrl, dropMedia, mediaFile, saveMedia, type Media } from "./media.ts";
@@ -462,7 +462,9 @@ function whatIsKnown(msgs: Message[], files: boolean, before: string[] = []): Kn
 function circles(answer: Message) {
   const calls = answer.parts.filter((p) => p.type === "tool"), seen = new Set<string>();
   const again = calls.filter((p) => { const k = `${p.name} ${p.args} ${p.result}`, had = seen.has(k); seen.add(k); return had && p.kind !== "browse"; }).length;
-  return again >= 4 || (calls.length >= 6 && calls.slice(-6).every((p) => p.status === "failed"));
+  // A page can be read again for a good reason, but not six times in a row with nothing new.
+  const end = calls.slice(-6), stuck = end.length === 6 && end.every((p) => p.name === end[0].name && p.args === end[0].args && p.result === end[0].result);
+  return stuck || again >= 4 || (calls.length >= 6 && calls.slice(-6).every((p) => p.status === "failed"));
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
@@ -478,7 +480,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
   const show = () => emit(run, { type: "part", index, part: { ...p } });
   try {
     if (!t) throw new AppError(`There is no tool called ${c.name}. Available: ${narrow(specs, run.opened).map((s) => s.name).join(", ")}.`);
-    const args = parseArgs(c.args);
+    const args = t.server ? parseArgs(c.args) : mendArgs(parseArgs(c.args), t.parameters);
     p.args = JSON.stringify(args);
     // A small model can get stuck on a call that fails, so the third time it is told to move on.
     const again = answer.parts.filter((x) => x !== p && x.type === "tool" && x.name === p.name && x.args === p.args && x.status === "failed").length;

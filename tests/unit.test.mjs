@@ -125,6 +125,16 @@ test("a tool is found when the model leaves out part of its name", () => {
   assert.deepEqual(t.parseArgs('{"code":"print(7919 * 123457)}")'), { code: "print(7919 * 123457)" });
 });
 
+test("other common names for a tool and its arguments are understood", () => {
+  const tools = ["write_file", "move_file", "run_code", "Files__write_file"], spec = (name, required) => ({ function: { name, description: "", parameters: { properties: Object.fromEntries(required.map((k) => [k, { type: "string" }])), required } } });
+  assert.deepEqual(["create_file", "rename-file", "python", "delete", "constructor"].map((n) => t.pickTool(n, tools)), ["write_file", "move_file", "run_code", undefined, undefined]);
+  assert.deepEqual(t.mendArgs({ file_name: "a.txt", text: "hi" }, spec("write_file", ["path", "content"]).function.parameters), { path: "a.txt", content: "hi" });
+  assert.deepEqual(t.mendArgs({ path: "a", from: "b" }, { properties: { from: {}, path: {} }, required: ["from", "path"] }), { path: "a", from: "b" });
+  const read = (text) => { let out = ""; const r = new t.CallReader([spec("write_file", ["path", "content"]), spec("web_search", ["query"])], (x) => { out += x; }); r.push(text); r.end(); return [r.calls.map((c) => [c.name, JSON.parse(c.args)]), out]; };
+  assert.deepEqual(read('{"name": "create_file", "arguments": {"path": "hello.txt", "content": "good morning"}}'), [[["write_file", { path: "hello.txt", content: "good morning" }]], ""]);
+  assert.deepEqual(read('{"name": "google", "founded": 1998}')[0], []);
+});
+
 test("each computer gets a program made for it", () => {
   const names = ["sd-bin-win-cpu-x64.zip", "sd-bin-win-vulkan-x64.zip", "sd-bin-win-cuda12-x64.zip", "cudart-sd-bin-win-cu12-x64.zip", "audio-bin-windows-x64-cpu.zip", "audio-bin-windows-x64-cpu-portable.zip", "audio-bin-windows-x64-vulkan-portable.zip", "audio-lib-windows-x64-cpu-portable.zip"].map((name) => ({ name }));
   const hw = (gpus) => ({ platform: "win32", arch: "x64", cpu: "", gpus, ram: 32 * 2 ** 30 }), amd = { vendor: "amd", total: 16 * 2 ** 30, name: "A" }, none = hw([]);
