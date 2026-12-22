@@ -103,5 +103,8 @@ test("projects are kept, renamed, copied, reopened and removed", { skip }, async
   assert.equal((await api("PATCH", "/api/blender/projects/trap", { name: "Bench: one" })).name, "Bench one"); assert.match((await works("blender_look", {})).result, /Late/);
   assert.equal((await api("POST", "/api/blender/projects/Bench%20one/copy")).name, "Bench one copy");
   await api("DELETE", "/api/blender/projects/Bench%20one%20copy"); await assert.rejects(api("POST", "/api/blender/projects/Bench%20one%20copy/open"), /was not found/);
+  assert.ok(fs.readdirSync(path.join(root, "data", "trash")).some((f) => f.endsWith("Bench one copy.blend")), "a deleted project can be brought back");
   const sc = await api("POST", "/api/scenes", { name: "Shed" }), r = await api("POST", `/api/blender/scenes/${sc.id}`).catch((e) => e.message); assert.ok(r.name === "Shed" || /empty|nothing/i.test(r), JSON.stringify(r));
+  await api("POST", `/api/scenes/${sc.id}/changes`, { list: [{ op: "add", things: [{ shape: { kind: "box", width: 1, depth: 1, height: 1 } }] }], label: "Add a box" }); await api("DELETE", `/api/scenes/${sc.id}`);
+  assert.ok(fs.readdirSync(path.join(root, "data", "trash")).some((f) => f.endsWith("Shed.glb"))); assert.ok(!(await api("GET", "/api/scenes")).some((x) => x.id === sc.id));
 });

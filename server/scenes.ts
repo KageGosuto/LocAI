@@ -14,6 +14,7 @@ import { drawPattern, PATTERN_SIZE } from "../scene/pattern.ts";
 import { names, readShape, shapeMesh } from "../scene/shapes.ts";
 import { creationFile } from "./create.ts";
 import { AppError, announce, db, dir, errText, newId, notFound } from "./core.ts";
+import { sendToTrash } from "./files.ts";
 import { load } from "./solid.ts";
 
 const KEEP = 200;
@@ -66,7 +67,12 @@ export function createScene(b: { name?: string; unit?: Unit; doc?: Doc }) {
 }
 export function renameScene(id: string, name: string) { row(id); if (!name.trim()) throw new AppError("Give the scene a name."); db.prepare("UPDATE scenes SET name=? WHERE id=?").run(name.trim().slice(0, 80), id); announce("scenes"); announce("scene", { id }); }
 export function copyScene(id: string) { const r = row(id), c = createScene({ name: `${r.name} copy`, doc: JSON.parse(r.doc) }); try { fs.copyFileSync(path.join(folder("small"), `${id}.png`), path.join(folder("small"), `${c.id}.png`)); } catch { /* It gets a picture when it is opened. */ } return c; }
-export function deleteScene(id: string) { row(id); db.prepare("DELETE FROM scenes WHERE id=?").run(id); fs.rmSync(path.join(folder("small"), `${id}.png`), { force: true }); sweep(); announce("scenes"); }
+/** A GLB copy goes to the recycle bin first, so that a scene deleted by mistake can be opened again. */
+export async function deleteScene(id: string) {
+  const d: Doc = JSON.parse(row(id).doc);
+  if (d.things.some((t) => t.mesh || t.shape)) { const [f] = makeFiles(id, "glb"), at = path.join(dir("scenes", "deleted"), f.name); fs.writeFileSync(at, f.data); await sendToTrash(at); }
+  db.prepare("DELETE FROM scenes WHERE id=?").run(id); fs.rmSync(path.join(folder("small"), `${id}.png`), { force: true }); sweep(); announce("scenes");
+}
 export const smallFile = (id: string) => { row(id); return path.join(folder("small"), `${id}.png`); };
 export function keepSmall(id: string, b: Buffer) { if (b.subarray(0, 4).toString("hex") !== "89504e47") throw new AppError("That isn't a picture."); fs.writeFileSync(smallFile(id), b); }
 /** Removes meshes and pictures that no scene and no step back needs. What is newer than an hour may still be on its way into a scene. */

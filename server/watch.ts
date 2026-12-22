@@ -11,7 +11,7 @@ const outline = (p: Program) => {
   const s = p.seen();
   // The first question comes before a model has the program, so the chat is found through the answer that asks.
   if (s.ask && !s.run) try { s.chat = getRun(s.ask.run).chat; s.chatTitle = ""; } catch { /* It just ended. */ }
-  return { id: s.id, name: s.name, running: s.running, starting: s.starting, project: s.project, by: s.by, chat: s.chat, chatTitle: s.chatTitle, model: s.run ? s.model : "", working: !!(s.run || s.ask), doing: s.doing, waiting: s.waiting, asks: s.ask ? `${s.ask.label}. ${s.ask.text}` : "" };
+  return { id: s.id, name: s.name, running: s.running, starting: s.starting, project: s.project, by: s.by, chat: s.chat, chatTitle: s.chatTitle, model: s.run ? s.model : "", working: !!(s.run || s.ask), doing: s.doing, waiting: s.waiting, window: s.window !== false, asks: s.ask ? `${s.ask.label}. ${s.ask.text}` : "" };
 };
 export const watchable = () => programs().map(outline);
 

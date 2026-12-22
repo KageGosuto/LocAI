@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { drawPattern, PATTERN_SIZE } from "../scene/pattern.ts";
 import { patterns, type PatternKind } from "../scene/doc.ts";
 import { AppError, announce, db, dir, errText, isWin, kvGet, kvSet, notFound, sleep } from "./core.ts";
+import { sendToTrash } from "./files.ts";
 import { run } from "./hardware.ts";
 import { killTree, track } from "./jobs.ts";
 import { Program } from "./programs.ts";
@@ -200,7 +201,7 @@ export const renameProject = (name: string, to: string) => queue(async () => {
   renameTies(was, n); announce("blenderProjects"); return { name: n };
 });
 export const copyProject = (name: string) => queue(async () => { const p = known(name).name; if (project === p) await settle(); const n = freeName(`${p} copy`); fs.copyFileSync(fileOf(p), fileOf(n)); if (fs.existsSync(fileOf(p, "jpg"))) fs.copyFileSync(fileOf(p, "jpg"), fileOf(n, "jpg")); announce("blenderProjects"); return { name: n }; });
-export async function deleteProject(name: string) { const p = known(name).name; if (now && project === p) { project = ""; clearTimeout(timer); await closeBlender(); } for (const e of ["blend", "jpg"]) fs.rmSync(fileOf(p, e), { force: true }); announce("blenderProjects"); }
+export async function deleteProject(name: string) { const p = known(name).name; if (now && project === p) { project = ""; clearTimeout(timer); await closeBlender(); } await sendToTrash(fileOf(p, "blend")); fs.rmSync(fileOf(p, "jpg"), { force: true }); announce("blenderProjects"); }
 
 /** One step in the open project. After it the project is saved and the picture is new. */
 export const step = <T = any>(what: string, args: unknown, label: string, o: { signal?: AbortSignal; ms?: number; show?: string[]; quiet?: boolean } = {}): Promise<T> => queue(async () => {

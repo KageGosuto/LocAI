@@ -45,6 +45,6 @@ export function BlenderPage() {
         <p className="help">Models work on the projects on this page. Saving and opening files elsewhere follows your computer access, and running their own scripts inside Blender needs access to the whole computer.</p></section>}
       <p className="help">Blender {data.version} is a free and open source program by its own makers, under the GNU General Public License. LocAI includes it unchanged, as a separate program. <a href="https://www.blender.org" target="_blank" rel="noreferrer">Blender's website</a>, <a href={data.source} target="_blank" rel="noreferrer">its source code</a></p>
     </>}
-    {gone && <Confirm title={`Delete ${gone.name}?`} text="The project is removed from this computer. Files you saved from it stay." action="Delete it" close={() => setGone(null)} run={() => del(`blender/projects/${enc(gone.name)}`)} />}
+    {gone && <Confirm title={`Delete ${gone.name}?`} text="Its Blender file goes to the recycle bin. Files you saved from it stay." action="Delete it" close={() => setGone(null)} run={() => del(`blender/projects/${enc(gone.name)}`)} />}
   </Page>;
 }

@@ -103,7 +103,8 @@ test("pairing, chatting, the screen and removal", async (t) => {
     const shown = [], looks = [], program = new Program("sketch", "Sketch", { show: async (on) => { shown.push(on); }, watch: (on) => looks.push(on) });
     program.update({ running: true, project: "Boat", chat: id, run: "r1", model: "Mock", doing: "Adding a sail", handle: "1234" });
     const seen = (await p.request("GET", "/api/programs")).json.find((x) => x.id === "sketch");
-    assert.equal(seen.doing, "Adding a sail"); assert.ok(!("handle" in seen) && !("run" in seen));
+    assert.equal(seen.doing, "Adding a sail"); assert.ok(!("handle" in seen) && !("run" in seen)); assert.equal(seen.window, true);
+    program.update({ window: false }); assert.equal((await p.request("GET", "/api/programs")).json.find((x) => x.id === "sketch").window, false); program.update({ window: true });
     let text = "", stop; const got = () => text.split("\n\n").filter((x) => x.startsWith("data: ")).flatMap((x) => { try { return [JSON.parse(x.slice(6))]; } catch { return []; } });
     void p.request("GET", "/api/programs/sketch/watch", undefined, { body: (d) => { text += d; }, stop: (f) => { stop = f; } }).catch(() => {});
     await wait(() => got()[0]?.state?.project === "Boat"); assert.deepEqual(looks, [true]);
