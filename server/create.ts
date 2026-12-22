@@ -140,7 +140,7 @@ export function deleteCreation(id: string) {
 }
 
 export interface Order {
-  kind: Kind; maker?: string; prompt: string; shape?: string; detail?: string; seconds?: number; seed?: number; steps?: number;
+  kind: Kind; maker?: string; prompt: string; shape?: string; detail?: string; seconds?: number; seed?: number;
   voice?: string; speed?: number; style?: string; lyrics?: string;
   /** A picture to start from: the id of an earlier one, or the bytes of a new one. */
   source?: string; picture?: Buffer; chat?: string;

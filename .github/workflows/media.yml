@@ -1,56 +1,35 @@
-name: Media engines
+# Makes real pictures, video and sound on Windows with each model on the Create page.
+name: Pictures, video and sound
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/media.yml"]
+    paths: [".github/workflows/media.yml", "tests/media.mjs", "server/create.ts", "server/makers.ts"]
 permissions:
   contents: read
+concurrency: { group: "media-${{ github.ref }}", cancel-in-progress: true }
 jobs:
-  look:
+  make:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        what: [kokoro]
-    env: { GH_TOKEN: "${{ github.token }}", WHAT: "${{ matrix.what }}" }
-    defaults: { run: { shell: bash } }
+        model: [flux2-klein, z-image-turbo, fastwan-5b, wan-1.3b, kokoro, qwen3-voice, ace-step, moss-sound]
     steps:
-      - run: |
-          T=/c/Windows/System32/tar.exe; HF=https://huggingface.co
-          get() { curl -sSfL -o "$1" "$HF/$2"; }
-          mkdir sd au out
-          (cd sd && gh release download -R leejet/stable-diffusion.cpp -p '*win-cpu-x64.zip' && $T -xf *.zip)
-          (cd au && gh release download -R 0xShug0/audio.cpp -p '*bin-windows-x64-cpu-portable.zip' && rm -f *-lib-* && $T -xf *.zip)
-          SD=$(find sd -name sd-cli.exe | head -1); AU=$(find au -name audiocpp_cli.exe | head -1)
-          G="audio-cpp/audio.cpp-gguf/resolve/main"
-          case $WHAT in
-          help) find sd au | head -150; "$SD" -h; "$AU" --help; "$AU" --list-devices --json;;
-          cuda124|cuda133) V=${WHAT/cuda/}; V=${V:0:2}.${V:2}; mkdir cu; (cd cu && gh release download -R 0xShug0/audio.cpp -p "*bin-windows-x64-cuda$V.zip" -p "*cudart-windows-x64-cuda$V.zip" && for z in *.zip; do $T -xf $z; done; rm *.zip); find cu -maxdepth 2 | grep -v json | head -40; AU=$(find cu -name audiocpp_cli.exe | head -1); find cu -name '*.dll' -exec cp -n {} $(dirname $AU) \; 2>/dev/null || true
-            "$AU" --list-devices --json; get m.gguf $G/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf; "$AU" --task tts --family kokoro_tts --model m.gguf --backend cpu --language zh --voice-id zf_xiaobei --text "你好，今天天气很好。" --out out/zh.wav --log;;
-          preset) get m.gguf $G/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/qwen3-tts-12hz-0.6b-customvoice-q8_0.gguf
-            for v in Vivian Serena Uncle_Fu Dylan Eric Ryan Aiden Ono_Anna Sohee; do time "$AU" --task tts --family qwen3_tts --model m.gguf --backend cpu --threads 4 --request-option voice_id=$v --text "Hello, this is one of the built-in voices reading a short sentence." --out out/$v.wav --log; done;;
-          kokoro) curl -sSfL -o e.zip https://files.pythonhosted.org/packages/9d/ed/a3d872fbad4f3a3f3db0e8c31768ab14e77cd77306de16b8b20b1e1df7ea/espeakng_loader-0.2.4-py3-none-win_amd64.whl; mkdir es; $T -xf e.zip -C es; cp es/espeakng_loader/espeak-ng.dll $(dirname $AU)/; export ESPEAK_DATA_PATH=$(cygpath -w "$PWD/es/espeakng_loader")
-            get m.gguf $G/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf
-            for v in "en-us af_heart Hello_from_this_computer._The_year_is_2026." "en-gb bf_emma The_kettle_is_on." "es ef_dora Buenos_días_a_todos." "fr ff_siwis Bonjour_tout_le_monde." "it if_sara Buongiorno_a_tutti." "pt-br pf_dora Bom_dia_a_todos." "hi hf_alpha नमस्ते_दुनिया।" "zh zf_xiaobei 你好，今天天气很好。"; do set -- $v; echo "== $1"; time "$AU" --task tts --family kokoro_tts --model m.gguf --backend cpu --language $1 --voice-id $2 --text "${3//_/ }" --out out/$1.wav --log || true; done;;
-          klein) get d.gguf leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q4_0.gguf; get t.gguf unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf; get v.safetensors black-forest-labs/FLUX.2-small-decoder/resolve/main/full_encoder_small_decoder.safetensors
-            time "$SD" --diffusion-model d.gguf --llm t.gguf --vae v.safetensors -p "a red bicycle leaning on a stone wall, morning light" --cfg-scale 1.0 --steps 4 -W 512 -H 512 -s 7 --offload-to-cpu -o out/a.png
-            time "$SD" --diffusion-model d.gguf --llm t.gguf --vae v.safetensors -r out/a.png -p "make the bicycle blue" --sampling-method euler --cfg-scale 1.0 --steps 4 -W 512 -H 512 -s 7 --offload-to-cpu -o out/b.png;;
-          zimage) get d.gguf leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf; get t.gguf unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf; get v.safetensors Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors
-            time "$SD" --diffusion-model d.gguf --llm t.gguf --vae v.safetensors -p "a bakery window with a sign that says OPEN" --cfg-scale 1.0 --steps 8 -W 512 -H 512 -s 7 --offload-to-cpu -o out/a.png;;
-          wan) get d.safetensors Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors; get t.gguf city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q5_K_M.gguf; get v.safetensors Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors
-            time "$SD" -M vid_gen --diffusion-model d.safetensors --t5xxl t.gguf --vae v.safetensors -p "waves rolling onto a beach" --cfg-scale 6.0 --sampling-method euler --flow-shift 3.0 --steps 10 -W 320 -H 192 --video-frames 9 --fps 16 --offload-to-cpu -s 7 -o out/a.webm;;
-          fastwan) get d.gguf Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF/resolve/main/FastWan2.2-TI2V-5B-q6_k.gguf; get t.gguf city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q5_K_M.gguf; get v.safetensors Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan2.2_vae.safetensors
-            F="-M vid_gen --diffusion-model d.gguf --t5xxl t.gguf --vae v.safetensors --sampling-method lcm --steps 3 --cfg-scale 1 --sigmas 1,0.757,0.522,0 -W 480 -H 256 --video-frames 17 --fps 16 --vae-tiling --vae-tile-size 256x256 --flash-attn off,diffusion=on --offload-to-cpu -s 7"
-            time "$SD" $F -p "a paper boat drifting on a pond in the rain" -o out/a.webm
-            curl -sSfL -o i.jpg https://raw.githubusercontent.com/leejet/stable-diffusion.cpp/master/assets/fastwan/wan_i2v_input.JPG && time "$SD" $F -i i.jpg -p "the water moves gently" -o out/b.webm;;
-          voice) get m.gguf $G/Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf
-            time "$AU" --task vdes --family qwen3_tts --model m.gguf --backend cpu --text "The train leaves at nine." --instruct "A calm older man with a deep voice" --out out/a.wav --log;;
-          sound) get m.gguf $G/MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf
-            time "$AU" --task gen --family moss_soundeffect --model m.gguf --backend cpu --text "Rain on a tin roof" --request-option duration_sec=3 --request-option num_steps=20 --request-option seed=7 --out out/a.wav --log;;
-          music) get m.gguf $G/ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf
-            time "$AU" --task gen --family ace_step --task-route text2music --model m.gguf --backend cpu --text "slow warm piano with soft strings, instrumental" --lyrics "[Instrumental]" --duration-seconds 10 --seed 7 --out out/a.wav --log;;
-          esac; ls -la out
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with: { name: "made-${{ matrix.what }}", path: out, retention-days: 3 }
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build:server
+      - name: Get a program that listens to speech
+        if: matrix.model == 'kokoro' || matrix.model == 'qwen3-voice'
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir "$RUNNER_TEMP/ear" && cd "$RUNNER_TEMP/ear"
+          gh release download -R ggml-org/whisper.cpp -p whisper-bin-x64.zip
+          /c/Windows/System32/tar.exe -xf whisper-bin-x64.zip
+          curl -sSfL -o ear.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+          echo "WHISPER=$(cygpath -w "$(find . -name whisper-cli.exe | head -1 | xargs realpath)")" >> "$GITHUB_ENV"
+          echo "WHISPER_MODEL=$(cygpath -w "$PWD/ear.bin")" >> "$GITHUB_ENV"
+      - run: node tests/media.mjs ${{ matrix.model }}

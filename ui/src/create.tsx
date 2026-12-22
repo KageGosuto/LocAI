@@ -133,9 +133,9 @@ export function CreatePage() {
     {more && <Button onClick={() => act(async () => { const l = await get<any[]>(`creations?kind=${kind}&before=${made!.at(-1)!.created}`); setMade([...made!, ...l]); setMore(l.length === 40); })}>Show older</Button>}
     {anyReady && data && <><Models kind={kind} data={data} reload={reload} /><p className="help">Chat models can make these too. <button className="link" onClick={() => go("access")}>Change that on the Access page</button></p></>}
     {open && <Dialog title={words[open.kind as Kind].tab} close={() => setOpen(null)} foot={<>
-      <Button kind="danger" onClick={() => { setGone(open); setOpen(null); }}>Delete</Button><span className="grow" />
+      <Icon label="Delete" onClick={() => { setGone(open); setOpen(null); }}><Trash2 size={16} /></Icon><span className="grow" />
       {open.kind === "image" && can("video") && <Button onClick={() => startFrom(open, "video")}>Make it move</Button>}{open.kind === "image" && can("image") && <Button onClick={() => startFrom(open, "image")}>Change it</Button>}
-      <Button onClick={() => reuse(open)}>Use these settings</Button><a className="btn main" href={open.url} download={fileName(open)}><Download size={15} />Save a copy</a></>}>
+      <Button onClick={() => reuse(open)}>Reuse settings</Button><a className="btn main" href={open.url} download={fileName(open)}><Download size={15} />Save a copy</a></>}>
       <div className="shown"><Player c={open} /></div><p className="said">{open.prompt}</p>{open.options.lyrics && <details><summary>Lyrics</summary><pre>{open.options.lyrics}</pre></details>}
       <dl className="facts">{facts(open).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Dialog>}
     {gone && <Confirm title="Delete this?" text="The file is removed from this computer. Copies you saved elsewhere stay." action="Delete it" close={() => setGone(null)} run={() => del(`creations/${gone.id}`)} />}
