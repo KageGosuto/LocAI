@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { zipSync } from "fflate";
 import { mockHub } from "./mock-hub.mjs";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
-import { mockMakers, png } from "./mock-maker.mjs";
+import { mockMakers, png, wav } from "./mock-maker.mjs";
 import * as t from "../dist-test/testing.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-make-"))), files = path.join(root, "files"), win = process.platform === "win32", H = { cookie: "locai=tok" };
@@ -113,6 +113,19 @@ test("a picture can be changed or brought to life", async () => {
   assert.ok(tools.seen().at(-1).first > 100); assert.ok((await made("video"))[0].options.width > (await made("video"))[0].options.height);
   assert.deepEqual(fs.readdirSync(path.join(root, "data/create/tmp")), []);
   await assert.rejects(api("POST", "/api/create", { kind: "image", prompt: "x", picture: Buffer.from("not a picture at all, sorry").toString("base64") }), /PNG or JPEG/);
+});
+test("speech is written down, whatever else is being made", async () => {
+  const hear = async (b, q = "") => { const r = await fetch(`${base}/api/listen${q}`, { method: "POST", headers: H, body: b }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
+  await assert.rejects(hear(Buffer.from("not sound at all, only a few words in a row")), /isn't sound/);
+  assert.equal((await api("GET", "/api/status")).hears, false); await assert.rejects(hear(wav(1)), /Get a model/);
+  for (const id of ["parakeet", "qwen3-listen"]) await api("POST", `/api/create/makers/${id}`);
+  await until(async () => (await api("GET", "/api/create")).makers.filter((m) => m.kind === "listen").every((m) => m.ready));
+  assert.equal((await api("GET", "/api/status")).hears, true);
+  assert.deepEqual(await hear(wav(2)), { text: "Water the beans at seven.", model: "Parakeet TDT 0.6B v3" });
+  let run = tools.seen().at(-1); assert.equal(run.seconds, 2); assert.ok(run.a.join(" ").includes("--family parakeet_tdt") && !run.a.includes("--session-option"));
+  await hear(wav(61)); assert.ok(tools.seen().at(-1).a.includes("parakeet_tdt.offline_mode=long_form"));
+  await hear(wav(1), "?model=qwen3-listen"); run = tools.seen().at(-1); assert.ok(run.a.includes("qwen3_asr") && !fs.existsSync(run.a[run.a.indexOf("--audio") + 1]), "the recording isn't kept");
+  await assert.rejects(hear(wav(1), "?model=kokoro"), /can't write down/); await assert.rejects(api("POST", "/api/create", { kind: "listen", prompt: "x" }), /can't make/);
 });
 test("they wait in line, can be stopped, and say when memory runs out", async () => {
   const before = (await made("image")).length;

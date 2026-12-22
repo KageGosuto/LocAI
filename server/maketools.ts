@@ -65,5 +65,5 @@ export async function runMake(name: string, a: any, ctx: ToolContext): Promise<s
   const start = a.picture ? await pictureFrom(String(a.picture).trim(), ctx) : {};
   const c = await guarded("make", ctx.signal, (signal) => make({ kind, prompt, shape: a.shape, seconds: a.seconds, voice: a.voice, style: a.voice, lyrics: a.lyrics, chat: ctx.chat, ...start }, signal, ctx.note).done);
   ctx.attach?.({ type: c.kind === "image" ? "image" : c.kind === "video" ? "video" : "audio", url: c.url, name: `${c.id}${path.extname(c.file)}`, mime: c.mime });
-  return `Done. The ${{ image: "picture", video: "video", speech: "speech", music: "music", sound: "sound" }[c.kind]} is in the chat and the user can already see it. Its id is ${c.id}. Don't write a link or a path to it.`;
+  return `Done. The ${{ image: "picture", video: "video", speech: "speech", music: "music", sound: "sound", listen: "text" }[c.kind]} is in the chat and the user can already see it. Its id is ${c.id}. Don't write a link or a path to it.`;
 }

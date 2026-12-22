@@ -42,6 +42,11 @@ export function wav(seconds) {
 const a = process.argv.slice(2), arg = (k) => a[a.indexOf(k) + 1];
 if (/^(sd-cli|audiocpp_cli)/.test(path.basename(process.argv[1] || ""))) {
   if (a.includes("--list-devices")) { console.log("CPU"); process.exit(); }
+  if (arg("--task") === "asr") {
+    const sound = fs.readFileSync(arg("--audio")), silent = !sound.subarray(44).some((x) => x);
+    fs.appendFileSync(path.join(path.dirname(fs.realpathSync(process.argv[1])), "made.jsonl"), `${JSON.stringify({ a, seconds: (sound.length - 44) / sound.readUInt32LE(28) })}\n`);
+    fs.writeFileSync(arg("--text-out"), silent ? "" : "Water the beans at seven.\n"); process.exit();
+  }
   const text = a.includes("-p") ? arg("-p") : arg("--text"), out = a.includes("-o") ? arg("-o") : arg("--out"), first = a.includes("-r") ? arg("-r") : a.includes("-i") ? arg("-i") : "";
   fs.appendFileSync(path.join(path.dirname(fs.realpathSync(process.argv[1])), "made.jsonl"), `${JSON.stringify({ a, first: first && fs.readFileSync(first).length })}\n`);
   console.log("  |=====>      | 111/386 -   2.58GB/s");

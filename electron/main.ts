@@ -1,5 +1,5 @@
 // The desktop window. It starts the server in this process and shows its pages.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, shell, Tray, nativeImage, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, shell, Tray, nativeImage, session, type MediaAccessPermissionRequest } from "electron";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -63,7 +63,11 @@ function open(page = "") {
   const mine = `http://127.0.0.1:${server!.port}/`;
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(mine)) { e.preventDefault(); if (/^https?:/.test(url)) void shell.openExternal(url); } });
-  win.webContents.session.setPermissionRequestHandler((_w, p, done) => done(p === "clipboard-sanitized-write"));
+  win.webContents.session.setPermissionRequestHandler((_w, p, done, d) => {
+    // The microphone is for speaking instead of typing. The camera stays off.
+    const kinds = (d as MediaAccessPermissionRequest).mediaTypes || [];
+    done(p === "clipboard-sanitized-write" || (p === "media" && kinds.length > 0 && kinds.every((t) => t === "audio")));
+  });
   win.webContents.on("before-input-event", (e, k) => {
     if (k.type !== "keyDown" || !win?.webContents.getURL().includes("#/browser")) return;
     const c = shortcut(k);

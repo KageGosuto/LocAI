@@ -1,3 +1,4 @@
+import { Aloud, Dictate, hear, isSound } from "./listen";
 import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DataChart } from "./datachart";
@@ -139,6 +140,7 @@ const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]
     {!live && <div className="acts">
       {sibs.length > 1 && <span className="row"><Icon label="Previous version" disabled={at === 0} onClick={() => on.show(sibs[at - 1])}><ChevronLeft size={14} /></Icon>{at + 1} of {sibs.length}<Icon label="Next version" disabled={at === sibs.length - 1} onClick={() => on.show(sibs[at + 1])}><ChevronRight size={14} /></Icon></span>}
       <Icon label="Copy" onClick={() => void navigator.clipboard.writeText(plain(m)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? <Check size={14} /> : <Copy size={14} />}</Icon>
+      {m.role === "assistant" && <Aloud text={() => plain(m)} />}
       {m.role === "user" ? <Icon label="Edit" onClick={() => setEdit(plain(m))}><Pencil size={14} /></Icon> : <Icon label="Answer again" onClick={() => on.retry(m)}><RefreshCw size={14} /></Icon>}
       {m.role === "assistant" && last && <ModelPicker value="" skip={[m.meta.ref]} set={(r) => on.also(m, r)} add={(o) => <Icon label="Ask another model" onClick={o}><UserPlus size={14} /></Icon>} />}
       {m.role === "assistant" && m.meta.output > 0 && <small>{m.meta.speed ? `${m.meta.speed.toFixed(m.meta.speed < 10 ? 1 : 0)} tokens per second, ` : ""}{m.meta.output} tokens{m.meta.stopped ? ", stopped" : m.meta.finish === "length" ? ", cut off at the length limit" : ""}</small>}
@@ -167,6 +169,7 @@ export function ChatPage() {
   const open = useRef("");
   const model = chat?.model ?? draft.model, options = chat?.options ?? draft.options;
 
+  useEffect(() => { const x = sessionStorage.getItem("attach"); if (!x || arg) return; sessionStorage.removeItem("attach"); const { name, text: t } = JSON.parse(x); void base64(new Blob([t])).then((data) => setFiles((l) => [...l, { name, type: "text/plain", data }])); }, [arg]);
   // A project page opens a new chat that belongs to it.
   useEffect(() => { const project = sessionStorage.getItem("project"); if (project && !arg) { sessionStorage.removeItem("project"); setDraft((d) => ({ ...d, project })); } }, [arg]);
   const project: string = (chat ? chat.project : draft.project) || "", home = useData<any[]>(project ? "projects" : null, ["projects"]).data?.find((p) => p.id === project);
@@ -267,7 +270,7 @@ export function ChatPage() {
   useLayoutEffect(() => { const b = box.current; if (b && stick.current) b.scrollTop = b.scrollHeight; }, [path]);
   useEffect(() => { stick.current = true; }, [arg, run]);
 
-  const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
+  const attach = async (list: Iterable<File>) => { for (const f of list) { if (isSound(f)) { await act(async () => { toast(`Writing down what is said in ${f.name}`); const t = await hear(f); if (!t) throw new Error(`No words were heard in ${f.name}.`); const data = await base64(new Blob([t])); setFiles((x) => [...x, { name: `${f.name}.txt`, type: "text/plain", data }]); }); continue; } if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
   return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web || piece ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
     <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}{home && <a className="home" href={`#/projects/${home.id}`} title="Open this chat's project"><FolderOpen size={14} /><span>{home.name}</span></a>}<span className="grow" />
@@ -284,7 +287,7 @@ export function ChatPage() {
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
       <textarea ref={writing} rows={1} aria-label="Message" placeholder="Write a message, or / for a skill" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (pick.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
-        <SkillButton all={pick.all} add={addSkill} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
+        <SkillButton all={pick.all} add={addSkill} /><Dictate write={(t) => { setText((x) => (x.trim() ? `${x.trimEnd()} ${t}` : t)); writing.current?.focus(); }} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
     {panel && !chat?.agent ? <Options o={options} set={setOptions} project={project} move={move} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}

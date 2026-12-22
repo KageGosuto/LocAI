@@ -38,6 +38,21 @@ async function make(order) {
   return c;
 }
 
+// Listening is tested the other way around: Windows reads a text aloud and the model has to understand it.
+if (m.kind === "listen") {
+  const text = "The train to the coast leaves at nine in the morning. Please bring warm clothes and something to eat.", file = path.join(root, "said.wav");
+  const speak = (t) => execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono'); $s.SetOutputToWaveFile('${file}', $f); $s.Speak('${t}'); $s.Dispose()`]);
+  for (const times of [1, 20]) {
+    speak(Array(times).fill(text).join(" "));
+    const at = Date.now(), r = await fetch(`${base}/api/listen?model=${id}`, { method: "POST", headers: { cookie: "locai=tok" }, body: fs.readFileSync(file) }), j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    const seconds = (fs.statSync(file).size - 44) / 32000, words = j.text.toLowerCase().replace(/\b9\b(:00)?/g, "nine").match(/[a-z]+/g) || [], want = text.toLowerCase().match(/[a-z]+/g);
+    say(`Heard ${Math.round(seconds)} s of speech in ${Math.round((Date.now() - at) / 1000)} s: ${j.text.slice(0, 300)}`);
+    assert.ok(want.filter((w) => words.includes(w)).length >= want.length * 0.85, "the words were understood"); assert.ok(words.length > want.length * times * 0.85, "nothing was left out");
+  }
+  await s.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); say("Everything passed."); process.exit(0);
+}
+
 const list = [];
 if (m.kind === "image") {
   list.push(await make({ prompt: id === "z-image-turbo" ? "A bakery window with a hand painted sign that says OPEN" : "A red bicycle leaning on a stone wall in morning light", detail: "low" }));

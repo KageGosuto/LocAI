@@ -46,7 +46,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
     version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir,
+    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"),
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();
@@ -186,6 +186,7 @@ router
   .on("POST /api/create/programs/:id", (c) => create.installProgram(c.params.id as any))
   .on("POST /api/create/makers/:id", (c) => create.getMakerFiles(c.params.id))
   .on("DELETE /api/create/makers/:id", (c) => create.removeMaker(c.params.id))
+  .on("POST /api/listen", async (c) => { const wav = await c.raw(700e6), gone = new AbortController(); c.res.on("close", () => gone.abort()); return create.listen(wav, c.query.get("model") || "", gone.signal); })
   .on("GET /api/creations", (c) => create.creations(c.query.get("kind") || "", Number(c.query.get("before")) || undefined))
   .on("GET /api/creations/:id/file", (c) => { const f = create.creationFile(c.params.id); sendFile(c.req, c.res, f, create.mimes[path.extname(f)]); })
   .on("DELETE /api/creations/:id", (c) => create.deleteCreation(c.params.id))

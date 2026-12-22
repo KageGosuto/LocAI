@@ -1,7 +1,7 @@
 import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./style.css";
-import { Bot, Boxes, Columns2, FileText, FolderOpen, Globe, GraduationCap, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Sparkles, Table2, Wrench } from "lucide-react";
+import { Bot, Boxes, ChevronDown, Columns2, FileText, FolderOpen, Globe, GraduationCap, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Sparkles, Table2, Wrench } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
@@ -28,6 +28,9 @@ const pages: [string, string, any, any][] = [
   ["documents", "Documents", FileText, DocumentsPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
   ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["skills", "Skills", Sparkles, SkillsPage], ["tools", "Tools", Wrench, ToolsPage], ["access", "Access", ShieldCheck, AccessPage], ["settings", "Settings", Settings, SettingsPage],
 ];
+
+/** The pages for making a model of your own stay folded away until they are wanted, so that chats keep their room. */
+const tuning = ["datasets", "recipes", "train", "export"];
 
 /** The memory strip: what is taking up this computer right now, one block for each loaded model. */
 function Machine({ status }: { status: any }) {
@@ -63,11 +66,14 @@ function Root() {
   useEffect(() => { if (theme) document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { if (error) toast(error, true); }, [error]);
   const ctx = useMemo(() => ({ status, go, arg: route.arg, reload }), [status, go, route.arg, reload]);
+  const [tune, setTune] = useState(tuning.includes(route.page));
+  useEffect(() => { if (tuning.includes(route.page)) setTune(true); }, [route.page]);
+  const link = ([k, l, I]: (typeof pages)[number]) => <li key={k}><a href={`#/${k}`} aria-current={route.page === k ? "page" : undefined}><I size={17} /><span>{l}</span>{k === "agents" && news > 0 && <b className="count" aria-label={`${news} waiting for you`}>{news}</b>}</a></li>;
   const Now = pages.find((p) => p[0] === route.page)![3];
   return <App.Provider value={ctx}>
     <nav className="side">
       <div className="brand"><img src="/icon.png" alt="" width={26} height={26} />LocAI</div>
-      <ul>{pages.map(([k, l, I]) => <li key={k}><a href={`#/${k}`} aria-current={route.page === k ? "page" : undefined}><I size={17} /><span>{l}</span>{k === "agents" && news > 0 && <b className="count" aria-label={`${news} waiting for you`}>{news}</b>}</a></li>)}</ul>
+      <ul className="pages">{pages.map((p) => (p[0] === tuning[0] ? <li key="tuning"><button type="button" aria-expanded={tune} onClick={() => setTune(!tune)}><GraduationCap size={17} /><span>Fine-tuning</span><ChevronDown size={14} className={tune ? "up" : ""} /></button>{tune && <ul>{pages.filter((x) => tuning.includes(x[0])).map(link)}</ul>}</li> : tuning.includes(p[0]) ? null : link(p)))}</ul>
       {route.page === "chat" ? <ChatList /> : <div className="grow" />}
       <Machine status={status} />
     </nav>

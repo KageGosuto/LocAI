@@ -5,6 +5,7 @@
 - A Create page that makes pictures, video, speech, music and sound effects on your computer. You see each model's license, size and needs before you download it.
 - Change a picture by describing the change, or turn a picture into a short clip.
 - Chat models can make all of these too, and can save them to a folder if they may change files there. A switch on the Access page turns it off.
+- The four fine-tuning pages share one fold in the side bar, so your chats stay visible in a small window.
 - Main buttons stay readable when you point at them.
 - A web browser inside LocAI, built on Chromium, that you and your models share. You can take over a page at any moment and hand it back. Models can't use it until you turn it on.
 - LocAI asks before a model buys, sends, posts or deletes something on a website, or fills in a password or card number, whatever else you allowed.
@@ -17,6 +18,8 @@
 - Memory: ask a model to remember something and later chats know it, whichever model you use. You can read, change and remove every note, or turn memory off for one chat or all of them. LocAI asks first when the chat has used files or web pages.
 - Models can look through your earlier chats when you ask about them.
 - Projects: keep chats about one subject together, with shared instructions, documents and notes.
+- Speech to text: speak a message instead of typing it, attach a recording or video so a model gets its words, or write down a whole file on the Create page. It runs on your computer without a graphics card.
+- Answers can be read aloud with your system's own voices.
 - Skills: instructions for 42 kinds of jobs, from proofreading to finding bugs. Pick one with / in the message box, or let a model open the one that fits. Write your own, change ours, or add skills from GitHub, a zip file or a folder.
 - A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
 - Online tool servers, which work only while web access is on. LocAI signs in through your own browser.

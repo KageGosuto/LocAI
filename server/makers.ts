@@ -1,7 +1,7 @@
 // The models that make pictures, video and sound. Each entry says what it costs before anything is downloaded.
 import type { Hardware } from "./hardware.ts";
 
-export type Kind = "image" | "video" | "speech" | "music" | "sound";
+export type Kind = "image" | "video" | "speech" | "music" | "sound" | "listen";
 export type Program = "pictures" | "audio";
 export interface MakerFile { role: string; repo: string; path: string; size: number }
 export interface Voice { id: string; name: string; language: string }
@@ -71,6 +71,16 @@ export const makers: Maker[] = [
     id: "moss-sound", kind: "sound", name: "MOSS-SoundEffect v2", by: "OpenMOSS", license: "Apache-2.0", page: "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0", program: "audio", longest: 30,
     about: "Makes sound effects and background noise, up to 30 seconds. Describe the sound in English or Chinese.", vram: 6, ram: 12, slow: "Without a graphics card, one sound takes many minutes.",
     files: [{ role: "model", repo: sound, path: "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf", size: 4001175520 }],
+  },
+  {
+    id: "parakeet", kind: "listen", name: "Parakeet TDT 0.6B v3", by: "NVIDIA", license: "CC BY 4.0", page: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3", program: "audio", processor: true,
+    about: "Writes down speech in 25 European languages, English included, and tells them apart by itself. Very quick, even without a graphics card.", vram: 0, ram: 4, slow: "",
+    files: [{ role: "model", repo: sound, path: "Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf", size: 915735472 }],
+  },
+  {
+    id: "qwen3-listen", kind: "listen", name: "Qwen3 ASR 0.6B", by: "Qwen", license: "Apache-2.0", page: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B", program: "audio", processor: true,
+    about: "Writes down speech in 30 languages, including Chinese, Japanese, Korean, Arabic and Hindi. Slower than Parakeet.", vram: 0, ram: 6, slow: "",
+    files: [{ role: "model", repo: sound, path: "Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf", size: 1151279968 }],
   },
 ];
 

@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [flux2-klein, z-image-turbo, fastwan-5b, wan-1.3b, kokoro, qwen3-voice, ace-step, moss-sound]
+        model: [flux2-klein, z-image-turbo, fastwan-5b, wan-1.3b, kokoro, qwen3-voice, ace-step, moss-sound, parakeet, qwen3-listen]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6

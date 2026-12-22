@@ -1,16 +1,18 @@
 import { Download, ImagePlus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { base64, del, onEvent, get, post, size, span, useData, when } from "./api";
+import { Listen } from "./listen";
 import { Downloads } from "./models";
 import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, JobLog, Num, Page, Problem, Tabs, toast, useAction, useApp } from "./ui";
 
-type Kind = "image" | "video" | "speech" | "music" | "sound";
+type Kind = "image" | "video" | "speech" | "music" | "sound" | "listen";
 const words: Record<Kind, { tab: string; ask: string; hint: string; go: string; none: string }> = {
   image: { tab: "Pictures", ask: "What should the picture show?", hint: "A lighthouse on a green cliff at dusk, painted in watercolor", go: "Make picture", none: "No pictures yet" },
   video: { tab: "Video", ask: "What should happen in the clip?", hint: "Waves roll onto an empty beach while the camera slowly pulls back", go: "Make video", none: "No clips yet" },
   speech: { tab: "Speech", ask: "Words to speak", hint: "Good morning. Here is the plan for today.", go: "Speak it", none: "Nothing spoken yet" },
   music: { tab: "Music", ask: "What should it sound like?", hint: "Slow, warm piano with soft strings, 70 beats per minute", go: "Make music", none: "No music yet" },
   sound: { tab: "Sound effects", ask: "What sound do you need?", hint: "Heavy rain on a tin roof with distant thunder", go: "Make sound", none: "No sounds yet" },
+  listen: { tab: "Speech to text", ask: "", hint: "", go: "", none: "" },
 };
 const kindsList = Object.keys(words) as Kind[];
 const fileName = (c: any) => `${c.prompt.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 50) || "LocAI"}${c.file.match(/\.\w+$/)![0]}`;
@@ -105,11 +107,12 @@ export function CreatePage() {
   const can = (k: Kind) => data?.makers.some((x: any) => x.kind === k && x.ready && x.from);
   const languages = [...new Set<string>((m?.voices || []).map((v: any) => v.name.split(",")[0]))];
 
-  return <Page title="Create" about="Make pictures, video, speech, music and sound effects. It all happens on this computer, and nothing you write or make leaves it.">
+  return <Page title="Create" about="Make pictures, video, speech, music and sound effects, or turn speech into text. It all happens on this computer, and nothing you write, say or make leaves it.">
     <Tabs value={kind} set={(k) => go("create", k)} items={kindsList.map((k) => [k, words[k].tab])} />
     <Problem text={error} />
     {data && !anyReady && <><Empty title="Get a model to start"><p>{kind === "video" ? "Video is the hardest thing here. Clips are short and silent, and without a graphics card they can take hours." : "Each one says what it needs before you download it."}</p></Empty><Models kind={kind} data={data} reload={reload} /></>}
-    {anyReady && <form className="card" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    {anyReady && kind === "listen" && <><Listen model={m?.id || ""} />{ready.length > 1 && <Field label="Model"><select value={m?.id} onChange={(e) => set({ maker: e.target.value })}>{ready.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}</>}
+    {anyReady && kind !== "listen" && <form className="card" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {canStart && <div>{f.start ? <div className="row"><img className="start" src={f.start.url} alt="Picture to start from" /><span className="grow">{kind === "image" ? "Say what should change in this picture." : "Say what should move in this picture."}</span><Icon label="Remove the picture" onClick={() => set({ start: undefined })}><X size={16} /></Icon></div>
         : <><Button busy={busy} onClick={() => chooser.current?.click()}><ImagePlus size={16} />{kind === "image" ? "Change a picture" : "Start from a picture"}</Button><input ref={chooser} type="file" accept="image/*" hidden aria-label="Picture to start from" onChange={(e) => { pick(e.target.files); e.target.value = ""; }} /></>}</div>}
       <Field label={f.start ? "What should happen to it?" : w.ask}><textarea rows={kind === "speech" ? 5 : 3} value={f.prompt || ""} placeholder={w.hint} onChange={(e) => set({ prompt: e.target.value })} /></Field>
@@ -128,10 +131,10 @@ export function CreatePage() {
         <small className={last ? "" : m?.suits.level}>{last ? `The last one with this model took ${span(last.ms / 1000)}.` : m?.suits.text}</small></div>
     </form>}
     <Working kind={kind} />
-    {anyReady && made?.length === 0 && <Empty title={w.none}><p>What you make here, or ask for in a chat, is kept in this list.</p></Empty>}
+    {anyReady && kind !== "listen" && made?.length === 0 && <Empty title={w.none}><p>What you make here, or ask for in a chat, is kept in this list.</p></Empty>}
     {!!made?.length && <ul className={`made ${kind}`}>{made.map((c) => <li key={c.id}>{c.kind === "image" ? <button type="button" className="shot" aria-label={`Open: ${c.prompt}`} onClick={() => setOpen(c)}><Player c={c} /></button> : <Player c={c} />}<div className="row"><span className="grow clip" title={c.prompt}>{c.prompt}</span><Button kind="quiet" onClick={() => setOpen(c)}>Details</Button></div></li>)}</ul>}
     {more && <Button onClick={() => act(async () => { const l = await get<any[]>(`creations?kind=${kind}&before=${made!.at(-1)!.created}`); setMade([...made!, ...l]); setMore(l.length === 40); })}>Show older</Button>}
-    {anyReady && data && <><Models kind={kind} data={data} reload={reload} /><p className="help">Chat models can make these too. <button className="link" onClick={() => go("access")}>Change that on the Access page</button></p></>}
+    {anyReady && data && <><Models kind={kind} data={data} reload={reload} /><p className="help">{kind === "listen" ? "In a chat, press the microphone to speak a message, or attach a recording to give a model its words." : <>Chat models can make these too. <button className="link" onClick={() => go("access")}>Change that on the Access page</button></>}</p></>}
     {open && <Dialog title={words[open.kind as Kind].tab} close={() => setOpen(null)} foot={<>
       <Icon label="Delete" onClick={() => { setGone(open); setOpen(null); }}><Trash2 size={16} /></Icon><span className="grow" />
       {open.kind === "image" && can("video") && <Button onClick={() => startFrom(open, "video")}>Make it move</Button>}{open.kind === "image" && can("image") && <Button onClick={() => startFrom(open, "image")}>Change it</Button>}

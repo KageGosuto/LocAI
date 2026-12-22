@@ -165,7 +165,7 @@ const between = (v: unknown, low: number, high: number, usually: number) => (Num
 function settle(o: Order) {
   const m = o.maker ? getMaker(o.maker) : usual(o.kind, (x) => !(o.source || o.picture) || !!x.from);
   if (!m) throw new AppError(o.source || o.picture ? "No model that can start from a picture is ready. Get one on the Create page." : "No model for this is ready. Get one on the Create page.");
-  if (m.kind !== o.kind) throw new AppError(`${m.name} can't make that.`);
+  if (m.kind !== o.kind || m.kind === "listen") throw new AppError(`${m.name} can't make that.`);
   if (!ready(m)) throw new AppError(`${m.name} isn't ready yet. Get it on the Create page.`);
   const prompt = String(o.prompt ?? "").trim();
   if (!prompt) throw new AppError(o.kind === "speech" ? "Write the words to speak." : "Describe what to make.");
@@ -298,6 +298,30 @@ async function run(job: string, s: Settled, chat: string | undefined, signal: Ab
 export function progress(l: string): { at: number; of: number } | null {
   const m = l.match(/\|\s*(\d+)\/(\d+)\s*-\s*[\d.]+(?:s\/it|it\/s)/);
   return m && Number(m[2]) > 0 ? { at: Number(m[1]), of: Number(m[2]) } : null;
+}
+
+/** Turns speech into text. The sound is a plain WAV file. It runs on the processor, so it needn't wait for a picture or a video to finish. */
+export async function listen(wav: Buffer, id: string, signal: AbortSignal): Promise<{ text: string; model: string }> {
+  if (wav.length < 46 || wav.toString("latin1", 0, 4) !== "RIFF" || wav.toString("latin1", 8, 12) !== "WAVE") throw new AppError("That isn't sound LocAI can read.");
+  const m = id ? getMaker(id) : usual("listen");
+  if (!m) throw new AppError("Get a model that writes down speech first. It's on the Create page, under Speech to text.");
+  if (m.kind !== "listen") throw new AppError(`${m.name} can't write down speech.`);
+  if (!ready(m)) throw new AppError(`${m.name} isn't ready yet. Get it on the Create page.`);
+  kvSet("usualMakers", { ...kvGet("usualMakers", {}), listen: m.id });
+  const p = programInfo(m.program)!, name = newId(), sound = path.join(dir("create", "tmp"), `${name}.wav`), out = path.join(dir("create", "tmp"), `${name}.txt`), words: string[] = [];
+  const seconds = (wav.length - 44) / Math.max(1, wav.readUInt32LE(28));
+  try {
+    fs.writeFileSync(sound, wav);
+    const a = ["--task", "asr", "--family", m.id === "parakeet" ? "parakeet_tdt" : "qwen3_asr", "--model", fileOf(m.files[0]), "--backend", "cpu", "--audio", sound, "--text-out", out];
+    // Read in one go, a long recording would need far too much memory.
+    if (m.id === "parakeet" && seconds > 60) a.push("--session-option", "parakeet_tdt.offline_mode=long_form");
+    if (m.id === "qwen3-listen") a.push("--text", "");
+    await runLines(path.join(p.folder, exe(programs[m.program].exe)), a, { cwd: p.folder, env: libs(p.folder), signal, noInput: true, onLine: (l) => { words.push(l); if (words.length > 80) words.shift(); } });
+    return { text: fs.existsSync(out) ? fs.readFileSync(out, "utf8").trim() : "", model: m.name };
+  } catch (e) {
+    if (signal.aborted) throw new AppError("It was stopped.");
+    throw new AppError(/memory|alloc/i.test(words.join(" ")) ? "There wasn't enough memory. Close other programs, or try a shorter recording." : `${m.name} stopped before it finished. ${words.filter((l) => /error|fail/i.test(l)).at(-1) || errText(e)}`);
+  } finally { fs.rmSync(sound, { force: true }); fs.rmSync(out, { force: true }); }
 }
 
 /** Unloads idle chat models when the memory they hold is needed. They load again with the next message. */
