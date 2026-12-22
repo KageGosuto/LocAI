@@ -37,6 +37,9 @@ test("broken tool arguments are repaired", () => {
   assert.throws(() => t.parseArgs("nonsense"));
   assert.equal(t.realBreaks("import math\\n\\nprint('a\\nb')\\nif 1:\\n\\tprint(\"x\")"), "import math\n\nprint('a\\nb')\nif 1:\n\tprint(\"x\")");
   assert.equal(t.realBreaks("print('a\\nb')"), "print('a\\nb')");
+  assert.equal(t.showLast("x = 2\ny = x * 3"), "x = 2\ny = x * 3\nprint(y)\n");
+  assert.equal(t.showLast("x = 2\nx * 3  # six"), "x = 2\n_last = (x * 3)\nif _last is not None: print(_last)\n");
+  for (const s of ["print(1)\nx = 2", "for i in range(3):\n  x = i", "import os", "f(\n1)", "x.y = 3", "a, b = 1, 2", "s = \"\"\"\nx = 1", "# done", "plt.plot(a)"]) assert.equal(t.showLast(s), s, s);
   assert.equal(t.realBreaks("print('a\\nb')\nprint(1)"), "print('a\\nb')\nprint(1)");
 });
 test("private addresses are blocked", () => {

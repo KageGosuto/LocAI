@@ -5,6 +5,7 @@ import path from "node:path";
 import { allowedPath, guarded } from "./access.ts";
 import { AppError, dir } from "./core.ts";
 import { saveMedia, type Media } from "./media.ts";
+import { showLast } from "./toolcalls.ts";
 import type { ToolContext, ToolSpec } from "./tools.ts";
 
 export interface SafeRun { code: string; files: { name: string; data: Buffer }[]; wheels: string[]; library: (name: string) => Promise<Buffer>; note: (text: string) => void; signal: AbortSignal }
@@ -66,7 +67,7 @@ export async function runSafely(a: any, ctx: ToolContext): Promise<string> {
   tick(120000);
   ctx.note?.("Starting Python");
   try {
-    const r = await runner({ code, files, wheels: needsExcel ? excel.map((e) => e.name) : [], signal: AbortSignal.any([ctx.signal, out.signal]),
+    const r = await runner({ code: showLast(code), files, wheels: needsExcel ? excel.map((e) => e.name) : [], signal: AbortSignal.any([ctx.signal, out.signal]),
       library: (n) => library(n, ctx.signal).catch((e) => { failed = e; throw e; }), note: (t) => { tick(t ? 360000 : 120000); ctx.note?.(t || "Running"); } });
     if (failed && /ModuleNotFound|No module|ImportError|Can't|not (found|installed)/i.test(r.error)) throw failed;
     const kept: Media[] = [], names: string[] = [];
@@ -74,6 +75,6 @@ export async function runSafely(a: any, ctx: ToolContext): Promise<string> {
     kept.forEach((m) => ctx.attach?.(m));
     const text = [r.output.slice(0, 20000) + (r.output.length > 20000 ? "\n[Shortened]" : ""), r.error && `Error:\n${r.error}`, names.length ? `The user can now see and save: ${names.join(", ")}.` : ""].filter(Boolean).join("\n\n");
     if (r.error) throw new AppError(text);
-    return text || "The code ran and printed nothing. Print the results you need.";
+    return text || "The code printed nothing, so there is no result yet. Don't guess it. Run it again and print the result.";
   } catch (e) { if (failed && !(e instanceof AppError)) throw failed; throw e; } finally { clearTimeout(clock); }
 }

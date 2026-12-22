@@ -1,4 +1,5 @@
 // Things a model can do during a chat. What is offered, asked about or refused follows the access the person chose.
+import { showLast } from "./toolcalls.ts";
 import { decode, searchWeb } from "./search.ts";
 export { decode, parseDuck } from "./search.ts";
 import dns from "node:dns/promises";
@@ -177,7 +178,7 @@ async function webSearch(query: string, signal: AbortSignal) {
 
 const clip = (s: string, n = 16000) => (s.length > n ? `${s.slice(0, n)}\n[Cut here. ${s.length - n} more characters.]` : s);
 
-async function runCode(file: string, args: string[], cwd: string, signal: AbortSignal) {
+async function runCode(file: string, args: string[], cwd: string, signal: AbortSignal, silent = "It finished without printing anything.") {
   const lines: string[] = [];
   let size = 0;
   const limit = AbortSignal.timeout(120000);
@@ -187,7 +188,7 @@ async function runCode(file: string, args: string[], cwd: string, signal: AbortS
   await runLines(file, args, { cwd, env: { ...env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }, noInput: true, signal: AbortSignal.any([signal, limit]), onLine: (l) => { if (size < 60000) { lines.push(l); size += l.length; } } }).catch((e) => {
     failed = limit.aborted ? "It was stopped after two minutes." : signal.aborted ? "It was stopped." : /couldn't start/.test(errText(e)) ? errText(e) : "It ended with an error.";
   });
-  return [lines.join("\n") || (failed ? "" : "It finished without printing anything."), failed].filter(Boolean).join("\n\n");
+  return [lines.join("\n") || (failed ? "" : silent), failed].filter(Boolean).join("\n\n");
 }
 
 export const workFolder = (chat: string) => dir("work", chat.replace(/\W/g, "") || "scratch");
@@ -231,8 +232,8 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
       s.throwIfAborted();
       ctx.note?.("");
       const cwd = workFolder(ctx.work);
-      fs.writeFileSync(path.join(cwd, "_run.py"), need("code"));
-      return runCode(python, ["_run.py"], cwd, s);
+      fs.writeFileSync(path.join(cwd, "_run.py"), showLast(need("code")));
+      return runCode(python, ["_run.py"], cwd, s, "The script printed nothing, so there is no result yet. Don't guess it. Run it again and print the result.");
     }));
     case "run_command": return clip(await within("full", (s) => runCommand(need("command"), workFolder(ctx.work), s)));
     case "web_search": return within("web", (s) => webSearch(need("query"), s));
