@@ -8,6 +8,9 @@ import android.content.ContentValues
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -44,6 +47,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import computer.iroh.IrohAndroid
 import okhttp3.Call
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -74,6 +78,11 @@ class MainActivity : ComponentActivity() {
     private val pick = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> chosen?.onReceiveValue(files(r.resultCode, r.data)); chosen = null }
     private fun files(result: Int, data: Intent?): Array<Uri>? = data?.clipData?.takeIf { result == RESULT_OK }?.let { c -> Array(c.itemCount) { c.getItemAt(it).uri } } ?: WebChromeClient.FileChooserParams.parseResult(result, data)
 
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: Network) { computer?.moved() }
+        override fun onLinkPropertiesChanged(n: Network, p: LinkProperties) { computer?.moved() }
+    }
+
     private val prefs get() = Computer.prefs(this)
     private val canLock get() = getSystemService(KeyguardManager::class.java).isDeviceSecure
     private val locks get() = canLock && prefs.getBoolean("lock", true) && Computer.saved(this) != null
@@ -82,7 +91,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(0))
         super.onCreate(state)
+        // Without it the app still works on the home network.
+        try { IrohAndroid.installAndroidContext(applicationContext) } catch (_: LinkageError) { }
         computer = Computer.saved(this)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         web = WebView(this).apply { setBackgroundColor(getColor(R.color.page)); overScrollMode = View.OVER_SCROLL_NEVER }
         strip = View(this).apply { setBackgroundColor(getColor(R.color.side)) }
@@ -226,6 +238,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (left > 0 && SystemClock.elapsedRealtime() - left > 60_000) open = false
+        if (left > 0 && SystemClock.elapsedRealtime() - left > 25_000) computer?.renew()
         if (locks && !open) { web.visibility = View.INVISIBLE; gate.visibility = View.VISIBLE; unlock() } else { reveal(); if (left > 0) say("resume") }
     }
     override fun onStop() {
@@ -249,7 +262,7 @@ class MainActivity : ComponentActivity() {
             override fun onAuthenticationError(code: Int, why: CharSequence) { asking = false; no() }
         })
     }
-    override fun onDestroy() { super.onDestroy(); screen?.cancel(); calls.values.forEach { it.cancel() }; computer?.close(); web.destroy(); work.shutdown() }
+    override fun onDestroy() { super.onDestroy(); getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network); screen?.cancel(); calls.values.forEach { it.cancel() }; computer?.close(); web.destroy(); work.shutdown() }
 
     private companion object { const val HOST = "appassets.androidplatform.net" }
 }

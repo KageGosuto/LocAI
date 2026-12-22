@@ -13,6 +13,8 @@ const adb = (...a) => execFileSync("adb", a, { maxBuffer: 5e7 }), sh = (c) => ad
 fs.mkdirSync(out, { recursive: true });
 const shot = (n) => fs.writeFileSync(path.join(out, `${n}.png`), adb("exec-out", "screencap", "-p"));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-android-")), step = (t) => console.log(`- ${t}`);
+// This one does use the public relays.
+process.env.LOCAI_RELAY = "";
 let live;
 try {
   const { startServer, kvSet } = await import("../dist-test/testing.mjs");
@@ -25,9 +27,10 @@ try {
   const { app, api } = live;
   await api("PATCH", "settings", { access: "edit", accessFolders: [path.join(root, "Notes")] });
   await api("PUT", "phone", { on: true });
-  // The emulator reaches this machine under an address of its own.
+  // No address in this code leads here, so the phone has to come in over the internet, through iroh's public servers.
+  await until(async () => (await api("GET", "phone")).far.ready, "a relay to answer", 60000);
   const { link } = await api("POST", "phone/pair"), j = JSON.parse(Buffer.from(link.slice(7), "base64url"));
-  const code = `LOCAI1.${Buffer.from(JSON.stringify({ ...j, a: ["10.99.99.99", "10.0.2.2"] })).toString("base64url")}`;
+  const code = `LOCAI1.${Buffer.from(JSON.stringify({ ...j, a: ["10.99.99.99"] })).toString("base64url")}`;
 
   adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
   const start = () => sh(`am start -W -n ${pkg}/.MainActivity`);
@@ -42,7 +45,7 @@ try {
   const { asking } = await until(async () => { const x = await api("GET", "phone"); return x.asking && x; }, "the question on the computer", 40000);
   assert.equal((await number).replace(" ", ""), asking.code); shot("2-code");
   await api("POST", "phone/answer", { ok: true, screen: true, code: asking.code });
-  await p.waitForSelector(".composer"); step(`paired as ${asking.name}`); shot("3-home");
+  await p.waitForSelector(".composer"); assert.equal((await api("GET", "phone")).phones[0].far, true); step(`paired over the internet as ${asking.name}`); shot("3-home");
 
   await p.click(".picker .btn"); await p.click(".picker [role=option]");
   await p.fill(".composer textarea", 'call write_file {"path":"new.txt","content":"from the phone"}'); await p.click(".composer >> text=Send");

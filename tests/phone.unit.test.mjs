@@ -7,12 +7,14 @@ import path from "node:path";
 import dgram from "node:dgram";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
-import { fakePhone, readLink } from "./fake-phone.mjs";
+import { fakePhone, farDoor, readLink } from "./fake-phone.mjs";
 
 // Another test file may have the usual port open at the same time.
 const port = 8791;
 process.env.LOCAI_PHONE_PORT = String(port);
-const { addresses, Gestures, isNear, makeCert, phoneMay, Program, startServer, typed } = await import("../dist-test/testing.mjs");
+// No relay and no internet: the test device is told where the computer listens.
+process.env.LOCAI_RELAY = "none";
+const { addresses, Gestures, isNear, farPorts, kvGet, kvSet, makeCert, phoneMay, Program, startServer, typed } = await import("../dist-test/testing.mjs");
 let s, cookie;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "locai-phone-")), views = [];
 const screen = { problem: () => "", open: (o) => { const v = { ...o, got: [], closed: false }; views.push(v); o.send(JSON.stringify({ t: "screens", list: [] })); return { message: (m) => v.got.push(m), close: () => { v.closed = true; } }; } };
@@ -128,6 +130,49 @@ test("pairing, chatting, the screen and removal", async (t) => {
   assert.deepEqual(asks, { start: false, guard: false, awake: false }, "no phone may connect any more");
 });
 
+test("a phone gets in from anywhere, and a stranger doesn't", async () => {
+  await api("PUT", "phone", { on: true });
+  const at = farPorts().filter((p) => p.startsWith("0.0.0.0")).map((p) => p.replace("0.0.0.0", "127.0.0.1")), link = readLink((await api("POST", "phone/pair")).link);
+  assert.match(link.far, /^[0-9a-f]{64}$/);
+  const mine = await farDoor(link.far, { at }), p = fakePhone(makeCert(), link, mine);
+  assert.equal((await letIn(p, true)).status, 200);
+  const me = (await api("GET", "phone")).phones.at(-1); assert.equal(me.far, true);
+  const { json: hi } = await p.request("GET", "/hello"); assert.equal(hi.far.id, link.far);
+  // What a phone may do stays the same.
+  assert.equal((await p.request("GET", "/api/chats")).status, 200); assert.equal((await p.request("PATCH", "/api/settings", "{}")).status, 403);
+  const big = "x".repeat(3e6), { json: chat } = await p.request("POST", "/api/chats", "{}"); assert.equal((await p.request("PATCH", `/api/chats/${chat.id}`, JSON.stringify({ title: big }))).status < 500, true);
+  const got = []; let stop; const events = p.request("GET", "/api/events", undefined, { body: (d) => got.push(d), stop: (f) => { stop = f; } }).catch(() => {});
+  await wait(() => got.length);
+  await api("PATCH", `chats/${chat.id}`, { title: "From afar" }); await wait(() => got.join("").includes("chats")); stop(); await events;
+  // Without a pairing, the connection ends before anything of LocAI is reached.
+  const other = await farDoor(link.far, { at });
+  assert.match(await Promise.race([other.connection.closed(), new Promise((r) => setTimeout(() => r("still open"), 5000))]), /unknown/);
+  await assert.rejects(fakePhone(makeCert(), link, other).request("GET", "/hello"));
+  // A phone that was paired before this existed says its key at home, and gets in after that.
+  const old = await newPhone(); await letIn(old);
+  const later = await farDoor(link.far, { at, key: Buffer.alloc(32, 7) }); await later.connection.closed();
+  assert.equal((await old.request("GET", "/hello", undefined, { headers: { "x-locai-far": later.id } })).status, 200);
+  const again = await farDoor(link.far, { at, key: Buffer.alloc(32, 7) }); assert.equal(again.id, later.id);
+  assert.equal(await Promise.race([again.connection.closed(), new Promise((r) => setTimeout(() => r("open"), 800))]), "open");
+  // Removing a phone hangs up on it, and the switch closes the way for all.
+  await api("DELETE", `phone/${me.id}`); assert.match(await mine.connection.closed(), /removed/);
+  await api("PUT", "phone", { far: false }); assert.equal((await old.request("GET", "/hello")).json.far, undefined); assert.equal(readLink((await api("POST", "phone/pair")).link).far, undefined);
+  await api("PUT", "phone", { far: true }); await api("DELETE", "phone/pair");
+  await Promise.all([mine, other, later, again].map((d) => d.close())); p.close(); old.close();
+});
+test("an update doesn't open an older link to the internet by itself", async () => {
+  // The link that these tests turned on for the first time has it on.
+  const first = await api("GET", "phone"); assert.deepEqual([first.far.on, first.far.isNew], [true, false]);
+  // Now as 0.4.0 left it: on, and without a word about this.
+  const again = async () => { await s.close(); s = await startServer({ dataDir: dir, port: 0, screen, desk }); cookie = `locai=${new URL(s.url).searchParams.get("token")}`; await wait(async () => (await api("GET", "phone")).running); return (await api("GET", "phone")).far; };
+  const { far, farNew, ...old } = kvGet("link"); kvSet("link", old);
+  let now = await again(); assert.deepEqual([now.on, now.isNew], [false, true]); assert.deepEqual(farPorts(), []);
+  assert.equal(readLink((await api("POST", "phone/pair")).link).far, undefined); await api("DELETE", "phone/pair");
+  // Turning the link off and on, or starting again, doesn't change it. Only the person does.
+  await api("PUT", "phone", { on: false }); await api("PUT", "phone", { on: true }); assert.deepEqual(farPorts(), []);
+  now = await again(); assert.deepEqual([now.on, now.isNew], [false, true]);
+  await api("PUT", "phone", { far: true }); now = await again(); assert.deepEqual([now.on, now.isNew], [true, false]); await wait(() => farPorts().length);
+});
 test("touches become mouse actions", async () => {
   const log = [], g = new Gestures({ by: (x, y) => log.push(["by", x, y]), to: (x, y) => log.push(["to", x, y]), click: (b, n) => log.push([b, n]), hold: (d) => log.push(["hold", d]), scroll: (x, y) => log.push(["scroll", x, y]), zoom: (k) => log.push(["zoom", k]) });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), take = () => log.splice(0);
