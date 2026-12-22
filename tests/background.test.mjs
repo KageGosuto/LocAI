@@ -1,6 +1,6 @@
 // Starts the real desktop app without a window, ends it the hard way, and checks that it comes back and finishes its work.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import http from "node:http";
@@ -28,6 +28,8 @@ test("agents work without a window, and LocAI comes back after a crash and goes 
   await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
   const args = [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--proxy-server=http://127.0.0.1:${proxy.address().port}`, `--user-data-dir=${path.join(root, "profile")}`, "."], env = { ...process.env, LOCAI_DATA: data };
   const run = (...more) => spawn(exe, [...args, ...more], { env, stdio: "ignore" });
+  // Programs that were started from this test's folder or profile, without the asking one.
+  const left = () => (process.platform === "win32" ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.Name) $($_.CommandLine)\" }"], { encoding: "utf8" }) : execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" })).split(/\r?\n/).filter((l) => l.includes(path.basename(root))).join("\n");
   const works = () => db("SELECT * FROM agent_runs ORDER BY id");
   try {
     const app = run("--hidden");
@@ -45,5 +47,12 @@ test("agents work without a window, and LocAI comes back after a crash and goes 
     const windows = () => again.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible() && w.getTitle() === "LocAI").length);
     assert.equal(await windows(), 0, "it started out of sight");
     run(); await until(async () => (await windows()) === 1, "the window after opening LocAI again", 20000);
-  } finally { await new Promise((ok) => run("--quit").once("exit", ok)); proxy.close(); proxy.closeAllConnections(); await new Promise((ok) => setTimeout(ok, 1500)); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); setTimeout(() => process.exit(), 300).unref(); }
+    await new Promise((ok) => run("--quit").once("exit", ok));
+    await until(() => !left(), "every program to end", 15000).catch((e) => { throw new Error(`${e.message}. Still there:\n${left()}`); });
+  } catch (e) { console.log(JSON.stringify(works().map((w) => [w.title, w.status, w.tries, w.report]))); throw e; } finally {
+    await new Promise((ok) => run("--quit").once("exit", ok)); proxy.close(); proxy.closeAllConnections();
+    // A folder that Windows still holds shouldn't hide what went wrong above.
+    await until(() => { try { fs.rmSync(root, { recursive: true, force: true }); return true; } catch { return false; } }, "", 5000).catch(() => {});
+    setTimeout(() => process.exit(), 300).unref();
+  }
 });

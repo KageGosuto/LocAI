@@ -1,7 +1,7 @@
 // Agents that hand work to each other, and that go on after LocAI was closed or crashed. LocAI runs in a process of its
 // own here, so that a test can end it the hard way.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,7 +27,7 @@ async function start() {
 }
 const api = async (m, p, b) => { const r = await fetch(`http://127.0.0.1:${port}/api/${p}`, { method: m, headers: { cookie: "locai=tok", ...(b ? { "content-type": "application/json" } : {}) }, body: b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
 const gone = (p) => new Promise((r) => (p.exitCode !== null || p.signalCode ? r() : p.once("exit", r)));
-async function crash() { const { loaded } = await api("GET", "status"); host.kill("SIGKILL"); await gone(host); for (const l of loaded) try { process.kill(l.pid, "SIGKILL"); } catch { /* It ended by itself. */ } }
+async function crash() { const { loaded } = await api("GET", "status"); host.kill("SIGKILL"); await gone(host); for (const l of loaded) try { if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(l.pid), "/T", "/F"], { stdio: "ignore" }); else process.kill(l.pid, "SIGKILL"); } catch { /* It ended by itself. */ } }
 async function quit() { host.stdin.write("x"); await gone(host); }
 
 before(async () => {
