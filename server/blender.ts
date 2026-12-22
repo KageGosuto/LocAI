@@ -11,7 +11,6 @@ import { drawPattern, PATTERN_SIZE } from "../scene/pattern.ts";
 import { patterns, type PatternKind } from "../scene/doc.ts";
 import { AppError, announce, db, dir, errText, isWin, kvGet, kvSet, notFound, sleep } from "./core.ts";
 import { sendToTrash } from "./files.ts";
-import { run } from "./hardware.ts";
 import { killTree, track } from "./jobs.ts";
 import { Program } from "./programs.ts";
 import { toPng } from "./scenes.ts";
@@ -52,8 +51,8 @@ export { patterns };
 /** Blender's window needs a graphics driver that some computers lack. Then it works without one, and only the live picture and taking over are missing. */
 class NoWindow extends AppError {}
 let windowless = false;
-/** Blender shows a message box and waits when the graphics driver is too old, so its title is the only sign. */
-const complains = async (pid: number) => /unsupported|graphics|driver|error|fail/i.test(await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).MainWindowTitle`], 10000));
+/** What Windows' bare picture driver makes Blender print. Then Blender shows a message box and waits, so LocAI would wait with it. */
+const noDriver = /missing WGL_ARB_extensions_string/;
 interface Told { ok(v: any): void; no(e: Error): void; note?: (s: string) => void }
 class Session {
   readonly child: ChildProcess;
@@ -83,7 +82,9 @@ class Session {
     let watch: NodeJS.Timeout | undefined;
     try {
       await new Promise<void>((ok, no) => {
-        if (isWin && !quiet && me.child.pid) watch = setInterval(() => void complains(me.child.pid!).then((bad) => { if (bad) no(new NoWindow("Blender needs a graphics driver with OpenGL 4.3 or Vulkan for its window.")); }), 4000);
+        // Blender may still find another way to draw, so it gets a moment.
+        let seen = 0;
+        if (!quiet) watch = setInterval(() => { if (me.tail.some((l) => noDriver.test(l)) && ++seen > 5) no(new NoWindow("Blender needs a graphics driver with OpenGL 4.3 or Vulkan for its window.")); }, 1000);
         const late = setTimeout(() => no(new (quiet ? AppError : NoWindow)("Blender didn't get ready within two minutes.")), 120000);
         me.child.once("error", (e) => no(new AppError(`Blender couldn't start. ${e.message}`)));
         void me.gone.then(() => { clearTimeout(late); no(new (quiet ? AppError : NoWindow)(`Blender closed while it was starting. ${quiet ? "" : "It needs a graphics driver with OpenGL 4.3 or Vulkan. "}${me.tail.filter((l) => /error|fail/i.test(l)).slice(-2).join(" ")}`.trim())); });
