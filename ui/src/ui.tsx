@@ -80,7 +80,8 @@ export function Popover({ button, children, className = "", align = "left" }: { 
   return <div className={`pop ${className}`} ref={ref}>{button(() => setOpen((o) => !o), open)}{open && <div className={`panel ${align}`}>{children(() => setOpen(false))}</div>}</div>;
 }
 
-export function ModelPicker({ value, set, compact }: { value: string; set: (ref: string) => void; compact?: boolean }) {
+/** add turns the picker into a button that picks one more model. skip leaves models out of the list. */
+export function ModelPicker({ value, set, compact, add, skip = [], align }: { value: string; set: (ref: string) => void; compact?: boolean; add?: (open: () => void, isOpen: boolean) => ReactNode; skip?: string[]; align?: "right" }) {
   const { go, status } = useApp();
   const local = useData<any[]>("models", ["models"]);
   const [q, setQ] = useState("");
@@ -88,14 +89,14 @@ export function ModelPicker({ value, set, compact }: { value: string; set: (ref:
     ...(local.data || []).filter((m) => m.format === "gguf" && !m.info?.embedding).map((m) => ({ ref: `local:${m.id}`, name: m.name, note: m.problem || `${size2(m.size)}, ${m.source}`, bad: !!m.problem })),
   ], [local.data]);
   const now = all.find((m) => m.ref === value);
-  const hits = all.filter((m) => m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 150);
+  const hits = all.filter((m) => !skip.includes(m.ref) && m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 150);
   const ready = status?.loaded?.some((l: any) => `local:${l.id}` === value && l.status === "ready");
-  return <Popover className="picker" button={(open, is) => <button type="button" className={`btn pick ${compact ? "compact" : ""}`} aria-expanded={is} aria-haspopup="listbox" onClick={open}>{ready && <i className="lamp" title="Loaded" />}<span>{now?.name || (value && all.length ? "Removed model" : "Choose a model")}</span><ChevronDown size={15} /></button>}>
+  return <Popover className="picker" align={align} button={(open, is) => add ? add(open, is) : <button type="button" className={`btn pick ${compact ? "compact" : ""}`} aria-expanded={is} aria-haspopup="listbox" onClick={open}>{ready && <i className="lamp" title="Loaded" />}<span>{now?.name || (value && all.length ? "Removed model" : "Choose a model")}</span><ChevronDown size={15} /></button>}>
     {(close) => <>
       <input autoFocus type="search" placeholder="Find a model" aria-label="Find a model" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) { set(hits[0].ref); close(); } }} />
       <div className="list" role="listbox">
         {hits.map((m) => <button key={m.ref} type="button" role="option" aria-selected={m.ref === value} disabled={m.bad} onClick={() => { set(m.ref); close(); }}><span>{m.name}</span><small>{m.note}</small></button>)}
-        {!hits.length && <p className="muted pad">{all.length ? "No model has that name." : "No models yet."}</p>}
+        {!hits.length && <p className="muted pad">{!all.length ? "No models yet." : q ? "No model has that name." : "All your models are in this chat."}</p>}
       </div>
       <Button kind="quiet" onClick={() => { close(); go("models"); }}>Get more models</Button>
     </>}

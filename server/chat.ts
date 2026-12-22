@@ -1,8 +1,10 @@
 // Chats are trees of messages. An answer is produced by a run, which keeps going if the window closes.
 import { EventEmitter } from "node:events";
 import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
+import { isLoaded } from "./engine.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
-import { modelSees, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
+import { findModel } from "./models.ts";
+import { modelSees, parseRef, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
 import { parseArgs, pickTool } from "./toolcalls.ts";
 import { asDataUrl, dropMedia, type Media } from "./media.ts";
 import type { Question, Reply } from "./mcp.ts";
@@ -19,7 +21,11 @@ export type Part =
   | { type: "sources"; items: { name: string; text: string }[] }
   | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; ask?: Question; once?: boolean; rest?: string };
 export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
-export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; collections?: string[]; contextSize?: number; gpuLayers?: number }
+export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; collections?: string[]; contextSize?: number; gpuLayers?: number;
+  /** The models that take part in this chat, in the order they answer, and which of them answer now. */
+  models?: string[]; answering?: string[];
+  /** Models answer without seeing what the others said to the same message. */
+  separate?: boolean }
 
 const asMessage = (r: any): Message => ({ ...r, parts: JSON.parse(r.parts), meta: JSON.parse(r.meta) });
 const asChat = (r: any) => ({ ...r, pinned: !!r.pinned, options: JSON.parse(r.options) as ChatOptions });
@@ -66,7 +72,7 @@ const addMessage = (m: Message) => {
 export function exportChat(id: string, format: string) {
   const c = getChat(id);
   const msgs = pathTo(c.messages, c.leaf);
-  if (format === "json") return JSON.stringify({ title: c.title, model: refName(c.model), messages: msgs.map((m) => ({ role: m.role, parts: m.parts })) }, null, 2);
+  if (format === "json") return JSON.stringify({ title: c.title, model: refName(c.model), messages: msgs.map((m) => ({ role: m.role, ...(m.meta.model ? { model: m.meta.model } : {}), parts: m.parts })) }, null, 2);
   return `# ${c.title}\n\n` + msgs.map((m) => `## ${m.role === "user" ? "You" : m.meta.model || "Model"}\n\n${m.parts.map((p) => (p.type === "text" ? p.text : p.type === "tool" ? `> ${p.label}\n>\n> \`${p.args.replace(/\s+/g, " ").slice(0, 300)}\`` : p.type === "file" || p.type === "image" ? `*Attached: ${p.name}*` : "")).filter(Boolean).join("\n\n")}`).join("\n\n");
 }
 
@@ -103,6 +109,46 @@ export function toWire(msgs: Message[], vision: boolean) {
       else if (p.type === "text" || p.type === "reasoning") { if (calls.length) flush(); if (p.type === "text") text += p.text; }
     }
     flush();
+  }
+  return out;
+}
+/** The chat as one model sees it. Its own answers are its own, and what other models said in shared turns is quoted with their names. */
+export function voices(msgs: Message[], ref: string): Message[] {
+  const name = refName(ref), mine = (m: Message) => (m.meta.ref ? m.meta.ref === ref : m.meta.model === name), out: Message[] = [];
+  const last = msgs.findLastIndex((m) => m.role === "user");
+  let quoted = false;
+  for (let i = 0; i < msgs.length; ) {
+    const m = msgs[i];
+    if (m.role === "user") { out.push(quoted ? { ...m, parts: [{ type: "text", text: "[The user says]" }, ...m.parts] } : m); quoted = false; i++; continue; }
+    let end = i;
+    while (msgs[end]?.role === "assistant") end++;
+    const turn = msgs.slice(i, end), now = i > last;
+    // A chat that simply changed models reads as one conversation.
+    if (turn.length === 1 && !now) out.push(m);
+    else for (const a of turn) if (mine(a) && !now) { out.push(a); quoted = false; } else { out.push(quote(a)); quoted = true; }
+    if (now) out.push({ ...m, role: "user", parts: [{ type: "text", text: `[It is your turn, ${name}. Answer the user yourself. You can add to the replies above, correct them or disagree.]` }] });
+    i = end;
+  }
+  return out;
+}
+// A quote is part of a user message, so words from a web page stay out of it. Cutting one short would also lose the mark that ends the page.
+function quote(m: Message): Message {
+  const short = (s: string) => (s.length > 1500 ? `${s.slice(0, 1500)} [shortened]` : s), pictures: Part[] = [];
+  const text = m.parts.map((p) => {
+    if (p.type === "text") return p.text;
+    if (p.type !== "tool") return "";
+    for (const x of p.media || []) { const url = x.type === "image" && asDataUrl(x.url); if (url) pictures.push({ type: "image", url, name: x.name }); }
+    return `(Used the tool "${p.label}" with ${short(p.args)}. Result: ${short(shortenPage(p.result || "none"))})`;
+  }).filter((x) => x.trim()).join("\n\n");
+  return { ...m, role: "user", parts: [...pictures.slice(-2), { type: "text", text: `[${m.meta.model} replied]\n${text || "(no answer)"}` }] };
+}
+/** Many chat formats refuse two user messages in a row, so neighbours become one. */
+export function joinUsers(list: any[]) {
+  const out: any[] = [], many = (c: any) => (typeof c === "string" ? [{ type: "text", text: c }] : c);
+  for (const m of list) {
+    const last = out.at(-1);
+    if (m.role !== "user" || last?.role !== "user") { out.push({ ...m }); continue; }
+    last.content = typeof last.content === "string" && typeof m.content === "string" ? `${last.content}\n\n${m.content}` : [...many(last.content), ...many(m.content)];
   }
   return out;
 }
@@ -148,17 +194,30 @@ export async function attachmentParts(list: Attachment[] = []): Promise<Part[]> 
   }));
 }
 
-/** Adds a user message (or reuses one, when retrying) and starts an answer. */
-export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string }) {
+/** The models that answer the next message, in order. */
+function answering(chat: any): string[] {
+  const all: string[] = chat.options.models || [];
+  if (all.length < 2) return [chat.model];
+  return all.filter((m) => !chat.options.answering || chat.options.answering.includes(m));
+}
+/** Starts answers to a new message, again to an old one (retry), or adds another model's reply after an answer (after). */
+export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[] }) {
   const chat = getChat(chatId);
   if (chat.run) throw new AppError("This chat is still answering. Stop it first.");
-  if (!chat.model) throw new AppError("Choose a model first.");
-  let user: Message;
-  if (b.retry) {
-    const target = chat.messages.find((m: Message) => m.id === b.retry);
-    const parent = target && (target.role === "user" ? target : chat.messages.find((m: Message) => m.id === target.parent));
-    if (!parent) throw notFound("That message");
-    user = parent;
+  let models = [...new Set(b.models?.length ? b.models : answering(chat))].slice(0, 8), at: string;
+  if (!models[0]) throw new AppError(chat.model ? "Choose at least one model to answer." : "Choose a model first.");
+  models.forEach((m) => parseRef(m));
+  const find = (id: string) => { const m = chat.messages.find((x: Message) => x.id === id); if (!m) throw notFound("That message"); return m as Message; };
+  if (b.after) at = find(b.after).id;
+  else if (b.retry) {
+    const target = find(b.retry), shared = (chat.options.models?.length || 0) > 1;
+    at = target.role === "user" ? target.id : target.parent!;
+    if (target.role === "assistant" && shared && !b.models) {
+      // Models later in the same turn may have replied to the old answer, so they answer again too.
+      const line = pathTo(chat.messages, chat.leaf), from = line.findIndex((m) => m.id === target.id), rest = from < 0 ? [target] : line.slice(from);
+      const next = rest.findIndex((m) => m.role === "user"), again = (next < 0 ? rest : rest.slice(0, next)).map((m) => m.meta.ref).filter(Boolean);
+      if (again.length) models = chat.options.separate ? [again[0]] : again;
+    }
   } else {
     const parts = await attachmentParts(b.attachments);
     if (b.text?.trim()) parts.push({ type: "text", text: b.text });
@@ -168,26 +227,49 @@ export async function send(chatId: string, b: { text?: string; attachments?: Att
       const hits = searchDocuments(b.text, ids, 5);
       if (hits.length) parts.push({ type: "sources", items: hits.map((h) => ({ name: h.name, text: h.text })) });
     }
-    user = { id: newId(), chat: chatId, parent: b.parent === undefined ? chat.leaf : b.parent, role: "user", parts, meta: {}, created: Date.now() };
+    const user: Message = { id: newId(), chat: chatId, parent: b.parent === undefined ? chat.leaf : b.parent, role: "user", parts, meta: {}, created: Date.now() };
     addMessage(user);
+    at = user.id;
     if (chat.title === "New chat") patchChat(chatId, { title: (b.text || b.attachments?.[0]?.name || "New chat").replace(/\s+/g, " ").trim().slice(0, 60) });
   }
-  const history = pathTo(getChat(chatId).messages, user.id);
-  const answer: Message = { id: newId(), chat: chatId, parent: user.id, role: "assistant", parts: [], meta: { model: refName(chat.model) }, created: Date.now() };
-  addMessage(answer);
-  const run = newRun(chatId);
-  emit(run, { type: "start", message: answer });
-  void answerLoop(run, chat.model, chat.options, history, answer);
+  const history = pathTo(getChat(chatId).messages, at), user = history.findLast((m) => m.role === "user")!;
+  const run = newRun(chatId), answer = begin(run, models[0], at);
+  void turn(run, models, chat.options, history, answer);
   announce("chats");
   return { run: run.id, user, answer };
 }
+function begin(run: Run, model: string, parent: string): Message {
+  const answer: Message = { id: newId(), chat: run.chat, parent, role: "assistant", parts: [], meta: { model: refName(model), ref: model }, created: Date.now() };
+  try { const m = findModel(parseRef(model).id); if (!isLoaded(m.id)) answer.meta.wait = `Loading ${m.name}, ${(m.size / 1e9).toFixed(1)} GB`; } catch { /* The answer says what is wrong. */ }
+  addMessage(answer);
+  emit(run, { type: "start", message: answer });
+  return answer;
+}
+/** Lets each model answer in turn. They share one history, one access level and one stop button. */
+async function turn(run: Run, models: string[], o: ChatOptions, history: Message[], first: Message) {
+  const line = [...history], asked = history.findLastIndex((m) => m.role === "user") + 1;
+  for (const [i, model] of models.entries()) {
+    const answer = i ? begin(run, model, line.at(-1)!.id) : first;
+    run.allowed.clear(); run.opened.clear();
+    await answerLoop(run, model, o, o.separate ? line.slice(0, asked) : [...line], answer, models);
+    line.push(answer);
+    const last = i === models.length - 1 || run.ctl.signal.aborted;
+    emit(run, { type: last ? "end" : "done", message: answer });
+    if (last) break;
+  }
+  finish(run);
+  announce("chats");
+}
 
-async function answerLoop(run: Run, model: string, o: ChatOptions, history: Message[], answer: Message) {
+async function answerLoop(run: Run, model: string, o: ChatOptions, history: Message[], answer: Message, team: string[] = [model]) {
   const store = () => db.prepare("UPDATE messages SET parts=?, meta=? WHERE id=?").run(JSON.stringify(answer.parts), JSON.stringify(answer.meta), answer.id);
   const autosave = setInterval(store, 3000);
   let output = 0;
   try {
-    const vision = modelSees(model);
+    const vision = modelSees(model), name = refName(model);
+    const others = [...new Set([...team.map(refName), ...history.map((m) => m.meta.model)])].filter((n) => n && n !== name);
+    const company = others.length ? `You are ${name}. Other models take part in this chat: ${others.join(", ")}. Replies marked with a name in square brackets were written by that model, not by you or the user. Write only your own reply, without your name in front.` : "";
+    const past = voices(history, model);
     const sawFiles = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && (touchesComputer(p.name) || (p.kind === "mcp" && !p.online))));
     const sawPages = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds.
@@ -198,7 +280,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
       const tools = narrow(specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [o.system ?? settings().systemPrompt, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat)].filter(Boolean).join("\n\n");
+      const system = [o.system ?? settings().systemPrompt, company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat)].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {
@@ -211,7 +293,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
         emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
       };
       const res = await stream(
-        { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...toWire([...history, answer], vision)], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
+        { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...joinUsers(toWire([...past, answer], vision))], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
         (d) => { if (d.reasoning) push("reasoning", d.reasoning); if (d.text) push("text", d.text); },
       );
       if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.length - 1, part: { ...part } }); }
@@ -230,10 +312,11 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   } finally {
     clearInterval(autosave);
     chatRests(run.chat, run.id);
+    delete answer.meta.wait;
+    // Now and then a model copies the way replies are marked.
+    const said = answer.parts.find((p) => p.type === "text");
+    if (said) said.text = said.text.replace(/^\s*\[[^\]\n]{1,80} replied\]:?\s*/, "");
     store();
-    emit(run, { type: "end", message: answer });
-    finish(run);
-    announce("chats");
   }
 }
 

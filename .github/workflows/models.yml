@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ["qwen3:1.7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "gemma3:4b", "granite4:3b", "phi4-mini:3.8b", "smollm2:1.7b"]
+        model: ["qwen3:1.7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "gemma3:4b", "granite4:3b", "phi4-mini:3.8b", "smollm2:1.7b", "qwen2.5:3b gemma3:4b granite4:3b"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6

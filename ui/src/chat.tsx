@@ -1,4 +1,4 @@
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, Wrench, X } from "lucide-react";
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
@@ -35,6 +35,7 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
     <Field label="Instructions" help="The model follows these for the whole chat."><textarea rows={4} value={o.system ?? status?.settings.systemPrompt ?? ""} onChange={(e) => set({ ...o, system: e.target.value })} /></Field>
     <Switch label="Think before answering" help="For models that can reason step by step." on={o.thinking !== false} set={(b) => set({ ...o, thinking: b ? undefined : false })} />
     <fieldset><legend>Documents</legend>{cols.data?.length ? cols.data.map((c) => <Switch key={c.id} label={c.name} on={!!o.collections?.includes(c.id)} set={() => set({ ...o, collections: flip(c.id, o.collections) })} />) : <p className="help">Add files on the Documents page to use them here.</p>}</fieldset>
+    {o.models?.length > 1 && <Switch label="Models see each other's answers" help="Turn this off to get separate opinions on each message. Earlier messages are always shared." on={!o.separate} set={(b) => set({ ...o, separate: b ? undefined : true })} />}
     <fieldset><legend>Sampling</legend><div className="grid2">
       <Field label="Temperature"><Num value={s.temperature ?? 0.8} step={0.05} min={0} max={2} set={(v) => sam("temperature", v)} /></Field>
       <Field label="Top P"><Num value={s.top_p ?? 0.95} step={0.05} min={0} max={1} set={(v) => sam("top_p", v)} /></Field>
@@ -45,10 +46,24 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
     </div><p className="help">0 tokens means no limit.</p></fieldset>
     <Field label="Context length" help="How much of the chat the model keeps in view. Changing it reloads the model."><Num value={o.contextSize ?? status?.settings.contextSize ?? 8192} step={1024} min={0} set={(v) => set({ ...o, contextSize: v })} /></Field>
     <fieldset><legend>Presets</legend>
-      {presets.data?.map((p) => <div className="row between" key={p.id}><button className="link" onClick={() => { set(p.options); toast(`Using ${p.name}`); }}>{p.name}</button><Icon label={`Delete ${p.name}`} onClick={() => act(async () => { await del(`presets/${p.id}`); await presets.reload(); })}><Trash2 size={13} /></Icon></div>)}
-      <form className="row" onSubmit={(e) => { e.preventDefault(); void act(async () => { await post("presets", { name, options: o }); setName(""); await presets.reload(); }, "Preset saved"); }}><input aria-label="Preset name" placeholder="Name these options" value={name} onChange={(e) => setName(e.target.value)} /><Button type="submit" disabled={!name.trim()}>Save</Button></form>
+      {presets.data?.map((p) => <div className="row between" key={p.id}><button className="link" onClick={() => { set({ ...p.options, models: o.models, answering: o.answering, separate: o.separate }); toast(`Using ${p.name}`); }}>{p.name}</button><Icon label={`Delete ${p.name}`} onClick={() => act(async () => { await del(`presets/${p.id}`); await presets.reload(); })}><Trash2 size={13} /></Icon></div>)}
+      <form className="row" onSubmit={(e) => { e.preventDefault(); void act(async () => { const { models, answering, separate, ...rest } = o; await post("presets", { name, options: rest }); setName(""); await presets.reload(); }, "Preset saved"); }}><input aria-label="Preset name" placeholder="Name these options" value={name} onChange={(e) => setName(e.target.value)} /><Button type="submit" disabled={!name.trim()}>Save</Button></form>
     </fieldset>
   </aside>;
+}
+
+/** The models in a shared chat. A click decides whether one answers the next message. */
+function Team({ all, answering, change }: { all: string[]; answering: string[]; change: (all: string[], answering: string[]) => void }) {
+  const { status } = useApp();
+  const { data } = useData<any[]>("models", ["models"]);
+  const { data: mem } = useData<any>(`together?models=${answering.map(encodeURIComponent).join(",")}`, ["models", "settings"]);
+  const name = (r: string) => data?.find((m) => `local:${m.id}` === r)?.name || (data ? "Removed model" : "");
+  const gb = (n: number) => `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB`;
+  return <div className="team"><div className="row wrap">{all.map((r) => { const is = answering.includes(r), ready = status?.loaded?.some((l: any) => `local:${l.id}` === r && l.status === "ready"); return <span key={r} className={`voice ${is ? "on" : ""}`}>
+      <button type="button" aria-pressed={is} title={is ? "Answers the next message" : "Doesn't answer the next message"} onClick={() => { const next = is ? answering.filter((x) => x !== r) : all.filter((x) => x === r || answering.includes(x)); if (next.length) change(all, next); else toast("At least one model has to answer."); }}>{is ? <Check size={14} /> : <i />}<span>{name(r)}</span>{ready && <i className="lamp" title="Loaded" />}</button>
+      <Icon label={`Take ${name(r)} out of this chat`} onClick={() => change(all.filter((x) => x !== r), answering.filter((x) => x !== r))}><X size={13} /></Icon></span>; })}
+      <ModelPicker value="" skip={all} set={(r) => change([...all, r], [...answering, r])} add={(o) => <Icon label="Add a model" onClick={o}><UserPlus size={17} /></Icon>} /></div>
+    {answering.length > 1 && <p className="help">Ticked models answer in this order.{mem && !mem.fits && ` ${mem.need > mem.have ? `Together they need about ${gb(mem.need)} and there is room for ${gb(mem.have)}` : `Settings allow ${mem.most} loaded at once`}, so LocAI swaps them between answers. That makes each answer slower to start.`}</p>}</div>;
 }
 
 type Answer = ((id: string, ok: boolean, rest?: string) => void) & { reply: (id: string, r: any) => void };
@@ -100,7 +115,7 @@ const Parts = memo(function Parts({ parts, live, answer }: { parts: any[]; live:
 });
 
 const plain = (m: any) => m.parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n\n");
-const Msg = memo(function Msg({ m, sibs, live, on }: { m: any; sibs: any[]; live: boolean; on: any }) {
+const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]; live: boolean; last: boolean; on: any }) {
   const [edit, setEdit] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const at = sibs.findIndex((s) => s.id === m.id);
@@ -111,13 +126,14 @@ const Msg = memo(function Msg({ m, sibs, live, on }: { m: any; sibs: any[]; live
       {m.parts.some((p: any) => p.type === "image" || p.type === "file") && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
       {edit === null ? plain(m) && <div className="said">{plain(m)}</div> : <form className="edit" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { on.resend(m, edit); setEdit(null); } }}><textarea autoFocus aria-label="Edit message" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} /><div className="row end"><Button onClick={() => setEdit(null)}>Cancel</Button><Button kind="main" type="submit">Send edited message</Button></div></form>}
     </> : <Parts parts={m.parts} live={live} answer={on.answer} />}
-    {live && !m.parts.length && <div className="wait"><span className="spin" />{on.loading ? "Loading the model" : "Starting"}</div>}
+    {live && !m.parts.length && <div className="wait"><span className="spin" />{m.meta.wait || "Starting"}</div>}
     <Problem text={m.meta.error} />
     {src && <details className="sources"><summary>{src.items.length} passages from your documents</summary>{src.items.map((s: any, i: number) => <div key={i}><b>{s.name}</b><p>{s.text}</p></div>)}</details>}
     {!live && <div className="acts">
       {sibs.length > 1 && <span className="row"><Icon label="Previous version" disabled={at === 0} onClick={() => on.show(sibs[at - 1])}><ChevronLeft size={14} /></Icon>{at + 1} of {sibs.length}<Icon label="Next version" disabled={at === sibs.length - 1} onClick={() => on.show(sibs[at + 1])}><ChevronRight size={14} /></Icon></span>}
       <Icon label="Copy" onClick={() => void navigator.clipboard.writeText(plain(m)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? <Check size={14} /> : <Copy size={14} />}</Icon>
       {m.role === "user" ? <Icon label="Edit" onClick={() => setEdit(plain(m))}><Pencil size={14} /></Icon> : <Icon label="Answer again" onClick={() => on.retry(m)}><RefreshCw size={14} /></Icon>}
+      {m.role === "assistant" && last && <ModelPicker value="" skip={[m.meta.ref]} set={(r) => on.also(m, r)} add={(o) => <Icon label="Ask another model" onClick={o}><UserPlus size={14} /></Icon>} />}
       {m.role === "assistant" && m.meta.output > 0 && <small>{m.meta.speed ? `${m.meta.speed.toFixed(m.meta.speed < 10 ? 1 : 0)} tokens per second, ` : ""}{m.meta.output} tokens{m.meta.stopped ? ", stopped" : m.meta.finish === "length" ? ", cut off at the length limit" : ""}</small>}
     </div>}
   </article>;
@@ -144,12 +160,14 @@ export function ChatPage() {
     const es = (stream.current = new EventSource(`/api/runs/${id}`));
     let over = false, dirty = false;
     let parts: any[] = [], msg: any = null;
-    const paint = () => { dirty = false; if (msg) { const m = { ...msg, parts: parts.map((p) => ({ ...p })) }; setChat((c: any) => c && { ...c, messages: c.messages.some((x: any) => x.id === m.id) ? c.messages.map((x: any) => (x.id === m.id ? m : x)) : [...c.messages, m] }); } };
+    const paint = () => { dirty = false; if (msg) { const m = { ...msg, parts: parts.map((p) => ({ ...p })) }; setChat((c: any) => c && (c.messages.some((x: any) => x.id === m.id) ? { ...c, messages: c.messages.map((x: any) => (x.id === m.id ? m : x)) } : { ...c, leaf: c.leaf === m.parent ? m.id : c.leaf, messages: [...c.messages, m] })); } };
     es.onmessage = (ev) => {
       const e = JSON.parse(ev.data);
       if (e.type === "start") { msg = e.message; parts = []; }
       else if (e.type === "delta") { const p = (parts[e.index] ??= { type: e.kind, text: "" }); p.text += e.text; }
       else if (e.type === "part") parts[e.index] = e.part;
+      // One model is done and the next one starts, so this answer is drawn before it is let go.
+      else if (e.type === "done") { msg = e.message; parts = e.message.parts; return paint(); }
       else if (e.type === "end") { msg = e.message; parts = e.message.parts; over = true; es.close(); setRun(""); }
       if (!dirty) { dirty = true; over ? paint() : requestAnimationFrame(paint); }
     };
@@ -174,13 +192,21 @@ export function ChatPage() {
   };
   const setModel = (m: string) => { localStorage.setItem("model", m); setDraft((d) => ({ ...d, model: m })); if (chat) { setChat({ ...chat, model: m }); void patch(`chats/${chat.id}`, { model: m }); } };
 
+  const roster: string[] = options.models?.length > 1 ? options.models : model ? [model] : [], answering = roster.filter((r) => !options.answering || options.answering.includes(r));
+  const setTeam = (all: string[], who: string[]) => {
+    const { models: _, answering: _2, ...rest } = options;
+    if (!all.includes(model)) setModel(all[0]);
+    setOptions(all.length > 1 ? { ...rest, models: all, ...(who.length && who.length < all.length ? { answering: who } : {}) } : rest);
+  };
+
   const post2 = useCallback(async (id: string, body: any) => {
     const r = await post(`chats/${id}/send`, body);
-    setChat((c: any) => c && { ...c, leaf: r.answer.id, messages: [...c.messages.filter((m: any) => m.id !== r.user.id), r.user, r.answer] });
+    setChat((c: any) => c && { ...c, leaf: r.answer.id, messages: [...c.messages, ...[r.user, r.answer].filter((n) => !c.messages.some((m: any) => m.id === n.id))] });
     watch(r.run);
   }, [watch]);
   const send = () => act(async () => {
     if (!text.trim() && !files.length) return;
+    if (roster.length > 1 && !answering.length) throw new Error("Choose at least one model to answer.");
     let id = chat?.id;
     if (!id) {
       if (!model) throw new Error("Choose a model first.");
@@ -202,16 +228,15 @@ export function ChatPage() {
     return out;
   }, [chat]);
   const kids = useMemo(() => { const k = new Map<string, any[]>(); chat?.messages.forEach((m: any) => { const key = `${m.parent}`; k.set(key, [...(k.get(key) || []), m]); }); return k; }, [chat]);
-  const loading = status?.loaded.some((l: any) => l.status === "loading") || (model.startsWith("local:") && !status?.loaded.some((l: any) => `local:${l.id}` === model));
   const latest = useRef<any>(null);
   latest.current = { chat, run, kids };
   const on = useMemo(() => ({
-    loading,
     answer: Object.assign((call2: string, ok: boolean, rest?: string) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest }).catch((e) => toast(e.message, true)), { reply: (call2: string, r: any) => void post(`runs/${latest.current.run}/reply`, { call: call2, ...r }).catch((e) => toast(e.message, true)) }),
     retry: (m: any) => void post2(latest.current.chat.id, { retry: m.id }).catch((e) => toast(e.message, true)),
+    also: (m: any, r: string) => void post2(latest.current.chat.id, { after: m.id, models: [r] }).catch((e) => toast(e.message, true)),
     resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent }).catch((e) => toast(e.message, true)),
     show: (m: any) => { let leaf = m; for (let k; (k = latest.current.kids.get(leaf.id)); ) leaf = k.at(-1); setChat((c: any) => ({ ...c, leaf: leaf.id })); void patch(`chats/${latest.current.chat.id}`, { leaf: leaf.id }); },
-  }), [loading, post2]);
+  }), [post2]);
 
   // The browser opens beside the chat when a model starts using it, and stays closed if the person closes it.
   const shownFor = useRef("");
@@ -226,12 +251,12 @@ export function ChatPage() {
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
   return <main className={`chat ${panel ? "with-panel" : web ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
-    <header className="top"><ModelPicker value={model} set={setModel} /><span className="grow" />
+    <header className="top">{roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}<span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
       {window.desktop && <Icon label="Browser" aria-pressed={web && !panel} onClick={() => { setWeb(panel || !web); setPanel(false); }}><Globe size={17} /></Icon>}
       <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon></header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
-      {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} on={on} />)}</div>
+      {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} last={!run && m.id === chat.leaf} on={on} />)}</div>
         : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
     </div>
     <form className="composer" onSubmit={(e) => { e.preventDefault(); if (!run) void send(); }}>

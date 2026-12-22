@@ -1,11 +1,12 @@
 // Asks a real local model to do one job with each tool and checks the result on disk, not only what the model says.
 // node tests/models.mjs qwen3:4b   (any name from the Ollama library)
+// Several names test those models together in one chat.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startServer } from "../dist-test/testing.mjs";
 
-const name = process.argv[2], root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-models-"))), files = path.join(root, "Papers");
+const [name, ...more] = process.argv.slice(2), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-models-"))), files = path.join(root, "Papers");
 const s = await startServer({ dataDir: process.env.LOCAI_DATA || path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`, H = { cookie: "locai=tok" };
 const api = async (m, p, b) => { const raw = b instanceof Buffer, r = await fetch(base + p, { method: m, headers: { ...H, ...(b && !raw ? { "content-type": "application/json" } : {}) }, body: raw ? b : b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(`${p}: ${j.error}`); return j; };
 const until = async (f, min, what) => { for (const t = Date.now(); Date.now() - t < min * 60000; ) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 1000)); } throw new Error(`Timed out: ${what}`); };
@@ -15,13 +16,28 @@ const job = await api("POST", "/api/engine/install");
 const engine = await until(async () => { const j = await api("GET", `/api/jobs/${job.id}`); return j.status !== "running" && j; }, 10, "engine");
 if (engine.status !== "done") throw new Error(engine.error);
 await api("PATCH", "/api/settings", { searchOtherApps: false, contextSize: 8192 });
-if (!(await api("GET", "/api/models?fresh")).length) {
-  await api("POST", "/api/ollama/download", { name });
-  const d = await until(async () => { const x = (await api("GET", "/api/downloads"))[0]; return x.status !== "running" && x; }, 25, "download");
-  if (d.status !== "done") throw new Error(d.error);
+if (!(await api("GET", "/api/models?fresh")).length) for (const n of [name, ...more]) {
+  await api("POST", "/api/ollama/download", { name: n });
+  const d = await until(async () => { const all = await api("GET", "/api/downloads"); return !all.some((x) => x.status === "running") && all; }, 25, "download");
+  for (const x of d) if (x.status !== "done") throw new Error(x.error);
 }
 const m = (await api("GET", "/api/models?fresh"))[0];
 fs.mkdirSync(files);
+if (more.length) {
+  const all = await api("GET", "/api/models"), refs = all.map((x) => `local:${x.id}`);
+  fs.writeFileSync(path.join(files, "shopping.txt"), "milk\neggs\n");
+  await api("PATCH", "/api/settings", { access: "read", accessFolders: [files], accessAsk: "never", webAccess: false });
+  const c = await api("POST", "/api/chats", { model: refs[0], options: { models: refs, sampling: { temperature: 0.2, max_tokens: 1200 }, thinking: false } });
+  const line = async () => { const x = await api("GET", `/api/chats/${c.id}`), by = new Map(x.messages.map((q) => [q.id, q])), out = []; for (let q = by.get(x.leaf); q; q = by.get(q.parent)) out.unshift(q); return out; };
+  for (const text of ["Read shopping.txt and tell me what is on it.", "Each of you pick a different colour and say only its name.", "Which colour did the other models pick? Answer in one sentence."]) {
+    await api("POST", `/api/chats/${c.id}/send`, { text });
+    await until(async () => !(await api("GET", `/api/chats/${c.id}`)).run, 20, "answers");
+  }
+  const rows = (await line()).map((q) => ({ who: q.meta.model || "You", said: q.parts.filter((p) => p.type === "text").map((p) => p.text).join(" ").replace(/\s+/g, " ").slice(0, 400), used: q.parts.filter((p) => p.type === "tool").map((p) => `${p.name}:${p.status}`).join(" "), error: q.meta.error }));
+  for (const r of rows) { console.log(JSON.stringify(r)); if (process.env.GITHUB_ACTIONS) console.log(`::notice title=together::${JSON.stringify(r).replace(/%/g, "%25").replace(/\n/g, " ")}`); }
+  await s.close();
+  process.exit(rows.length === 3 * (refs.length + 1) && rows.every((r) => !r.error && r.said) ? 0 : 1);
+}
 const reset = () => { for (const f of fs.readdirSync(files)) fs.rmSync(path.join(files, f), { recursive: true }); fs.writeFileSync(path.join(files, "shopping.txt"), "milk\neggs\n"); fs.writeFileSync(path.join(files, "old.txt"), "throw this away\n"); fs.mkdirSync(path.join(files, "Letters")); fs.writeFileSync(path.join(files, "Letters", "ann.txt"), "Dear Ann, the boiler code is 7341.\n"); };
 await api("POST", "/api/mcp", { name: "Pinger", type: "command", target: `"${process.execPath}" "${path.resolve("tests/mcp-server.mjs")}"`, secrets: { WORD: "marmalade" } });
 const col = await api("POST", "/api/collections", { name: "Manual" });
