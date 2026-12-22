@@ -55,6 +55,10 @@ test("a model builds, shapes and animates step by step, and undoes only its own 
   assert.match((await works("blender_shape", { name: "Block", action: "bevel", amount: 0.05, steps: 3 })).result, /Rounded edges/);
   assert.match((await works("blender_shape", { name: "Block", action: "extrude", side: "top", amount: 0.5 })).result, /size \[1, 1, 1\]/);
   assert.match((await works("blender_arrange", { action: "undo" })).result, /Block: shape.*size \[1, 1, 0\.5\]/);
+  // A hole without a depth goes all the way through, and somebody who thinks in millimetres hears about it.
+  await works("blender_add", { objects: [{ name: "Hole", shape: "ring", diameter: 0.4, cut_from: "Kite", at: [0, 3, 0], color: "none" }] }); assert.match((await works("blender_look", {})).result, /Kite: shape, at \[0, 3, 4\], size \[1, 1, 0\.1\]/);
+  assert.match((await works("blender_script", { code: "import bpy\no = bpy.data.objects['Kite']\nprint('round points', sum(1 for v in o.data.vertices if abs((v.co.x**2 + v.co.y**2)**0.5 - 0.2) < 0.01) > 20)" })).result, /round points True/);
+  assert.match((await works("blender_add", { objects: [{ name: "Pane", shape: "box", width: 1000, depth: 20, height: 500, at: [0, 900, 0] }] })).result, /Pane is 1000 metres large/); await works("blender_arrange", { action: "delete", names: ["Pane"] });
   assert.match((await works("blender_arrange", { action: "copy", names: ["Kite"], move: [2, 0, 0], count: 2 })).result, /Kite\.002/);
   assert.match((await works("blender_arrange", { action: "delete", names: ["Kite", "Kite.001", "Kite.002"] })).result, /Deleted/);
   assert.match((await works("blender_animate", { name: "Ball", steps: [{ second: 0, at: [0, 0, 0.5] }, { second: 1, at: [0, 0, 2] }], length: 1 })).result, /1 seconds long/);

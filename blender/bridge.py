@@ -302,6 +302,12 @@ def add(a):
         if x.get("inside"):
             put_into(o, named(x["inside"]))
         if x.get("cut_from"):
+            if x.get("through"):  # a hole without a depth goes all the way through; its shape is 1 high
+                bpy.context.view_layer.update()
+                b = box_of(named(x["cut_from"]))
+                more = (b[1][2] - b[0][2]) * 0.05 or 0.01
+                o.location.z, o.scale.z = b[0][2] - more, b[1][2] - b[0][2] + more * 2
+                bpy.context.view_layer.update()
             boolean(named(x["cut_from"]), [o], "DIFFERENCE")
             made.remove(o)
             bpy.data.objects.remove(o)
