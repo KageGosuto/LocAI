@@ -2,6 +2,7 @@
 export { startServer } from "./index.ts";
 export { parseCsv, detect, convert, parseRows } from "./datasets.ts";
 export { quantFromName } from "./gguf.ts";
+export { fetchFile, patience } from "./downloads.ts";
 export { engineReleases, pickAssets, splitArgs } from "./engine.ts";
 export { leaveOut, toWire, voices } from "./chat.ts";
 export { asText, CallReader, mendArgs, parseArgs, pickTool, realBreaks, showLast } from "./toolcalls.ts";

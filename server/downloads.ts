@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { AppError, announce, db, errText, fmtBytes, newId, notFound, safeJoin, secretGet, settings } from "./core.ts";
 import { forgetModels } from "./models.ts";
 
@@ -39,38 +40,38 @@ const isHf = (url: string) => new URL(url).host === new URL(settings().hfEndpoin
 // Two downloads can need the same file. The second waits, then finds it there.
 const writing = new Map<string, Promise<void>>();
 /** Fetches one file to disk, continuing a partial copy when there is one. */
-export async function fetchFile(f: DownloadFile, folder: string, signal: AbortSignal, onBytes: (n: number) => void) {
+export async function fetchFile(f: DownloadFile, folder: string, signal: AbortSignal, onBytes: (n: number) => void, onStall = () => {}) {
   const target = safeJoin(folder, f.name);
-  while (writing.has(target)) { await Promise.race([writing.get(target), new Promise((r) => setTimeout(r, 200))]); signal.throwIfAborted(); }
+  while (writing.has(target)) { await Promise.race([writing.get(target), setTimeout(200)]); signal.throwIfAborted(); }
   let release = () => {};
   writing.set(target, new Promise((r) => { release = r; }));
-  try { await fetchTo(target, f, signal, onBytes); } finally { writing.delete(target); release(); }
+  try { await fetchTo(target, f, signal, onBytes, onStall); } finally { writing.delete(target); release(); }
 }
-async function fetchTo(target: string, f: DownloadFile, signal: AbortSignal, onBytes: (n: number) => void) {
+/** When to give up on a connection: `least` bytes must arrive in every `stall` ms. Tests make these shorter. */
+export const patience = { stall: 30000, least: 256 * 1024, pause: 1000, tries: 5 };
+class Dropped extends Error {}
+async function fetchTo(target: string, f: DownloadFile, signal: AbortSignal, onBytes: (n: number) => void, onStall: () => void) {
   if (fs.existsSync(target) && (!f.size || fs.statSync(target).size === f.size)) return onBytes(fs.statSync(target).size);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const part = `${target}.part`;
-  let have = fs.existsSync(part) ? fs.statSync(part).size : 0;
-  if (f.size && have > f.size) { fs.rmSync(part); have = 0; }
-  if (!f.size || have < f.size) {
-    const headers: Record<string, string> = have ? { range: `bytes=${have}-` } : {};
-    const token = isHf(f.url) && secretGet("hf");
-    if (token) headers.authorization = `Bearer ${token}`;
-    const res = await fetch(f.url, { headers, signal });
-    if (res.status === 401 || res.status === 403) throw new AppError(isHf(f.url) ? "Hugging Face refused this download. The model may need you to accept its terms and add an access token in Settings." : `${new URL(f.url).host} refused this download.`);
-    if (!res.ok || !res.body) throw new AppError(`The server answered with error ${res.status} for ${f.name}.`);
-    if (have && res.status !== 206) have = 0;
-    onBytes(have);
-    const out = fs.createWriteStream(part, { flags: have ? "a" : "w" });
-    try {
-      for await (const chunk of res.body as any) {
-        if (!out.write(chunk)) await new Promise((r) => out.once("drain", r));
-        onBytes(chunk.length);
-      }
-    } finally {
-      await new Promise<void>((r) => out.end(() => r()));
+  const size = () => (fs.existsSync(part) ? fs.statSync(part).size : 0);
+  if (f.size && size() > f.size) fs.rmSync(part);
+  // A server that can't continue a file sends it from the start, so the count can also go down.
+  let told = 0;
+  const tell = (at: number) => { onBytes(at - told); told = at; };
+  if (f.size && size() === f.size) tell(f.size);
+  // A connection can stay open while nothing arrives. A new one usually works, and continues where the last one stopped.
+  else for (let failed = 0; ; ) {
+    const before = size();
+    try { await receive(part, f, signal, tell); break; } catch (e) {
+      signal.throwIfAborted();
+      if (!(e instanceof Dropped)) throw e;
+      failed = size() - before >= patience.least ? 1 : failed + 1;
+      if (failed >= patience.tries) throw new AppError(`The connection to ${new URL(f.url).host} keeps stopping. Check your internet connection, then try again. (${e.message})`);
+      onStall();
+      await setTimeout(patience.pause * 2 ** (failed - 1), undefined, { signal });
     }
-  } else onBytes(have);
+  }
   if (f.size && fs.statSync(part).size !== f.size) throw new AppError(`${f.name} arrived incomplete. Resume to continue.`);
   if (f.sha256) {
     const hash = createHash("sha256");
@@ -79,6 +80,37 @@ async function fetchTo(target: string, f: DownloadFile, signal: AbortSignal, onB
   }
   if (/\.gguf$/i.test(f.name) && !isGguf(part)) { fs.rmSync(part); throw new AppError(`${f.name} isn't a GGUF model file. The address may lead to a web page.`); }
   fs.renameSync(part, target);
+}
+
+/** One connection's worth of a file, added to the partial copy. Throws Dropped when a new connection may help. */
+async function receive(part: string, f: DownloadFile, signal: AbortSignal, tell: (at: number) => void) {
+  let have = fs.existsSync(part) ? fs.statSync(part).size : 0, since = 0;
+  const stalled = new AbortController();
+  const watch = setInterval(() => { if (since < patience.least) stalled.abort(new Dropped("Almost nothing arrived")); since = 0; }, patience.stall);
+  const net = <T>(p: Promise<T>) => p.catch((e) => { throw e instanceof Dropped ? e : new Dropped(errText(e?.cause || e)); });
+  try {
+    const headers: Record<string, string> = have ? { range: `bytes=${have}-` } : {};
+    const token = isHf(f.url) && secretGet("hf");
+    if (token) headers.authorization = `Bearer ${token}`;
+    const res = await net(fetch(f.url, { headers, signal: AbortSignal.any([signal, stalled.signal]) }));
+    if (res.status === 401 || res.status === 403) throw new AppError(isHf(f.url) ? "Hugging Face refused this download. The model may need you to accept its terms and add an access token in Settings." : `${new URL(f.url).host} refused this download.`);
+    if (!res.ok || !res.body) throw new AppError(`The server answered with error ${res.status} for ${f.name}.`);
+    if (have && res.status !== 206) have = 0;
+    tell(have);
+    const out = await fs.promises.open(part, have ? "a" : "w"), body = res.body.getReader();
+    try {
+      for (let r; !(r = await net(body.read())).done; ) {
+        await out.writeFile(r.value);
+        since += r.value.length;
+        tell(have += r.value.length);
+      }
+    } finally {
+      await out.close();
+    }
+  } finally {
+    clearInterval(watch);
+    stalled.abort();
+  }
 }
 
 async function work(d: Download) {
@@ -98,9 +130,9 @@ async function work(d: Download) {
         d.received += n;
         const now = Date.now();
         if (first) { first = false; mark = d.received; markAt = now; }
-        if (now - markAt > 1000) { d.speed = ((d.received - mark) / (now - markAt)) * 1000; markAt = now; mark = d.received; }
+        if (now - markAt > 1000) { d.speed = Math.max(0, (d.received - mark) / (now - markAt)) * 1000; markAt = now; mark = d.received; }
         tick();
-      });
+      }, () => { d.speed = 0; tick(true); });
       f.done = true;
       save(d);
     }
@@ -138,7 +170,7 @@ export async function removeDownload(id: string) {
   const d = get(id);
   live.delete(id);
   active.get(id)?.abort();
-  while (active.has(id)) await new Promise((r) => setTimeout(r, 20));
+  while (active.has(id)) await setTimeout(20);
   db.prepare("DELETE FROM downloads WHERE id=?").run(id);
   if (d.status !== "done") for (const f of d.files) if (!f.done && !writing.has(safeJoin(d.folder, f.name))) fs.rmSync(`${safeJoin(d.folder, f.name)}.part`, { force: true });
   tick(true);

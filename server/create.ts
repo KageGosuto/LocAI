@@ -47,7 +47,7 @@ export function installProgram(p: Program) {
       if (old?.folder.startsWith(folder)) kvSet(`program:${p}`, null);
       fs.rmSync(folder, { recursive: true, force: true });
       for (const f of files) {
-        await fetchFile(f, tmp, new AbortController().signal, (n) => { got += n; if (Date.now() - last > 300) { last = Date.now(); patchJob(job.id, { state: { phase: "Downloading", received: got, total } }); } });
+        await fetchFile(f, tmp, new AbortController().signal, (n) => { got += n; if (Date.now() - last > 300) { last = Date.now(); patchJob(job.id, { state: { phase: "Downloading", received: got, total } }); } }, () => patchJob(job.id, { state: { phase: "Reconnecting", received: got, total } }));
         patchJob(job.id, { state: { phase: "Unpacking", received: got, total } });
         await unpack(path.join(tmp, f.name), f.into ? path.join(folder, f.into) : folder);
       }
