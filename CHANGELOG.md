@@ -11,6 +11,8 @@
 - Models ask before they use Godot. You can allow it for one answer or always, on the question itself or on the Access page.
 - Games play sealed off from your files, LocAI and the internet. Export them for the web or as a Windows program.
 - Two small original games to start from, and a skill that helps models make games of their own.
+- FastWan 2.2 5B on the Create page. It makes clips from words or from a picture, at least two seconds long.
+- Sound effects take a bit over half as long without a graphics card, and the Create page now says how long that is.
 
 ## 0.4.0
 

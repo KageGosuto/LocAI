@@ -55,6 +55,11 @@ it("the picture beside the chat is live", async () => {
   const img = win.locator(".stage.live img"); await img.waitFor();
   await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture", 20000);
   await shot("editor");
+  // Each stream has to end with its page, or the seventh leaves no connection for anything else.
+  const id = (await godot()).open;
+  for (let i = 0; i < 9; i++) { await win.evaluate(() => { location.hash = "/access"; }); await img.waitFor({ state: "detached" }); await win.evaluate((g) => { location.hash = `/godot/${g}`; }, id); await img.waitFor({ timeout: 8000 }); }
+  await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture after many visits", 20000);
+  await win.evaluate(() => { location.hash = "/access"; }); await until(async () => !(await godot()).watched, "every stream to end", 5000);
 });
 it("the person takes over in Godot's own window and hands it back", async () => {
   await win.getByRole("button", { name: "Take over" }).click();

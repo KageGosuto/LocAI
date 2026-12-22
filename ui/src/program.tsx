@@ -11,14 +11,14 @@ export function ProgramAccess({ id, now, set, label }: { id: string; now: string
   return <Field label={label || `Let models use ${programs[id].name}`} help={now === "always" ? "Models work in it whenever you ask for something that needs it, without checking first." : now === "ask" ? "LocAI asks once for each answer." : undefined}><select value={now} onChange={(e) => set(e.target.value)}><option value="off">No</option><option value="ask">Yes, but ask me first</option><option value="always">Yes, without asking</option></select></Field>;
 }
 
-/** The stream has to be ended by hand. Chromium goes on loading it after its place is gone, and a few of those use up every connection to LocAI. */
-function Stream({ id, name }: { id: string; name: string }) {
+/** Chromium goes on loading a stream after its picture has left the page, and only six fit at once. So this ends it. */
+function Stream({ src, alt }: { src: string; alt: string }) {
   const img = useRef<HTMLImageElement>(null);
-  useEffect(() => { const i = img.current!; i.src = `/api/programs/${id}/live`; return () => { i.src = "data:,"; }; }, [id]);
-  return <img ref={img} alt={`${name}, live`} />;
+  useEffect(() => { const i = img.current!; i.src = src; return () => { i.src = "data:,"; }; }, [src]);
+  return <img ref={img} alt={alt} />;
 }
 /** Live pictures of the program. The person uses the program itself in its own window, after taking over. */
-export const Live = ({ id, name, on }: { id: string; name: string; on: boolean }) => <div className="stage live">{on ? <Stream id={id} name={name} /> : <Empty title="No live picture here"><p>This computer has no screen for {name} to draw on. Models can still work in it.</p></Empty>}</div>;
+export const Live = ({ id, name, on }: { id: string; name: string; on: boolean }) => <div className="stage live">{on ? <Stream src={`/api/programs/${id}/live`} alt={`${name}, live`} /> : <Empty title="No live picture here"><p>This computer has no screen for {name} to draw on. Models can still work in it.</p></Empty>}</div>;
 
 /** Says who has the program, and lets the person take it, hand it back or answer a question. */
 export function ProgramBar({ s, chat, note }: { s: any; chat?: string; note?: ReactNode }) {
