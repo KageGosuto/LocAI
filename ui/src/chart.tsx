@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 
 export interface Series { name: string; color: string; points: [number, number][]; dots?: boolean }
-const nice = (lo: number, hi: number, n = 4) => {
+export const nice = (lo: number, hi: number, n = 4) => {
   const raw = (hi - lo || Math.abs(hi) || 1) / n, p = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw)!;
   const out: number[] = [];

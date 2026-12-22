@@ -53,6 +53,7 @@ if (process.argv.includes("--port")) {
     else if (result) send({ content: `The tool said: ${result[1].trim()}` });
     else if (calls.length && plain) { const c = calls[0]; for (const w of `On it.\n\n\`\`\`tool\n{"name": "${c[1]}", "arguments": ${c[2]}}\n\`\`\`\nResult of ${c[1]}: made up`.match(/.{1,5}|\n/gs)) send({ content: w }); }
     else if (calls.length) { calls.forEach(([, name, args], index) => send({ tool_calls: [{ index, id: `c${n}-${index}`, function: { name, arguments: args } }] })); send({}, "tool_calls"); }
+    else if (/^say\n/.test(text)) for (const w of text.slice(4).match(/[\s\S]{1,40}/g)) send({ content: w });
     else if (/slow/i.test(text)) { for (let i = 0; i < 200 && !r.destroyed; i++) { send({ content: `word${i} ` }); await new Promise((ok) => setTimeout(ok, 30)); } }
     else { send({ reasoning_content: "A short overview will do." }); for (const w of "Here is a **quick comparison** of the two sorts.".split(/(?<= )/)) send({ content: w }); }
     send({}, "stop");

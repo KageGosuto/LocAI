@@ -74,6 +74,17 @@ const call = (name, args) => `call ${name} ${JSON.stringify(args)}`;
 const offered = () => (llm.seen().at(-1).tools || []).map((t) => t.function.name).sort();
 const look = ["find_files", "list_folder", "read_file"], change = [...look, "create_folder", "delete_file", "edit_file", "move_file", "write_file"].sort();
 
+test("charts are drawn at every access level, and a page a model wrote is shut off", async () => {
+  await api("PATCH", "/api/settings", { access: "off" });
+  const chat = await api("POST", "/api/chats", { model: ref, options: {} }), ask = async (text) => { const r = await api("POST", `/api/chats/${chat.id}/send`, { text }); return follow(r.run); };
+  await ask("hello"); assert.ok(!llm.seen().at(-1).tools?.some((x) => x.function.name === "create_chart"), "only offered when it fits");
+  const m = await ask(`draw a chart\ncall create_chart ${JSON.stringify({ type: "bar", title: "Fruit", data: "Kind,Count\nApple,3\nPear,5" })}`), p = m.parts.find((x) => x.type === "tool");
+  assert.equal(p.status, "done", p.result); assert.deepEqual(p.view.chart.series, [{ name: "Count", values: [3, 5] }]);
+  assert.deepEqual((await api("GET", `/api/chats/${chat.id}`)).messages.at(-1).parts.find((x) => x.type === "tool").view, p.view, "kept with the chat");
+  const { id } = await api("POST", "/api/pages", { html: "<!DOCTYPE html><h1>Hi</h1>" }), r = await fetch(`${base}/api/pages/${id}`, { headers: H }), csp = r.headers.get("content-security-policy"), body = await r.text();
+  assert.match(csp, /^sandbox allow-scripts allow-pointer-lock; default-src 'none'/); assert.doesNotMatch(csp, /allow-same-origin|https?:|connect-src/); assert.match(body, /^<!doctype html><script>[\s\S]*<h1>Hi<\/h1>$/);
+  assert.equal(await raw({ path: `/api/pages/${id}` }), 401); assert.equal((await fetch(`${base}/api/pages/none`, { headers: H })).status, 404);
+});
 test("each access level offers its own tools", async () => {
   const none = await use({}, call("read_file", { path: "notes.txt" }));
   assert.deepEqual([none[0].status, offered()], ["failed", []]);

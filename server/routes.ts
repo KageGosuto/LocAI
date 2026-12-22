@@ -26,6 +26,7 @@ import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
 import * as skill from "./skills.ts";
+import { keepPage, sendPage } from "./pages.ts";
 import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
 
@@ -166,6 +167,9 @@ router
     if (m.save) c.res.setHeader("content-disposition", "attachment");
     sendFile(c.req, c.res, m.file, m.mime);
   })
+  // Pages that a model wrote
+  .on("POST /api/pages", async (c) => keepPage((await c.json()).html))
+  .on("GET /api/pages/:id", (c) => sendPage(c.res, c.params.id))
   // Pictures, video and sound
   .on("GET /api/create", () => create.overview())
   .on("POST /api/create", async (c) => { const b = await c.json(); return create.start({ ...b, picture: b.picture ? Buffer.from(String(b.picture), "base64") : undefined, chat: undefined }); })

@@ -13,7 +13,7 @@ import type { Question, Reply } from "./mcp.ts";
 import { describeAccess, guarded, logAccess, withPolicy, type Policy } from "./access.ts";
 import { chatRests, chatTabs, update } from "./browser.ts";
 import { describeBrowser, pageAddresses, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
-import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec } from "./tools.ts";
+import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec, type View } from "./tools.ts";
 
 export type Part =
   | { type: "text"; text: string }
@@ -22,7 +22,7 @@ export type Part =
   | { type: "file"; name: string; text: string }
   | { type: "skill"; name: string; title: string; text: string }
   | { type: "sources"; items: { name: string; text: string }[] }
-  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; ask?: Question; once?: boolean; rest?: string };
+  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; view?: View; ask?: Question; once?: boolean; rest?: string };
 export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
 export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; collections?: string[]; contextSize?: number; gpuLayers?: number;
   /** The models that take part in this chat, in the order they answer, and which of them answer now. */
@@ -412,6 +412,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     };
     const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, picture, note: (text) => { p.note = text || note; show(); },
       attach: (m) => { (p.media ??= []).push(m); show(); },
+      view: (v) => { p.view = v; show(); },
       find: (q) => searchTools(specs, q, run.opened),
       ask: (q) => new Promise<Reply>((yes, no) => {
         p.ask = q; p.status = "waiting"; show();

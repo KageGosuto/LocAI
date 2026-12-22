@@ -82,7 +82,7 @@ function Find({ have, add }: { have: Set<string>; add: (s: any) => void }) {
   </section>;
 }
 
-const kinds: Record<string, string> = { look: "Read files", change: "Change files", delete: "Change files", run: "Run programs", web: "Use the web", browse: "Use the browser", docs: "Your documents", make: "Create", file: "Make documents" };
+const kinds: Record<string, string> = { look: "Read files", change: "Change files", delete: "Change files", run: "Run programs", web: "Use the web", browse: "Use the browser", docs: "Your documents", make: "Create", show: "Charts", file: "Make documents" };
 export function ToolsPage() {
   const { status, go } = useApp();
   const mcp = useData<any[]>("mcp", ["mcp", "settings"]), tools = useData<any[]>("tools", ["settings", "create"]);

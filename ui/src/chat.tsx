@@ -1,9 +1,11 @@
 import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DataChart } from "./datachart";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
 import { AgentBar } from "./agents";
 import { Browser } from "./browser";
+import { Canvas, type Piece } from "./canvas";
 import { Offers } from "./tools";
 import { SkillButton, useSkillPick } from "./skills";
 import { Markdown } from "./markdown";
@@ -98,7 +100,8 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
   const code = args?.code ?? args?.command;
   return <div className={`tool ${p.status}`}>
     <div className="row between"><span className="row"><Wrench size={14} />{p.label}{p.online && <span className="tag">Online</span>}</span><small>{state[p.status]}</small></div>
-    {code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{(p.kind === "make" && k === "prompt" && "Description") || names[k] || k}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
+    {p.view ? null : code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{(p.kind === "make" && k === "prompt" && "Description") || names[k] || k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
+    {p.view?.chart && <DataChart c={p.view.chart} />}
     {p.media?.length > 0 && <Shown list={p.media} />}
     {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
@@ -155,6 +158,8 @@ export function ChatPage() {
   const [run, setRun] = useState("");
   const [panel, setPanel] = useState(false);
   const [web, setWeb] = useState(false);
+  const [piece, setPiece] = useState<Piece | null>(null), writing = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const show = (e: Event) => { setPiece((e as CustomEvent).detail); setPanel(false); setWeb(false); }; window.addEventListener("open-piece", show); return () => window.removeEventListener("open-piece", show); }, []);
   const [sending, act] = useAction();
   const stream = useRef<EventSource | null>(null);
   const open = useRef("");
@@ -182,6 +187,7 @@ export function ChatPage() {
 
   useEffect(() => {
     if (open.current === arg && arg) return;
+    setPiece(null);
     open.current = arg;
     stream.current?.close(); setRun("");
     if (!arg) return setChat(null);
@@ -247,7 +253,7 @@ export function ChatPage() {
   // The browser opens beside the chat when a model starts using it, and stays closed if the person closes it.
   const shownFor = useRef("");
   const browsing = !!run && !!window.desktop && path.at(-1)?.parts.some((p: any) => p?.kind === "browse");
-  useEffect(() => { if (browsing && shownFor.current !== run) { shownFor.current = run; setPanel(false); setWeb(true); } }, [browsing, run]);
+  useEffect(() => { if (browsing && shownFor.current !== run) { shownFor.current = run; setPanel(false); setPiece(null); setWeb(true); } }, [browsing, run]);
 
   // Follow the answer unless the person has scrolled up to read.
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
@@ -256,11 +262,11 @@ export function ChatPage() {
 
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
-  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web || piece ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
     <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}<span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
-      {window.desktop && <Icon label="Browser" aria-pressed={web && !(panel && !chat?.agent)} onClick={() => { setWeb((panel && !chat?.agent) || !web); setPanel(false); }}><Globe size={17} /></Icon>}
-      {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon>}</header>
+      {window.desktop && <Icon label="Browser" aria-pressed={web && !(panel && !chat?.agent)} onClick={() => { setWeb((panel && !chat?.agent) || !web); setPanel(false); setPiece(null); }}><Globe size={17} /></Icon>}
+      {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => { setPanel(!panel); setPiece(null); }}><SlidersHorizontal size={17} /></Icon>}</header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
       {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} last={!run && !chat.agent && m.id === chat.leaf} on={on} />)}</div>
         : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
@@ -269,11 +275,11 @@ export function ChatPage() {
       {pick.menu}
       {picked.length > 0 && <div className="files">{picked.map((k) => <span className="chip" key={k.id}><Sparkles size={14} />{k.title}<Icon label={`Don't use ${k.title}`} onClick={() => setPicked(picked.filter((x) => x !== k))}><X size={12} /></Icon></span>)}</div>}
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
-      <textarea rows={1} aria-label="Message" placeholder="Write a message, or / for a skill" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (pick.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
+      <textarea ref={writing} rows={1} aria-label="Message" placeholder="Write a message, or / for a skill" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (pick.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
         <SkillButton all={pick.all} add={addSkill} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
-    {panel && !chat?.agent ? <Options o={options} set={setOptions} close={() => setPanel(false)} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
+    {panel && !chat?.agent ? <Options o={options} set={setOptions} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
   </main>;
 }
