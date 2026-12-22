@@ -3,7 +3,7 @@ import { Client, SSEClientTransport, StreamableHTTPClientTransport, Unauthorized
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
-import { allows, guarded, policy, type Policy } from "./access.ts";
+import { allows, guarded, policy, withPolicy, type Policy } from "./access.ts";
 import { AppError, announce, db, errText, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
 import { splitArgs } from "./engine.ts";
 import { playable, saveMedia, type Media } from "./media.ts";
@@ -17,7 +17,9 @@ export interface Question { title: string; message: string; fields?: any; url?: 
 export interface Reply { action: "accept" | "decline" | "cancel"; values?: any }
 /** What a chat offers to a tool server while one of its tools runs. */
 export interface CallContext { signal: AbortSignal; note?: (text: string) => void; attach?: (m: Media) => void; ask?: (q: Question) => Promise<Reply>; write?: (messages: any[], max: number) => Promise<{ text: string; model: string }> }
-interface Conn { client: Client; tools: any[]; prompts: any[]; resources: any[]; calls: CallContext[]; close: () => Promise<void> }
+/** A call in progress, with the folders its caller may use. */
+interface Call { ctx: CallContext; folders: string[] }
+interface Conn { client: Client; tools: any[]; prompts: any[]; resources: any[]; calls: Call[]; told?: string; close: () => Promise<void> }
 type Problem = { text: string; signIn?: boolean };
 
 const conns = new Map<string, Promise<Conn>>(), ready = new Map<string, Conn>(), problems = new Map<string, Problem>(), notes = new Map<string, string>();
@@ -38,23 +40,27 @@ function checkAddress(target: string) {
 const blocked = (r: Row, p: Policy = policy()) => ((isOnline(r) || r.web) && !p.webAccess ? "web" : isOnline(r) || r.everywhere || p.access === "full" ? "" : "level");
 const need = (r: Row) => (isOnline(r) ? "web" as const : r.everywhere ? "off" as const : "full" as const);
 
-const roots = () => (allows("read") ? policy().accessFolders.map((f) => ({ uri: pathToFileURL(f).href, name: f })) : []);
-function newClient(r: Row, calls: CallContext[]) {
+const folders = () => (allows("read") ? policy().accessFolders : []);
+/** Chats and agents share a server's connection but not their limits, so it learns only the folders that everyone using it right now may use. */
+const shared = (calls: Call[]) => (calls.length ? calls.map((c) => c.folders).reduce((a, b) => a.filter((f) => b.includes(f))) : withPolicy(undefined, folders));
+function newClient(r: Row, calls: Call[]) {
+  // A server doesn't say which call a question belongs to, so with several at work nobody is asked.
+  const asker = () => (calls.length === 1 ? calls[0].ctx : undefined);
   const client = new Client({ name: "LocAI", version: VERSION }, {
     versionNegotiation: { mode: "auto", probe: { timeoutMs: 20000 } },
     capabilities: { roots: { listChanged: true }, sampling: {}, elicitation: { form: {}, url: {} } },
   } as any) as any;
   // Folder names are private, so only programs on this computer learn them.
-  client.setRequestHandler("roots/list", async () => ({ roots: isOnline(r) ? [] : roots() }));
+  client.setRequestHandler("roots/list", async () => ({ roots: isOnline(r) ? [] : shared(calls).map((f) => ({ uri: pathToFileURL(f).href, name: f })) }));
   client.setRequestHandler("elicitation/create", async ({ params: q }: any) => {
-    const ask = calls.at(-1)?.ask;
+    const ask = asker()?.ask;
     if (!ask) return { action: "decline" };
     if (q.mode === "url" && !/^https:\/\//.test(q.url)) return { action: "decline" };
     const a = await ask({ title: `${r.name} asks`, message: String(q.message || ""), ...(q.mode === "url" ? { url: q.url } : { fields: q.requestedSchema }) });
     return a.action === "accept" && q.mode !== "url" ? { action: "accept", content: a.values || {} } : { action: a.action };
   });
   client.setRequestHandler("sampling/createMessage", async ({ params: q }: any) => {
-    const c = calls.at(-1);
+    const c = asker();
     if (!c?.ask || !c.write) throw new Error("There is no chat to answer this.");
     const said = (x: any) => [x].flat().map((y: any) => (y.type === "text" ? y.text : `[${y.type}]`)).join("\n");
     const messages = [...(q.systemPrompt ? [{ role: "system", content: q.systemPrompt }] : []), ...q.messages.map((m: any) => ({ role: m.role, content: said(m.content) }))];
@@ -83,7 +89,7 @@ async function learn(c: Conn) {
 }
 
 async function open(r: Row, auth?: SignIn): Promise<Conn> {
-  const extra = JSON.parse(secretGet(`mcp:${r.id}`) || "{}") as Record<string, string>, calls: CallContext[] = [];
+  const extra = JSON.parse(secretGet(`mcp:${r.id}`) || "{}") as Record<string, string>, calls: Call[] = [];
   const said: string[] = [];
   let client = newClient(r, calls);
   try {
@@ -196,7 +202,10 @@ export async function callMcp(id: string, name: string, args: any, ctx: CallCont
   if (why) throw new AppError(why === "web" ? "The user has web access turned off, so online tool servers can't be used." : `${r.name} runs on this computer and needs whole computer access, which the user hasn't given.`);
   return guarded(need(r), ctx.signal, async (signal) => {
     const c = await connect(r), x = c.client as any;
-    c.calls.push(ctx);
+    const mine: Call = { ctx, folders: folders() };
+    c.calls.push(mine);
+    const now = JSON.stringify(shared(c.calls));
+    if (!isOnline(r) && (c.told ?? "") !== now) { c.told = now; await x.sendRootsListChanged?.().catch(() => {}); }
     try {
       if (id === "*") {
         if (name === "list_resources") return c.resources.map((q) => `${q.title || q.name}: ${q.uri}${q.description ? `\n  ${q.description}` : ""}`).join("\n") || "Nothing is offered right now.";
@@ -211,7 +220,7 @@ export async function callMcp(id: string, name: string, args: any, ctx: CallCont
     } catch (e) {
       if (e instanceof UnauthorizedError) { await drop(r.id); problems.set(r.id, { text: "Your sign-in has ended. Sign in again.", signIn: true }); announce("mcp"); throw new AppError(`The user needs to sign in to ${r.name} again on the Tools page.`); }
       throw e;
-    } finally { c.calls.splice(c.calls.indexOf(ctx), 1); }
+    } finally { c.calls.splice(c.calls.indexOf(mine), 1); }
   });
 }
 
