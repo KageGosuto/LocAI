@@ -46,7 +46,9 @@ export const screenTools: ToolSpec[] = [
 
 let hands: Hands | null = null;
 /** The one answer that has the screen now. Two at once would type into each other's windows. */
-type Mine = { run: string; chat: string; win: Win | null; items: Item[]; shot: Shot | null };
+type Mine = { run: string; chat: string; win: Win | null; items: Item[]; shot: Shot | null; menu: Menu | null };
+/** The clicks that opened the menu or list which is open now, and what the window showed before them. */
+type Menu = { win: string; clicks: Item[]; base: Item[] };
 let mine = null as Mine | null;
 /** What the last answer saw, so that the numbers in it still count when its chat goes on. */
 let before = null as Mine | null;
@@ -84,6 +86,13 @@ export function again(items: Item[], old: Item): Item | undefined {
   return items.filter((i) => like(i, old)).sort((a, b) => Math.hypot(a.x - old.x, a.y - old.y) - Math.hypot(b.x - old.x, b.y - old.y))[0];
 }
 const under = (items: Item[], x: number, y: number) => items.filter((i) => useful.has(i.kind) && x >= i.x && y >= i.y && x <= i.x + i.w && y <= i.y + i.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+const opens = new Set(["menu item", "choice"]), inside = new Set(["menu item", "item", "option"]);
+/** Remembers what opened a menu. It closes when LocAI comes forward with a question, and has to be opened again after the answer. */
+export function opened(was: Menu | null, win: string, thing: Item | undefined, old: Item[], now: Item[]): Menu | null {
+  if (!thing || !opens.has(thing.kind) || soundsReal(thing.name) || !now.some((i) => inside.has(i.kind) && !old.some((o) => like(o, i)))) return null;
+  const more = was?.win === win && !was.base.some((i) => like(i, thing)) ? was : { win, clicks: [], base: old };
+  return { ...more, clicks: [...more.clicks, thing] };
+}
 const middle = (i: Item) => [Math.round(i.x + i.w / 2), Math.round(i.y + i.h / 2)] as const;
 
 const named: Record<string, string> = { ctrl: "Control", control: "Control", strg: "Control", alt: "Alt", option: "Alt", shift: "Shift", win: "Meta", windows: "Meta", meta: "Meta", cmd: "Meta", super: "Meta", enter: "Enter", return: "Enter", esc: "Escape", escape: "Escape", tab: "Tab", space: " ", backspace: "Backspace", delete: "Delete", del: "Delete", insert: "Insert", home: "Home", end: "End", pageup: "PageUp", pagedown: "PageDown", up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", arrowup: "ArrowUp", arrowdown: "ArrowDown", arrowleft: "ArrowLeft", arrowright: "ArrowRight" };
@@ -103,18 +112,27 @@ async function pick(h: Hands, title?: unknown): Promise<{ win: Win; others: Win[
 function take(ctx: ToolContext, h: Hands) {
   const run = ctx.run || "";
   if (mine && mine.run !== run) throw new AppError("Another chat or agent is using the screen now. Try again later.");
-  if (!mine) { mine = { win: null, items: [], shot: null, ...(before?.chat === ctx.chat ? before : {}), run, chat: ctx.chat }; h.begin(ctx.who || "A model", () => ctx.stop?.()); }
+  if (!mine) { mine = { win: null, items: [], shot: null, menu: null, ...(before?.chat === ctx.chat ? before : {}), run, chat: ctx.chat }; h.begin(ctx.who || "A model", () => ctx.stop?.()); }
   return mine;
 }
 const whole = (v: unknown) => { const n = Number(String(v ?? "").replace(/[^\d.-]/g, "")); return v === undefined || v === null || v === "" || !Number.isFinite(n) ? undefined : n; };
 
 /** What a click or an entry is aimed at, in the window as it is right now. */
-async function aim(h: Hands, me: Mine, a: any): Promise<{ thing?: Item; at: readonly [number, number] }> {
+async function aim(h: Hands, me: Mine, a: any, press = false): Promise<{ thing?: Item; at: readonly [number, number] }> {
   const ref = whole(a.ref), x = whole(a.x), y = whole(a.y);
   if (ref !== undefined) {
     const old = me.items[ref - 1];
     if (!old || !useful.has(old.kind)) throw new AppError(`Nothing in the window has the number ${ref}. Use screen_look to see it again.`);
-    const now = again(await h.read(me.win!.id), old);
+    let now = again(await h.read(me.win!.id), old);
+    if (!now && me.menu?.win === me.win!.id && inside.has(old.kind)) {
+      if (!press) return { thing: old, at: middle(old) };
+      for (const c of me.menu.clicks) {
+        const step = again(await h.read(me.win!.id), c);
+        if (!step) break;
+        await h.click(me.win!.id, ...middle(step), "left", 1); await sleep(500);
+      }
+      now = again(await h.read(me.win!.id), old);
+    }
     if (!now) throw new AppError(`"${clean(old.name) || old.kind}" isn't in the window any more. Use screen_look to see it again.`);
     return { thing: now, at: middle(now) };
   }
@@ -181,24 +199,29 @@ export async function runScreen(name: string, a: any, ctx: ToolContext, plan: Pl
     }
     return report(ctx, h, me, had ? "It was open already and is in front now." : "It was started.");
   }
-  const id = me.win!.id;
+  const id = me.win!.id, old = me.items;
+  let pressed: Item | undefined;
   if (name === "screen_scroll") {
     const items = await h.read(id), t = whole(a.ref) ? (await aim(h, me, a)).thing! : items.filter((i) => i.w * i.h > 0).sort((p, q) => q.w * q.h - p.w * p.h)[0];
     if (!t) throw new AppError("There is nothing to scroll in this window.");
     await h.wheel(id, ...middle(t), a.to === "up" ? -600 : 600);
   } else if (name === "screen_key") await h.keys(id, readKeys(a.keys));
   else {
-    const to = name === "screen_click" || whole(a.ref) !== undefined ? await aim(h, me, a) : undefined;
+    const to = name === "screen_click" || whole(a.ref) !== undefined ? await aim(h, me, a, true) : undefined;
     // The window could have changed while the person was reading the question.
     if (name === "screen_click" && (plan.was ? !to!.thing || !like(plan.was, to!.thing) : !!to!.thing)) throw new AppError("The window changed before this could be done, so nothing was clicked. Use screen_look to see it again.");
     if (to) await h.click(id, ...to.at, a.button === "right" ? "right" : "left", name === "screen_click" && a.double === true ? 2 : 1);
+    if (name === "screen_click" && a.button !== "right") pressed = to!.thing;
     if (name === "screen_type") {
       if (to) await sleep(150);
-      if (a.replace === true) await h.keys(id, ["Control", "a"]);
+      // Many older programs don't know Ctrl+A in a text box.
+      if (a.replace === true) { await h.keys(id, ["Control", "End"]); await h.keys(id, ["Control", "Shift", "Home"]); }
       await h.type(id, a.text);
       if (a.enter === true) await h.keys(id, ["Enter"]);
     }
   }
   await sleep(700);
-  return report(ctx, h, me);
+  const text = await report(ctx, h, me);
+  me.menu = opened(me.menu, id, pressed, old, me.items);
+  return text;
 }

@@ -26,7 +26,7 @@ const hands = {
   picture: async () => ({ data: Buffer.from("x"), mime: "image/jpeg", x: 0, y: 0, w: 400, h: 600 }),
   click: async (id, _x, y) => { const t = rows(id)[Math.floor(y / 30)]; focus = t?.key || null; caret = false; t?.press?.(); },
   type: async (_id, t) => { if (!focus) return; state[focus] = caret ? t : state[focus] + t; caret = false; },
-  keys: async (_id, k) => { const all = k.join("+"); if (/^Control\+a$/i.test(all)) caret = true; else if (focus && all === "Enter") state[focus] += "\n"; else if (focus && /^(Backspace|Delete)$/.test(all)) { state[focus] = caret ? "" : state[focus].slice(0, -1); caret = false; } },
+  keys: async (_id, k) => { const all = k.join("+"); if (/^Control\+(a|Shift\+Home)$/i.test(all)) caret = true; else if (focus && all === "Enter") state[focus] += "\n"; else if (focus && /^(Backspace|Delete)$/.test(all)) { state[focus] = caret ? "" : state[focus].slice(0, -1); caret = false; } },
   wheel: async () => {},
 };
 start("stock");

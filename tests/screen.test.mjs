@@ -86,7 +86,7 @@ test("a yes for the whole answer covers ordinary steps, but not sending, Enter o
   const r = await use([call("screen_look"), call("screen_click", { ref: 4 }), call("screen_type", { ref: 2, text: "Hi", replace: true }), call("screen_click", { ref: 5 }), call("screen_type", { ref: 2, text: "x", enter: true }), call("screen_type", { ref: 2, text: "a\nb" }), call("screen_key", { keys: "enter" }), call("screen_type", { ref: 3, text: "pw" }), call("screen_key", { keys: "ctrl+b" })], { rest: true });
   assert.deepEqual(r.map((p) => p.status), Array(9).fill("done"), r.map((p) => p.result).join("\n"));
   assert.deepEqual(r.asked.map((p) => p.label), ['Click "Bold"', 'Click "Send"', 'Type in "Subject" and press Enter', 'Type in "Subject"', "Press enter", 'Type in "Password"']);
-  assert.ok(log.join("|").includes("keys Control+a|type 1 Hi"));
+  assert.ok(log.join("|").includes("keys Control+End|keys Control+Shift+Home|type 1 Hi"));
 });
 test("never asks when the person chose that", async () => {
   const r = await use([call("screen_look"), call("screen_click", { ref: 5 })], { set: { accessAsk: "never" } });
@@ -112,6 +112,20 @@ test("the numbers still count in the next message of the same chat, and in no ot
   await use(call("screen_look"));
   const [other] = await use(call("screen_click", { ref: 4 }));
   assert.match(other.result, /has the number 4/);
+});
+test("a menu that closed for the question is opened again", async () => {
+  const menu = [item("menu item", "File", 0, 200), item("menu item", "Rename", 0, 220), item("menu item", "Delete all", 0, 240)], real = hands.click;
+  const shut = () => { things[2] = menu.slice(0, 1); };
+  hands.click = async (id, x, y, b, n) => { await real(id, x, y, b, n); if (id === "2") { if (y === 210) things[2] = menu; else shut(); } };
+  try {
+    const look = call("screen_look", { window: "Accounts" });
+    await use(call("screen_look"));
+    things[2] = menu.slice(0, 1); log = [];
+    const next = await use([look, call("screen_click", { ref: 1 }), call("screen_click", { ref: 2 })], { fresh: false, during: async () => shut() });
+    assert.deepEqual(next.map((p) => p.status), ["done", "done", "done"], next.map((p) => p.result).join("\n"));
+    assert.deepEqual(next.asked.map((p) => p.label), ['Click "File"', 'Click "Rename"']);
+    assert.deepEqual(log.filter((l) => l.startsWith("click")), ["click 2 40,210 left 1", "click 2 40,210 left 1", "click 2 40,230 left 1"]);
+  } finally { hands.click = real; }
 });
 test("only with the whole computer and its own switch", async () => {
   for (const set of [{ screenAccess: false }, { access: "edit", accessFolders: [root] }, { access: "off" }]) {
