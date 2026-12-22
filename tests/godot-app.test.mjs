@@ -112,8 +112,11 @@ it("the page makes, plays and exports a game", async () => {
   await win.getByRole("tab", { name: "Play" }).click(); await win.locator("iframe.play").waitFor({ timeout: 40000 });
   await new Promise((ok) => setTimeout(ok, 3500)); await shot("play");
   assert.equal(await win.locator(".said").count(), 0, await win.locator(".said pre").textContent().catch(() => ""));
+  // Leaving the Play tab ends the game. Without a graphics card a 3D game takes the whole processor.
+  const begun = Date.now(); await win.getByRole("tab", { name: "Editor" }).click(); await win.locator("iframe.play").waitFor({ state: "detached" });
   await win.getByRole("button", { name: "Export" }).click(); await win.getByRole("button", { name: "For the web" }).click();
-  await until(async () => (await godot()).jobs.find((j) => j.status === "done"), "the export", 60000);
+  await until(async () => { const [j] = (await godot()).jobs; if (j && j.status !== "running" && j.status !== "done") throw new Error(`The export ended as ${j.status}. ${j.error}`); return j?.status === "done"; }, "the export", 60000).catch(async (e) => { const [j] = (await godot()).jobs; throw new Error(`${e.message}. ${JSON.stringify(j && await api("GET", `jobs/${j.id}`))}`); });
+  console.log(`The export took ${Date.now() - begun} ms.`);
   await win.getByRole("button", { name: "All games" }).click(); await win.getByText("Tide for the web").waitFor(); await shot("games");
 });
 it("closing Godot from the page ends it", async () => { await api("POST", "godot/close"); assert.equal((await godot()).state.running, false); });
