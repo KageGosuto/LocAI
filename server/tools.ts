@@ -9,6 +9,8 @@ import { allowedPath, allows, guarded, policy, type Level } from "./access.ts";
 import { browseTools, runBrowse, type Plan } from "./browse-tools.ts";
 import { browserReady } from "./browser.ts";
 import { AppError, dir, errText, isWin, settings } from "./core.ts";
+import { cardTool, makeCards, type DeckView } from "./cards.ts";
+import { makeSolid, solidTool, type SolidView } from "./solid.ts";
 import { chartTools, readChart, type Chart } from "./charts.ts";
 import * as files from "./files.ts";
 import { runLines } from "./jobs.ts";
@@ -21,7 +23,7 @@ import { canRunSafely, runSafely, safeTool } from "./sandbox.ts";
 import { openSkill } from "./skills.ts";
 
 /** Something the chat draws itself. */
-export type View = { chart: Chart };
+export type View = { chart?: Chart; deck?: DeckView; solid?: SolidView };
 type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "mcp" | "find" | "agent" | "skill" | "file" | "make" | "show" | "note";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean;
   /** The tool is offered only once the chat mentions something like this. */
@@ -47,6 +49,8 @@ const builtin: ToolSpec[] = [
   tool("search_documents", "Search documents", "docs", "Search the documents the user attached to this chat.", { query: str("Keywords to look for") }),
   ...officeTools,
   ...chartTools,
+  cardTool,
+  solidTool,
   safeTool,
   saveTool,
   ...browseTools,
@@ -199,6 +203,8 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   if (t.server && policy().mcp === false) throw new AppError("The user has tool servers turned off for this agent.");
   if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx));
   if (t.name === "create_chart") { const chart = readChart(args); ctx.view?.({ chart }); return `The chart is drawn and the user can already see it: ${chart.type}, ${chart.labels.length} ${chart.labels.length === 1 ? "row" : "rows"}, ${chart.series.map((s) => s.name).join(", ")}. Don't draw it again. Say in a sentence or two what it shows.`; }
+  if (t.name === "make_cards") { const { already, ...deck } = makeCards(args); ctx.view?.({ deck }); return `${deck.added} ${deck.added === 1 ? "card is" : "cards are"} in the deck "${deck.name}" on the Study page.${already ? ` ${already} were there already.` : ""} The user sees a button to start practising.`; }
+  if (t.name === "create_3d_model") { const { solid, text } = await makeSolid(args); ctx.view?.({ solid }); return text; }
   if (t.name === "run_code") return runSafely(args, ctx);
   if (t.kind === "make") return runMake(t.name, args, ctx);
   if (t.kind === "browse") return guarded("browser", ctx.signal, (s) => runBrowse(t.name, args, { ...ctx, signal: s }, ctx.plan!));

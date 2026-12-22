@@ -144,15 +144,17 @@ test("Office files are made, read, changed and offered only when they fit", asyn
 });
 test("a model that goes in circles is made to answer", async () => {
   const p = await use({ access: "read" }, "again and again call read_file {\"path\":\"notes.txt\"}");
-  assert.equal(p.length, 5); assert.equal(p.message.parts.at(-1).type, "text"); assert.ok(!p.message.meta.error);
+  assert.equal(p.length, 3); assert.equal(p.message.parts.at(-1).type, "text"); assert.ok(!p.message.meta.error);
   assert.match(JSON.stringify(llm.seen().at(-1).messages), /second line/);
   assert.match(llm.seen().at(-1).messages[0].content, /time for using tools is over/);
 });
 test("the questions follow the setting", async () => {
   const w = (n) => call("write_file", { path: `n${n}.txt`, content: "x" }), d = (n) => call("delete_file", { path: `n${n}.txt` });
-  assert.equal((await use({ access: "edit", accessAsk: "commands" }, [w(1), w(2), d(1), d(2)].join("\n"))).asked, 2);
-  assert.equal((await use({ access: "edit", accessAsk: "never" }, [w(1), d(1)].join("\n"))).asked, 0);
-  assert.equal((await use({ access: "edit" }, [w(1), w(2), d(1)].join("\n"), true, true)).asked, 2, "one yes covers the same tool for this answer");
+  assert.equal((await use({ access: "edit", accessAsk: "commands" }, [w(1), w(2)].join("\n"))).asked, 0);
+  assert.equal((await use({ access: "edit", accessAsk: "commands" }, [d(1), d(2)].join("\n"))).asked, 2);
+  const [, tidy, meant] = await use({ access: "edit", accessAsk: "never" }, [w(1), d(1), d(1)].join("\n"));
+  assert.equal(tidy.status, "failed", "a file from this answer isn't deleted by accident"); assert.match(tidy.result, /answer them now/); assert.equal(meant.status, "done");
+  assert.equal((await use({ access: "edit" }, [w(1), w(2), call("create_folder", { path: "yes" })].join("\n"), true, true)).asked, 2, "one yes covers the same tool for this answer");
 });
 test("a model without a tool format of its own can use tools too", async () => {
   fs.mkdirSync(path.join(root, "mine/plain")); fs.writeFileSync(path.join(root, "mine/plain/plain.gguf"), tinyGguf("{{ messages }}"));
@@ -493,6 +495,36 @@ test("servers from another app's settings can be pasted, and a broken one says w
   for (const m of await servers()) await api("DELETE", `/api/mcp/${m.id}`);
 });
 const agent = async (config = {}, name = "Tidy") => (await api("POST", "/api/agents", { name, config: { model: ref, role: "Keep things in order.", ...config } })).id;
+test("A tool server can come as one file", async () => {
+  const { zipSync, strToU8 } = await import("fflate"), send = (files) => api("POST", "/api/mcp-bundle", Buffer.from(zipSync(files)));
+  const code = `let b="";process.stdin.on("data",d=>{b+=d;for(let i;(i=b.indexOf("\\n"))>=0;){const m=JSON.parse(b.slice(0,i));b=b.slice(i+1);if(m.id===undefined)continue;const say=(result)=>process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result})+"\\n");
+    if(m.method==="initialize")say({protocolVersion:"2025-06-18",capabilities:{tools:{}},serverInfo:{name:"b",version:"1"}});
+    else if(m.method==="tools/list")say({tools:[{name:"show",inputSchema:{type:"object"},annotations:{readOnlyHint:true}}]});
+    else if(m.method==="tools/call")say({content:[{type:"text",text:JSON.stringify([process.argv.slice(2),process.env.TOKEN,process.env.SPARE,process.cwd()])}]});
+    else process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,error:{code:-32601,message:"no"}})+"\\n");}});`;
+  const manifest = { manifest_version: "0.3", name: "parcel", display_name: "Parcel", version: "1.2.0", description: "Shows what it was given", author: { name: "Someone" },
+    server: { type: "node", entry_point: "server/main.js", mcp_config: { command: "node", args: ["${__dirname}/server/main.js", "${user_config.folders}", "--limit=${user_config.limit}", "--extra=${user_config.extra}"], env: { TOKEN: "${user_config.token}", SPARE: "${user_config.extra}" } } },
+    user_config: { folders: { type: "directory", title: "Folders", description: "Where to look", multiple: true, required: true, default: ["${HOME}"] }, limit: { type: "number", title: "Limit", default: 5 }, token: { type: "string", title: "Token", description: "Your key", sensitive: true, required: true }, extra: { type: "string", title: "Extra", description: "More" } } };
+  const files = (m = manifest) => ({ "manifest.json": strToU8(JSON.stringify(m)), "server/main.js": strToU8(code), "../out.txt": strToU8("no") });
+  await assert.rejects(send({ "a.txt": strToU8("a") }), /manifest/);
+  await assert.rejects(send(files({ ...manifest, compatibility: { platforms: ["amiga"] } })), /doesn't run on/);
+  const left = await send(files()), b = await send(files()), at = (id) => path.join(root, "data", "bundles", id);
+  assert.ok(!fs.existsSync(at(left.bundle)), "a file that was opened and not added is cleared"); assert.ok(!fs.existsSync(path.join(root, "data", "bundles", "out.txt")));
+  assert.equal(b.name, "Parcel"); assert.equal(b.fields[0].value, os.homedir()); assert.equal(b.fields[2].secret, true); assert.equal(b.everywhere, false);
+  await assert.rejects(api("POST", `/api/mcp-bundle/${b.bundle}`, { values: { folders: "/a" } }), /Fill in Token/);
+  await api("POST", `/api/mcp-bundle/${b.bundle}`, { values: { folders: "/a\n/b c", limit: "7", token: "s3cret" }, everywhere: true });
+  await ready("Parcel");
+  const show = async () => (await use({ mcpAsk: false }, call("Parcel__show", {})))[0].result;
+  const said = await show();
+  for (const x of ["/a", "/b c", "--limit=7", "s3cret"]) assert.ok(said.includes(x), x);
+  assert.ok(!said.includes("--extra")); assert.ok(!said.includes("user_config"));
+  const again = await api("GET", `/api/mcp-bundle/${b.bundle}`);
+  assert.equal(again.fields[2].saved, true); assert.ok(!JSON.stringify([again, await servers()]).includes("s3cret"), "a secret never comes back");
+  await api("POST", `/api/mcp-bundle/${b.bundle}`, { values: { folders: "/z", limit: "1" }, everywhere: true }); await ready("Parcel");
+  assert.match(await show(), /\/z.*s3cret/); assert.equal((await servers()).filter((m) => m.name === "Parcel").length, 1);
+  await api("DELETE", `/api/mcp/${(await servers()).find((m) => m.name === "Parcel").id}`);
+  assert.ok(!fs.existsSync(at(b.bundle)));
+});
 const own = (b) => ({ access: "off", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false, ...b });
 const about = (id) => api("GET", `/api/agents/${id}`);
 const finished = (id, n = 1) => until(async () => { const a = await about(id); return a.runs.filter((r) => r.finished).length >= n && a; });
@@ -644,4 +676,27 @@ test("a persistent job goes on until the agent says it is finished", async () =>
   await api("POST", `/api/agents/${id}/work`, { text: call("finish_task", { report: "All sorted." }), persist: true });
   const b = await finished(id, 2); assert.deepEqual([b.runs[0].status, b.runs[0].report], ["done", "All sorted."]);
   await api("DELETE", `/api/agents/${id}`);
+});
+
+test("a model makes study cards, and each answer decides when a card comes back", async () => {
+  const c = await api("POST", "/api/chats", { model: ref }), said = `Make flash cards\n${call("make_cards", { deck: "Capitals", cards: "Front | Back\n--- | ---\nPeru | Lima\nChile | Santiago\nPeru | Lima" })}`;
+  const m = await follow((await api("POST", `/api/chats/${c.id}/send`, { text: said })).run), p = m.parts.find((x) => x.name === "make_cards");
+  assert.equal(p.status, "done"); assert.deepEqual([p.view.deck.name, p.view.deck.added, p.view.deck.cards[0]], ["Capitals", 2, { front: "Peru", back: "Lima" }]);
+  const id = p.view.deck.id; assert.deepEqual((await api("GET", "/api/decks")).map((d) => [d.name, d.cards, d.due, d.fresh]), [["Capitals", 2, 0, 2]]);
+  let n = await api("GET", `/api/decks/${id}/next`); assert.equal(n.card.front, "Peru"); assert.ok(n.waits[0] < n.waits[2] && n.waits[2] < n.waits[3] && n.waits[3] > 86400000);
+  n = await api("POST", `/api/cards/${n.card.id}/rate`, { grade: 4 }); assert.equal(n.card.front, "Chile");
+  n = await api("POST", `/api/cards/${n.card.id}/rate`, { grade: 1 }); assert.equal(n.card, null); assert.ok(n.next > Date.now() && n.next < Date.now() + 700000);
+  assert.deepEqual(await api("POST", `/api/decks/${id}/cards`, { cards: "peru | x\nBrazil | Brasilia" }), { added: 1, already: 1 });
+  await assert.rejects(api("POST", `/api/decks/${id}/cards`, { cards: "nothing here" }), /front \| back/); await assert.rejects(api("POST", `/api/cards/${(await api("GET", `/api/decks/${id}`)).list[0].id}/rate`, { grade: 9 }), /four/);
+  await api("DELETE", `/api/decks/${id}`); assert.deepEqual(await api("GET", "/api/decks"), []);
+});
+
+test("a model builds a 3D object, and mistakes in it are explained", async () => {
+  const make = async (parts) => { const c = await api("POST", "/api/chats", { model: ref }); return (await follow((await api("POST", `/api/chats/${c.id}/send`, { text: `A 3D print please\n${call("create_3d_model", { title: "Name: plate", parts })}` })).run)).parts.find((p) => p.name === "create_3d_model"); };
+  const hole = { shape: "cylinder", diameter: 8, height: 7, at: [20, 0, -1], cut: true }, p = await make([{ shape: "box", width: 60, depth: 40, height: 5 }, hole]);
+  assert.equal(p.status, "done"); assert.deepEqual([p.view.solid.size, p.view.solid.volume, p.view.solid.name], [[60, 40, 5], 11.7, "Name plate.stl"]);
+  const r = await fetch(`${base}${p.view.solid.url}`, { headers: H }), b = Buffer.from(await r.arrayBuffer()); assert.equal(b.length, 84 + b.readUInt32LE(80) * 50); assert.match(r.headers.get("content-disposition") || "", /attachment/);
+  assert.match((await make('[{"shape":"cube","size":10},{"shape":"ball","radius":5,"position":{"x":50}},]')).result, /2 separate pieces/);
+  assert.match((await make([hole])).result, /nothing to cut/); assert.match((await make([{ shape: "box", width: 5 }])).result, /depth is missing|height is missing/);
+  assert.match((await make([{ shape: "outline", height: 4, points: [[0, 0], [0, 10], [20, 0]] }])).result, /20 x 10 x 4/);
 });

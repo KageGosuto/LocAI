@@ -36,6 +36,7 @@ const call = (name, args) => `call ${name} ${JSON.stringify(args)}`;
 const offered = () => (llm.seen().at(-1).tools || []).map((x) => x.function.name).filter((n) => n !== "use_skill").sort();
 
 before(async () => {
+  process.env.LOCAI_HELD = "1";
   for (const m of t.makers) for (const f of m.files) { const p = path.join(root, "hub", f.repo, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(50000, f.path.length)])); }
   const near = path.join(root, "hub/Qwen/Qwen3-Embedding-0.6B-GGUF"); fs.mkdirSync(near, { recursive: true }); fs.writeFileSync(path.join(near, "Qwen3-Embedding-0.6B-Q8_0.gguf"), tinyGguf());
   hub = await mockHub(path.join(root, "hub"));

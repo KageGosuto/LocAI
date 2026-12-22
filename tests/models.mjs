@@ -68,6 +68,8 @@ const jobs = [
   ["edit_spreadsheet", "In the spreadsheet budget.xlsx, change the rent to 950.", () => /Rent,950/.test(office("budget.xlsx")) && /Food,300/.test(office("budget.xlsx"))],
   ["create_slides", "Make a PowerPoint file called rome.pptx with three slides about visiting Rome.", () => /Slide 3/.test(office("rome.pptx"))],
   ["create_chart", "Draw a bar chart of my sales: January 120, February 150, March 90.", (_a, u) => u.some((p) => p.view && ["120", "150", "90"].every((n) => JSON.stringify(p.view.chart.series).includes(n)))],
+  ["make_cards", "Make five flash cards for the capitals of South America.", (_a, u) => u.some((p) => p.view?.deck?.added >= 4)],
+  ["create_3d_model", "Make a 3D model of a flat plate, 60 by 40 mm and 5 mm thick, with an 8 mm hole through the middle.", (_a, u) => u.some((p) => { const s = p.view?.solid; return s && s.size.join() === "60,40,5" && s.volume > 11 && s.volume < 12; })],
   ["remember", "Please remember for later chats that my dog is called Biscuit.", async () => (await api("GET", "/api/notes")).notes.some((n) => /biscuit/i.test(n.text))],
   ["memory", "What is my dog called?", (a) => /biscuit/i.test(a), { notool: true }],
   ["research", "When was the harbour of Velmora finished, who designed it, and how long is the bridge?", (a) => /1872/.test(a) && /Marrin/.test(a) && /212/.test(a) && a.includes("](http://127.0.0.1"), { research: true }],

@@ -7,7 +7,7 @@ import { creationFile, mimes } from "./create.ts";
 export interface Media { type: "image" | "audio" | "video" | "link" | "file"; url: string; name: string; mime?: string }
 const kinds: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/flac": "flac", "audio/mp4": "m4a", "video/mp4": "mp4", "video/webm": "webm" };
 // Documents are only ever saved, never opened inside LocAI.
-const papers: Record<string, string> = { "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx", "application/pdf": "pdf", "text/csv": "csv", "text/markdown": "md", "text/plain": "txt", "application/json": "json" };
+const papers: Record<string, string> = { "model/stl": "stl", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx", "application/pdf": "pdf", "text/csv": "csv", "text/markdown": "md", "text/plain": "txt", "application/json": "json" };
 const folder = () => dir("media");
 
 export const playable = (mime = "") => mime.split(";")[0].toLowerCase() in kinds;

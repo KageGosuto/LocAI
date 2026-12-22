@@ -1,4 +1,5 @@
 // Chats are trees of messages. An answer is produced by a run, which keeps going if the window closes.
+import path from "node:path";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
@@ -7,7 +8,7 @@ import { extractText, searchDocuments } from "./knowledge.ts";
 import { findModel } from "./models.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type StreamResult, type ToolCall } from "./llm.ts";
 import { research } from "./research.ts";
-import { parseArgs, pickTool } from "./toolcalls.ts";
+import { mendArgs, parseArgs, pickTool } from "./toolcalls.ts";
 import { startsFromFile } from "./maketools.ts";
 import { copiesFiles } from "./sandbox.ts";
 import { asDataUrl, dropMedia, mediaFile, saveMedia, type Media } from "./media.ts";
@@ -414,7 +415,13 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
         part.text += text;
         emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
       };
-      const sent = () => toWire([...past, answer], vision, squeeze, tools.some((t) => t.function.name === "run_code"));
+      const sent = () => {
+        const out = toWire([...past, answer], vision, squeeze, tools.some((t) => t.function.name === "run_code"));
+        // Some small models call one tool after another for as long as they have any, and undo their own work on the way.
+        const end = out.findLast((m) => m.role === "tool");
+        if (end && !host && tools.length && answer.parts.some((p) => p.type === "tool" && p.status === "done")) end.content += "\n\n[LocAI: if this gives the user what they asked for, answer them now and call no more tools. If a step is left, do that step.]";
+        return out;
+      };
       const ask = () => stream(
         { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...joinUsers(squeeze > 2 ? leaveOut(sent(), squeeze > 3 ? 4 : 12) : sent())], tools, sampling: o.sampling, thinking: o.thinking, load: { contextSize: o.contextSize, gpuLayers: o.gpuLayers }, signal: run.ctl.signal },
         (d) => { if (d.reasoning) push("reasoning", d.reasoning); if (d.text) push("text", d.text); },
@@ -462,7 +469,9 @@ function whatIsKnown(msgs: Message[], files: boolean, before: string[] = []): Kn
 function circles(answer: Message) {
   const calls = answer.parts.filter((p) => p.type === "tool"), seen = new Set<string>();
   const again = calls.filter((p) => { const k = `${p.name} ${p.args} ${p.result}`, had = seen.has(k); seen.add(k); return had && p.kind !== "browse"; }).length;
-  return again >= 4 || (calls.length >= 6 && calls.slice(-6).every((p) => p.status === "failed"));
+  // A page can be read again for a good reason, but not six times in a row with nothing new. Elsewhere three times is plenty.
+  const most = calls.at(-1)?.kind === "browse" ? 6 : 3, end = calls.slice(-most), stuck = end.length === most && end.every((p) => p.name === end[0].name && p.args === end[0].args && p.result === end[0].result);
+  return stuck || again >= 4 || (calls.length >= 6 && calls.slice(-6).every((p) => p.status === "failed"));
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
@@ -478,11 +487,14 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
   const show = () => emit(run, { type: "part", index, part: { ...p } });
   try {
     if (!t) throw new AppError(`There is no tool called ${c.name}. Available: ${narrow(specs, run.opened).map((s) => s.name).join(", ")}.`);
-    const args = parseArgs(c.args);
+    const args = t.server ? parseArgs(c.args) : mendArgs(parseArgs(c.args), t.parameters);
     p.args = JSON.stringify(args);
     // A small model can get stuck on a call that fails, so the third time it is told to move on.
     const again = answer.parts.filter((x) => x !== p && x.type === "tool" && x.name === p.name && x.args === p.args && x.status === "failed").length;
     if (again >= 2) throw new AppError("This exact call has failed twice already, so it wasn't tried again. Use another tool, change the details, or tell the user what went wrong.");
+    // Now and then a small model tidies away the very file it was asked to make.
+    const own = t.name === "delete_file" ? path.basename(String(args.path || "").replace(/\\/g, "/")) : "";
+    if (own && answer.parts.some((x) => x !== p && x.type === "tool" && x.status === "done" && (x.kind === "change" || x.kind === "file") && x.args.includes(own)) && !answer.parts.some((x) => x !== p && x.type === "tool" && x.name === "delete_file" && x.args === p.args)) throw new AppError("You made or changed this file a moment ago for the user, so it wasn't deleted. If the user did ask you to delete it, call this again. Otherwise answer them now.");
     let detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
     // Nobody may be there to hand the browser back to an agent, so it stops waiting after a while.
     const gone = new AbortController(), alive = host ? AbortSignal.any([run.ctl.signal, gone.signal]) : run.ctl.signal;
