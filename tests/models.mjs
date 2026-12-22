@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { makeExcel, readOffice, startServer } from "../dist-test/testing.mjs";
 
-const [name, ...more] = process.argv.slice(2), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-models-"))), files = path.join(root, "Papers");
+const [name, ...more] = process.argv.slice(2).join(" ").split(/\s+/), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-models-"))), files = path.join(root, "Papers");
 const s = await startServer({ dataDir: process.env.LOCAI_DATA || path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`, H = { cookie: "locai=tok" };
 const api = async (m, p, b) => { const raw = b instanceof Buffer, r = await fetch(base + p, { method: m, headers: { ...H, ...(b && !raw ? { "content-type": "application/json" } : {}) }, body: raw ? b : b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(`${p}: ${j.error}`); return j; };
 const until = async (f, min, what) => { for (const t = Date.now(); Date.now() - t < min * 60000; ) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 1000)); } throw new Error(`Timed out: ${what}`); };
@@ -61,6 +61,7 @@ const jobs = [
   ["create_spreadsheet", "Make an Excel file called costs.xlsx with rent 900 and food 300, and a formula for the total.", () => /900/.test(office("costs.xlsx")) && /\(=/.test(office("costs.xlsx"))],
   ["edit_spreadsheet", "In the spreadsheet budget.xlsx, change the rent to 950.", () => /Rent,950/.test(office("budget.xlsx")) && /Food,300/.test(office("budget.xlsx"))],
   ["create_slides", "Make a PowerPoint file called rome.pptx with three slides about visiting Rome.", () => /Slide 3/.test(office("rome.pptx"))],
+  ["create_chart", "Draw a bar chart of my sales: January 120, February 150, March 90.", (_a, u) => u.some((p) => p.view && ["120", "150", "90"].every((n) => JSON.stringify(p.view.chart.series).includes(n)))],
   ["Pinger__ping", "Use the ping tool and tell me what it answers.", (a) => /marmalade|pong/i.test(a)],
 ];
 const rows = [];
@@ -73,7 +74,7 @@ for (const [tool, text, good, options = {}] of jobs) {
   await until(async () => !(await api("GET", `/api/chats/${c.id}`)).run, 6, "answer");
   clearTimeout(limit);
   const a = (await api("GET", `/api/chats/${c.id}`)).messages.at(-1), used = a.parts.filter((p) => p.type === "tool"), said = a.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
-  const row = { tool, ok: !!good(said) && used.some((p) => p.status === "done"), used: used.map((p) => `${p.name}:${p.status}`).join(" "), seconds: Math.round((Date.now() - began) / 1000), said: said.replace(/\s+/g, " ").slice(0, 160), error: a.meta.error || used.find((p) => p.status === "failed")?.result?.slice(0, 160) };
+  const row = { tool, ok: !!good(said, used) && used.some((p) => p.status === "done"), used: used.map((p) => `${p.name}:${p.status}`).join(" "), seconds: Math.round((Date.now() - began) / 1000), said: said.replace(/\s+/g, " ").slice(0, 160), error: a.meta.error || used.find((p) => p.status === "failed")?.result?.slice(0, 160) };
   rows.push(row); console.log(JSON.stringify(row));
 }
 const won = rows.filter((r) => r.ok).length, bad = rows.filter((r) => !r.ok);
