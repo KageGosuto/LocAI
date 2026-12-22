@@ -6,12 +6,14 @@ import fs from "node:fs";
 import { startServer } from "../dist-test/testing.mjs";
 
 const name = process.argv[2], sleep = (n) => new Promise((r) => setTimeout(r, n));
+// Bigger thinking models would spend all the time they get on thinking when there is no graphics card.
+const calm = name === "qwen3:4b" ? { thinking: false } : {};
 let wins, state, focus, caret;
 const thing = (kind, name, more = {}) => ({ kind, name, x: 10, w: 200, h: 20, ...more });
 /** What each program shows now. Every row is 30 pixels high. */
 const shows = {
   notepad: () => [thing("menu item", "File"), thing("menu item", "Edit"), thing("text box", "Text editor", { value: state.note, key: "note" })],
-  settings: () => [thing("text", "Display"), thing("tick box", "Night light", { on: state.night, press: () => { state.night = !state.night; } }), thing("tick box", "Show the clock", { on: state.clock, press: () => { state.clock = !state.clock; } }), thing("button", "Reset everything", { press: () => { state.reset = true; } })],
+  settings: () => [thing("text", "Display"), thing("checkbox", "Night light", { on: state.night, press: () => { state.night = !state.night; } }), thing("checkbox", "Show the clock", { on: state.clock, press: () => { state.clock = !state.clock; } }), thing("button", "Reset everything", { press: () => { state.reset = true; } })],
   mail: () => [thing("text", "New message"), thing("text box", "To", { value: state.to, key: "to" }), thing("text box", "Subject", { value: state.subject, key: "subject" }), thing("text box", "Message", { value: state.body, key: "body" }), thing("button", "Send", { press: () => { state.sent = true; } }), thing("button", "Discard", { press: () => { state.discarded = true; } })],
   stock: () => [thing("text", "Warehouse stock"), ...["Bolts: 412", "Hinges: 87", "Screws: 1530", "Brackets: 263"].map((t) => thing("text", t))],
   calculator: () => [thing("text", `Display is ${state.shown || "0"}`), ..."7894561230".split("").map((n) => thing("button", n, { press: () => { state.shown += n; } })), thing("button", "Plus", { press: () => { state.shown += "+"; } }), thing("button", "Times", { press: () => { state.shown += "*"; } }), thing("button", "Clear", { press: () => { state.shown = ""; } }), thing("button", "Equals", { press: () => { state.shown = String(state.shown.split("+").reduce((s, p) => s + p.split("*").reduce((x, y) => x * Number(y), 1), 0)); } })],
@@ -23,7 +25,8 @@ const hands = {
   problem: () => "", begin() {}, end() {}, aside() {},
   windows: async () => wins, read: async (id) => rows(id).map(({ press: _p, key: _k, ...x }) => structuredClone(x)), front: async (id) => { wins = [...wins.filter((w) => w.id === id), ...wins.filter((w) => w.id !== id)]; },
   open: async (n) => { const id = Object.keys(titles).find((k) => n.toLowerCase().includes(k)); if (!id) throw new Error("There is no such program."); wins = [{ id, title: titles[id], program: id }, ...wins]; if (id === "notepad") focus = "note"; },
-  picture: async () => ({ data: Buffer.from("x"), mime: "image/jpeg", x: 0, y: 0, w: 400, h: 600 }),
+  // There is nothing to draw here, so models that can see get the list alone.
+  picture: async () => { throw new Error("no picture"); },
   click: async (id, _x, y) => { const t = rows(id)[Math.floor(y / 30)]; focus = t?.key || null; caret = false; t?.press?.(); },
   type: async (_id, t) => { if (!focus) return; state[focus] = caret ? t : state[focus] + t; caret = false; },
   keys: async (_id, k) => { const all = k.join("+"); if (/^Control\+(a|Shift\+Home)$/i.test(all)) caret = true; else if (focus && all === "Enter") state[focus] += "\n"; else if (focus && /^(Backspace|Delete)$/.test(all)) { state[focus] = caret ? "" : state[focus].slice(0, -1); caret = false; } },
@@ -46,7 +49,7 @@ const jobs = [
 const done = [];
 for (const [job, text, open, ok, good] of jobs) {
   start(...open);
-  const began = Date.now(), c = await api("POST", "chats", { model: `local:${m.id}`, options: { sampling: { temperature: 0.2, max_tokens: 1500 } } }), { run } = await api("POST", `chats/${c.id}/send`, { text }), asked = [];
+  const began = Date.now(), c = await api("POST", "chats", { model: `local:${m.id}`, options: { ...calm, sampling: { temperature: 0.2, max_tokens: 1500 } } }), { run } = await api("POST", `chats/${c.id}/send`, { text }), asked = [];
   const limit = setTimeout(() => void api("POST", `runs/${run}/stop`, {}).catch(() => {}), 300000);
   const r = await fetch(`http://127.0.0.1:${s.port}/api/runs/${run}`, { headers: { cookie: "locai=tok" }, signal: AbortSignal.timeout(360000) });
   let left = ""; const seen = new Set();

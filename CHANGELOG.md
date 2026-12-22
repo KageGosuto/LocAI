@@ -11,6 +11,7 @@
 - Work that was cut off by a restart, a crash or quitting LocAI goes on where it was. After a crash LocAI starts again by itself.
 - The computer stays awake while agents work, unless it runs on battery. You can turn that off too.
 - Research works with models that can't be held to a fixed answer form, such as Gemma 3.
+- When a script ends with its answer but forgets to print it, the model gets the answer instead of making one up.
 - Code that a small model writes with its line breaks spelled out runs.
 - A hole in a 3D model goes all the way through when the model gives no height for it.
 

@@ -52,6 +52,16 @@ export function realBreaks(code: string) {
   }
   return out;
 }
+/** Models often end a script with the answer but forget to print it, and then make one up. This prints it, as a notebook would. */
+export function showLast(code: string) {
+  if (/\bprint\s*\(|\bwrite\s*\(|'{3}|"{3}|^\s*(plt|fig|ax)\b/m.test(code)) return code;
+  const lines = code.trimEnd().split("\n"), last = lines.at(-1)!, open = (s: string) => (s.match(/[([{]/g)?.length || 0) - (s.match(/[)\]}]/g)?.length || 0);
+  if (/^\s|\\$|;/.test(last) || open(last) || open(code) || /\\$/.test(lines.at(-2) ?? "")) return code;
+  const name = last.match(/^([A-Za-z_]\w*)\s*(?:[-+*/%]|\/\/|\*\*)?=(?!=)/)?.[1];
+  if (name) return `${code.trimEnd()}\nprint(${name})\n`;
+  if (/^(?:import|from|def|class|if|elif|else|for|while|with|try|except|finally|return|pass|raise|del|assert|global|nonlocal|async|await|break|continue|match)\b|^[#@]/.test(last) || /(?<![=!<>])=(?!=)/.test(last.replace(/\([^()]*\)/g, ""))) return code;
+  return `${[...lines.slice(0, -1), `_last = (${last.replace(/\s+#.*$/, "")})`].join("\n")}\nif _last is not None: print(_last)\n`;
+}
 /** Line breaks typed straight into a JSON string. */
 function escapeBreaks(s: string) {
   let out = "", inside = false;
