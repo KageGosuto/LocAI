@@ -42,6 +42,9 @@ export interface Host {
   /** Whether it has ever used this computer's files. What it learned there can outlive one chat. */
   private(): boolean;
   touched(): void;
+  /** The sites it has read in the browser. What it learned there can outlive one chat too. */
+  sites(): string[];
+  sawSites(hosts: string[]): void;
 }
 let hostFor: (chat: any) => Host | undefined = () => undefined;
 export const setHosts = (f: typeof hostFor) => { hostFor = f; };
@@ -307,7 +310,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     // What the person wrote and attached, and the skills in use, decide which of the rarer tools are offered.
     const said = () => [...history, answer].flatMap((m) => m.parts.map((p) => (m.role === "user" ? (p.type === "file" ? p.name : "text" in p ? p.text : "") : p.type === "tool" ? (p.name === "use_skill" ? p.result || "" : p.args) : ""))).join("\n");
     const sawFiles = () => !!host?.private() || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p)));
-    const sawPages = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
+    const sawPages = () => !!host?.sites().length || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds. An agent keeps to the limit it was given.
     const most = () => (answer.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")) && !host ? 80 : limit);
     for (let round = 0; round < most(); round++) {
@@ -316,8 +319,10 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       const specs = [...(host?.tools || []), ...(await availableTools(!!o.collections?.length)).filter((t) => !t.hint || t.hint.test(about)), ...skill];
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
-      const tools = narrow(specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [host ? host.system() : o.system ?? settings().systemPrompt, company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat)].filter(Boolean).join("\n\n");
+      // The last round has no tools, and neither does the one after a model starts going in circles, so that there is always an answer.
+      const last = round === most() - 1 || circles(answer);
+      const tools = narrow(last ? [] : specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+      const system = [host ? host.system() : o.system ?? settings().systemPrompt, company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {
@@ -341,11 +346,12 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.length - 1, part: { ...part } }); }
       output += res.output || 0;
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
-      if (!res.calls.length) break;
-      // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles()), model, host);
-      store();
       if (round === most() - 1) answer.meta.error = `The model reached the limit of ${most()} rounds of tool use.`;
+      else if (last && !res.text.trim()) answer.meta.error = "The model kept repeating the same steps and gave no answer. Try a larger model, or ask for one thing at a time.";
+      if (!res.calls.length || last) break;
+      // One at a time, so that a later call can rely on what an earlier one changed.
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, host);
+      store();
     }
   } catch (e) {
     if (run.ctl.signal.aborted) answer.meta.stopped = true;
@@ -363,12 +369,19 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
 }
 
 /** What the chat has read so far, for deciding whether an address or a form could carry something private away. */
-function whatIsKnown(msgs: Message[], files: boolean): Known {
+function whatIsKnown(msgs: Message[], files: boolean, before: string[] = []): Known {
   const results = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.result ? [p.result] : [])));
   const said = msgs.flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) : []));
   // Only the browser's own results say where the chat has been, because other text could fake the mark.
   const been = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.name.startsWith("browse_") && p.result ? pageAddresses(p.result) : [])));
-  return { files, been, hosts: [...new Set(results.flatMap(pageHosts))], said: said.join("\n"), text: results.join("\n") };
+  return { files, been, hosts: [...new Set([...before, ...results.flatMap(pageHosts)])], said: said.join("\n"), text: results.join("\n") };
+}
+
+/** Whether an answer keeps making the same calls with the same results, or keeps failing. */
+function circles(answer: Message) {
+  const calls = answer.parts.filter((p) => p.type === "tool"), seen = new Set<string>();
+  const again = calls.filter((p) => { const k = `${p.name} ${p.args} ${p.result}`, had = seen.has(k); seen.add(k); return had && p.kind !== "browse"; }).length;
+  return again >= 4 || (calls.length >= 6 && calls.slice(-6).every((p) => p.status === "failed"));
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
@@ -387,7 +400,16 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     const again = answer.parts.filter((x) => x !== p && x.type === "tool" && x.name === p.name && x.args === p.args && x.status === "failed").length;
     if (again >= 2) throw new AppError("This exact call has failed twice already, so it wasn't tried again. Use another tool, change the details, or tell the user what went wrong.");
     let detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
-    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold: (on) => { run.held = on; }, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); },
+    // Nobody may be there to hand the browser back to an agent, so it stops waiting after a while.
+    const gone = new AbortController(), alive = host ? AbortSignal.any([run.ctl.signal, gone.signal]) : run.ctl.signal;
+    let wait: NodeJS.Timeout | undefined;
+    const hold = (on: boolean) => {
+      run.held = on;
+      clearTimeout(wait);
+      if (on && host?.patience) (wait = setTimeout(() => gone.abort(new AppError("The user didn't hand the browser back in time. Leave this step and say in your report what still needs them.")), host.patience * 60000)).unref();
+      if (host) announce("agents");
+    };
+    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, note: (text) => { p.note = text || note; show(); },
       attach: (m) => { (p.media ??= []).push(m); show(); },
       find: (q) => searchTools(specs, q, run.opened),
       ask: (q) => new Promise<Reply>((yes, no) => {
@@ -401,7 +423,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       write: async (messages, max) => ({ text: (await stream({ model, messages, sampling: { max_tokens: max }, signal: run.ctl.signal }, () => {})).text, model: refName(model) }),
     };
     let note = "";
-    const plan = t.kind === "browse" ? await guarded("browser", run.ctl.signal, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
+    const plan = t.kind === "browse" ? await guarded("browser", alive, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
     p.note = note = plan ? plan.note : preview(t, args);
     if (plan) { ctx.plan = plan; p.label = plan.label; p.once = plan.once; p.rest = plan.key; detail = plan.log; }
     if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, private_) && !run.allowed.has(t.name)) {
@@ -427,6 +449,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       p.result = await runTool(t, args, ctx);
       logAccess(run.chat, t.label, detail, "Done", host?.id);
       if (seesComputer(t)) host?.touched();
+      if (t.kind === "browse") host?.sawSites(pageHosts(p.result));
     } catch (e) { logAccess(run.chat, t.label, detail, errText(e), host?.id); throw e; } finally { p.note = note; run.held = false; }
     p.status = "done";
   } catch (e) {

@@ -44,7 +44,9 @@ if (process.argv.includes("--port")) {
     // A model without a tool format of its own gets the tools in words, so it answers in words too.
     const plain = !j.tools && /You have tools that really work/.test(j.messages[0].content), result = plain && text.match(/^Result of \w+:\n([\s\S]*)$/);
     const calls = last.role === "user" ? [...text.matchAll(/^call (\w+) (.*)$/gm)] : [];
-    if (j.response_format) {
+    const loop = j.tools?.length && j.messages.findLast((m) => m.role === "user")?.content.match?.(/^again and again call (\w+) (.*)$/m);
+    if (loop) { send({ tool_calls: [{ index: 0, id: `c${n}`, function: { name: loop[1], arguments: loop[2] } }] }); send({}, "tool_calls"); }
+    else if (j.response_format) {
       const p = j.response_format.json_schema.schema.properties;
       send({ content: JSON.stringify(Object.fromEntries(Object.keys(p).map((k) => [k, k === "score" ? (/reject/i.test(text) ? 1 : 5) : `${k} for ${text.slice(0, 20)}`]))) });
     } else if (last.role === "tool") send({ content: `The tool said: ${last.content.trim()}` });

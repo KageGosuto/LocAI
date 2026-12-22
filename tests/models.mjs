@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { startServer } from "../dist-test/testing.mjs";
+import { makeExcel, readOffice, startServer } from "../dist-test/testing.mjs";
 
 const [name, ...more] = process.argv.slice(2), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-models-"))), files = path.join(root, "Papers");
 const s = await startServer({ dataDir: process.env.LOCAI_DATA || path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`, H = { cookie: "locai=tok" };
@@ -38,7 +38,8 @@ if (more.length) {
   await s.close();
   process.exit(rows.length === 3 * (refs.length + 1) && rows.every((r) => !r.error && r.said) ? 0 : 1);
 }
-const reset = () => { for (const f of fs.readdirSync(files)) fs.rmSync(path.join(files, f), { recursive: true }); fs.writeFileSync(path.join(files, "shopping.txt"), "milk\neggs\n"); fs.writeFileSync(path.join(files, "old.txt"), "throw this away\n"); fs.mkdirSync(path.join(files, "Letters")); fs.writeFileSync(path.join(files, "Letters", "ann.txt"), "Dear Ann, the boiler code is 7341.\n"); };
+const office = (n) => (has(n) ? readOffice(n, fs.readFileSync(path.join(files, n))) : "");
+const reset = () => { for (const f of fs.readdirSync(files)) fs.rmSync(path.join(files, f), { recursive: true }); fs.writeFileSync(path.join(files, "shopping.txt"), "milk\neggs\n"); fs.writeFileSync(path.join(files, "old.txt"), "throw this away\n"); fs.mkdirSync(path.join(files, "Letters")); fs.writeFileSync(path.join(files, "Letters", "ann.txt"), "Dear Ann, the boiler code is 7341.\n"); fs.writeFileSync(path.join(files, "budget.xlsx"), makeExcel([{ name: "Budget", rows: [["Item", "Cost"], ["Rent", 900], ["Food", 300]] }])); };
 await api("POST", "/api/mcp", { name: "Pinger", type: "command", target: `"${process.execPath}" "${path.resolve("tests/mcp-server.mjs")}"`, secrets: { WORD: "marmalade" } });
 const col = await api("POST", "/api/collections", { name: "Manual" });
 await api("POST", `/api/collections/${col.id}/documents?name=manual.md`, Buffer.from("The spare key hangs behind the blue kettle."));
@@ -56,6 +57,10 @@ const jobs = [
   ["run_command", process.platform === "win32" ? "Run the command: Write-Output (6*111)" : "Run the command: echo $((6*111))", (a) => /666/.test(a)],
   ["read_page", "Open https://example.com and tell me the heading on the page.", (a) => /example domain/i.test(a)],
   ["search_documents", "Look in my documents. Where does the spare key hang?", (a) => /kettle/i.test(a), { collections: [col.id] }],
+  ["create_document", "Make a Word document called letter.docx: a short thank-you letter to Ann for the flowers.", () => /ann/i.test(office("letter.docx")) && /flower/i.test(office("letter.docx"))],
+  ["create_spreadsheet", "Make an Excel file called costs.xlsx with rent 900 and food 300, and a formula for the total.", () => /900/.test(office("costs.xlsx")) && /\(=/.test(office("costs.xlsx"))],
+  ["edit_spreadsheet", "In the spreadsheet budget.xlsx, change the rent to 950.", () => /Rent,950/.test(office("budget.xlsx")) && /Food,300/.test(office("budget.xlsx"))],
+  ["create_slides", "Make a PowerPoint file called rome.pptx with three slides about visiting Rome.", () => /Slide 3/.test(office("rome.pptx"))],
   ["Pinger__ping", "Use the ping tool and tell me what it answers.", (a) => /marmalade|pong/i.test(a)],
 ];
 const rows = [];

@@ -26,6 +26,7 @@ export function scheduleText(s: any) {
 }
 function line(a: any, all: boolean) {
   if (a.asking.length) return `Needs your OK: ${a.asking[0].asking.label}`;
+  if (a.going.some((g: any) => g.held)) return "Waiting for you in the browser";
   if (a.paused || all) return "Paused";
   if (a.going.length) return `Working on: ${a.going[0].title}`;
   if (a.queued) return "Waiting for its turn";

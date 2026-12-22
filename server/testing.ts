@@ -8,6 +8,7 @@ export { asText, CallReader, parseArgs, pickTool } from "./toolcalls.ts";
 export { allowedPath, policy, withPolicy } from "./access.ts";
 export { isPrivate, htmlToText, parseDuck } from "./tools.ts";
 export { checkRecipe, fill } from "./recipes.ts";
+export { makeExcel, readOffice } from "./office.ts";
 export { split } from "./knowledge.ts";
 export { fit } from "./hardware.ts";
 export { checkConfig, fromYaml, toYaml } from "./training.ts";

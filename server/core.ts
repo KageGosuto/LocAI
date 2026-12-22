@@ -142,6 +142,7 @@ export function openCore(folder: string, c?: Cipher) {
     UPDATE chats SET model=NULL WHERE model LIKE 'provider:%';
     UPDATE jobs SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('running','queued','stopping');
   `);
+  if (!(db.prepare("PRAGMA table_info(agents)").all() as any[]).some((c) => c.name === "sites")) db.exec("ALTER TABLE agents ADD COLUMN sites TEXT NOT NULL DEFAULT '[]'");
   for (const table of ["chats", "access_log"]) if (!(db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === "agent")) db.exec(`ALTER TABLE ${table} ADD COLUMN agent TEXT`);
 }
 
