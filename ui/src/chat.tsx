@@ -51,10 +51,10 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
 }
 
 type Answer = ((id: string, ok: boolean, rest?: string) => void) & { reply: (id: string, r: any) => void };
-const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match" };
+const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", prompt: "Description", description: "Description", shape: "Shape", seconds: "Seconds", voice: "Voice", lyrics: "Lyrics", picture: "Starts from", id: "Made earlier" };
 /** Pictures, sound, video and links that a tool returned. */
 function Shown({ list }: { list: any[] }) {
-  return <div className="shown">{list.map((m, i) => m.type === "image" ? <a key={i} href={m.url} target="_blank" rel="noreferrer"><img src={m.url} alt={m.name} /></a> : m.type === "audio" ? <audio key={i} controls src={m.url} aria-label={m.name} /> : m.type === "video" ? <video key={i} controls src={m.url} aria-label={m.name} /> : <a key={i} className="chip" href={m.url} target="_blank" rel="noreferrer">{m.name}</a>)}</div>;
+  return <div className="shown">{list.map((m, i) => m.type === "image" ? <a key={i} href={m.url} download={m.name} title="Save a copy"><img src={m.url} alt={m.name} /></a> : m.type === "audio" ? <audio key={i} controls src={m.url} aria-label={m.name} /> : m.type === "video" ? <video key={i} controls src={m.url} aria-label={m.name} /> : <a key={i} className="chip" href={m.url} target="_blank" rel="noreferrer">{m.name}</a>)}</div>;
 }
 /** A question from a tool server: a form, a page to open, or a request to use the model. */
 function Question({ q, online, reply }: { q: any; online?: boolean; reply: (r: any) => void }) {

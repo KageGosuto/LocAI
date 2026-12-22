@@ -1,13 +1,14 @@
 import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./style.css";
-import { Boxes, Columns2, FileText, GraduationCap, ListTree, MessageSquare, PackageOpen, Power, Settings, ShieldCheck, Table2, Wrench } from "lucide-react";
+import { Boxes, Columns2, FileText, GraduationCap, ListTree, MessageSquare, PackageOpen, Power, Settings, ShieldCheck, Sparkles, Table2, Wrench } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
 import { App, Button, Icon, Toasts, toast, useAction } from "./ui";
 import { ChatList, ChatPage } from "./chat";
 import { ComparePage } from "./compare";
+import { CreatePage } from "./create";
 import { ModelsPage } from "./models";
 import { DocumentsPage } from "./documents";
 import { DatasetsPage } from "./datasets";
@@ -19,7 +20,7 @@ import { ToolsPage } from "./tools";
 import { SettingsPage } from "./settings";
 
 const pages: [string, string, any, any][] = [
-  ["chat", "Chat", MessageSquare, ChatPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
+  ["chat", "Chat", MessageSquare, ChatPage], ["create", "Create", Sparkles, CreatePage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
   ["documents", "Documents", FileText, DocumentsPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
   ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["tools", "Tools", Wrench, ToolsPage], ["access", "Access", ShieldCheck, AccessPage], ["settings", "Settings", Settings, SettingsPage],
 ];

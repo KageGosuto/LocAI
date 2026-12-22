@@ -229,6 +229,9 @@ let current: { job: string; maker: string } | null = null;
 const stops = new Map<string, AbortController>();
 export const stopCreation = (job: string) => stops.get(job)?.abort();
 
+/** What was asked for stays with the result only, so deleting the result deletes it all. */
+const forget = (job: string) => { db.prepare("DELETE FROM jobs WHERE id=?").run(job); announce("jobs"); };
+
 /** Starts a creation and returns its job at once. done settles when it is finished. */
 export function make(o: Order, signal?: AbortSignal, note?: (text: string) => void): { job: Job; done: Promise<ReturnType<typeof getCreation>> } {
   const s = settle(o), ctl = new AbortController();
@@ -245,11 +248,13 @@ export function make(o: Order, signal?: AbortSignal, note?: (text: string) => vo
       current = { job: job.id, maker: s.m.id };
       const c = await run(job.id, s, o.chat, ctl.signal, say);
       patchJob(job.id, { status: "done", state: { phase: "Done", creation: c.id } });
+      forget(job.id);
       announce("creations");
       return c;
     } catch (e) {
       const text = ctl.signal.aborted ? "It was stopped." : errText(e);
       patchJob(job.id, ctl.signal.aborted ? { status: "cancelled" } : { status: "failed", error: text });
+      if (ctl.signal.aborted) forget(job.id);
       throw new AppError(text);
     } finally { current = null; stops.delete(job.id); }
   };

@@ -6,8 +6,8 @@ import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, Page, Problem, Tabs, 
 export const fits: Record<string, [string, string]> = { gpu: ["Fits your graphics card", "good"], split: ["Shared with main memory, slower", "fair"], cpu: ["Runs on the processor", "fair"], "too-big": ["Too large for this computer", "poor"] };
 export const useLater = <T,>(v: T, ms = 350) => { const [x, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t); }, [v, ms]); return x; };
 
-function Downloads() {
-  const { data } = useData<any[]>("downloads", ["downloads"]);
+export function Downloads({ only }: { only?: string[] }) {
+  const list = useData<any[]>("downloads", ["downloads"]).data, data = only ? list?.filter((d) => only.includes(d.id)) : list;
   const [, act] = useAction();
   if (!data?.length) return null;
   return <section className="downloads" aria-label="Downloads">{data.map((d) => <div className="line" key={d.id}><div className="grow"><div className="row between"><b>{d.title}</b><small>{d.status === "done" ? `Downloaded, ${size(d.size || d.received)}` : `${size(d.received || 1)}${d.size ? ` of ${size(d.size)}` : ""}${d.speed ? `, ${size(d.speed)} per second` : d.status === "paused" ? ", paused" : d.size && d.received >= d.size && d.status === "running" ? ", checking" : ""}`}</small></div>{d.status !== "done" && <Bar value={d.received} total={d.size} />}<Problem text={d.error} /></div>
