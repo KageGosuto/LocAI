@@ -26,7 +26,7 @@ export function makeTools(): ToolSpec[] {
   return out;
 }
 /** The same tools for the Tools page, including the ones that still need a model. */
-export const makeList = () => ([["image", "Make a picture", "From a description, or by changing a picture."], ["video", "Make a video", "Short silent clips, from a description or a picture."], ["speech", "Speak out loud", "Turns text into spoken audio."], ["music", "Make music", "Songs and instrumental pieces."], ["sound", "Make a sound effect", "Effects and background noise."]] as [Kind, string, string][])
+export const makeList = () => ([["image", "Make a picture", "From a description, or by changing a picture."], ["video", "Make a video", "Short silent clips from a description."], ["speech", "Speak out loud", "Turns text into spoken audio."], ["music", "Make music", "Songs and instrumental pieces."], ["sound", "Make a sound effect", "Effects and background noise."]] as [Kind, string, string][])
   .map(([k, label, about]) => ({ name: `make_${k}`, label, kind: "make", about, online: false, on: settings().makeMedia && !!usual(k), off: settings().makeMedia ? "Needs a model from the Create page" : "Turned off" }));
 export const saveTool = spec("save_creation", "Save to a folder", "change", "Copy a picture, video or sound that was made in LocAI to a file. Its id is in the result of the tool that made it.", { id: str("The id of what was made"), path: str("Path of the new file") }, ["id", "path"]);
 

@@ -89,7 +89,7 @@ export async function overview() {
       const j = jobs.find((x) => x.config.program === p), i = programInfo(p);
       return [p, { ...programs[p], installed: i && { tag: i.tag, variant: i.variant }, job: j && (j.status === "running" || (j.status === "failed" && !i)) ? { id: j.id, status: j.status, state: j.state, error: j.error } : null }];
     })),
-    makers: makers.map((m) => ({
+    makers: makers.filter((m) => !m.held || process.env.LOCAI_HELD).map((m) => ({
       ...m, files: m.files.map((f) => ({ name: path.basename(f.path), size: f.size, repo: f.repo, here: fs.existsSync(fileOf(f)) })), size: m.files.reduce((s, f) => s + f.size, 0),
       left: m.files.filter((f) => !fs.existsSync(fileOf(f))).reduce((s, f) => s + f.size, 0), here: hasFiles(m), ready: ready(m), download: download(m)?.id, needs: needsText(m), suits: suits(m, hw), usual: usual(m.kind)?.id === m.id,
     })),

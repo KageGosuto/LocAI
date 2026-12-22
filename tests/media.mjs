@@ -10,6 +10,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 import { makers, startServer } from "../dist-test/testing.mjs";
 
+process.env.LOCAI_HELD = "1";
 const id = process.argv[2], m = makers.find((x) => x.id === id), root = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "locai-media-"));
 if (!m) throw new Error(`Choose one of: ${makers.map((x) => x.id).join(", ")}`);
 const s = await startServer({ dataDir: root, port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`;
