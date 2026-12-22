@@ -1,7 +1,7 @@
 import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./style.css";
-import { Bot, Boxes, ChevronDown, Columns2, FileText, FolderOpen, Globe, GraduationCap, Layers, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Smartphone, Sparkles, Table2, Wrench } from "lucide-react";
+import { Bot, Boxes, ChevronDown, Columns2, FileText, FolderOpen, Gamepad2, Globe, GraduationCap, Layers, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Smartphone, Sparkles, Table2, Wrench } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
@@ -9,6 +9,7 @@ import { App, Button, Icon, Toasts, toast, useAction } from "./ui";
 import { ChatList, ChatPage } from "./chat";
 import { AgentsPage } from "./agents";
 import { BrowserPage } from "./browser";
+import { GodotPage } from "./godot";
 import { ComparePage } from "./compare";
 import { ProjectsPage } from "./projects";
 import { StudyPage } from "./study";
@@ -26,7 +27,7 @@ import { SkillsPage } from "./skills";
 import { SettingsPage } from "./settings";
 
 const pages: [string, string, any, any][] = [
-  ["chat", "Chat", MessageSquare, ChatPage], ["projects", "Projects", FolderOpen, ProjectsPage], ["create", "Create", Palette, CreatePage], ["agents", "Agents", Bot, AgentsPage], ["browser", "Browser", Globe, BrowserPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
+  ["chat", "Chat", MessageSquare, ChatPage], ["projects", "Projects", FolderOpen, ProjectsPage], ["create", "Create", Palette, CreatePage], ["agents", "Agents", Bot, AgentsPage], ["browser", "Browser", Globe, BrowserPage], ["godot", "Godot", Gamepad2, GodotPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
   ["documents", "Documents", FileText, DocumentsPage], ["study", "Study", Layers, StudyPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
   ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["skills", "Skills", Sparkles, SkillsPage], ["tools", "Tools", Wrench, ToolsPage], ["access", "Access", ShieldCheck, AccessPage], ["phone", "Phone", Smartphone, PhonePage], ["settings", "Settings", Settings, SettingsPage],
 ];

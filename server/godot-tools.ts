@@ -66,7 +66,7 @@ export function planGame(t: ToolSpec, a: any) {
 /** A project from elsewhere can hold scripts that run inside the editor, and other tools may write there. So it takes the level that allows running things. */
 const mayWork = (g: godot.Game) => { if (g.outside && !allows("full")) throw new AppError(`"${g.name}" is the user's own project from outside LocAI. Its scripts can run inside the Godot editor, so models work in it only with access to the whole computer.`); };
 const list = (l: { text: string; file?: string; line?: number }[]) => [...new Set(l.map((e) => `${e.file ? `${e.file}${e.line ? `, line ${e.line}` : ""}: ` : ""}${e.text}`))].slice(0, 12).join("\n");
-const nodeLine = (n: any) => `${n.node} (${n.type}${n.scene ? `, from ${n.scene}` : ""}${n.script ? `, script ${n.script}` : ""})${Object.keys(n.set || {}).length ? ` ${JSON.stringify(n.set)}` : ""}`;
+const nodeLine = (n: any) => `${n.node === "." ? "Top node ." : n.node} (${n.type}${n.scene ? `, from ${n.scene}` : ""}${n.script ? `, script ${n.script}` : ""})${Object.keys(n.set || {}).length ? ` ${JSON.stringify(n.set)}` : ""}`;
 /** "Right 2s, Space, Right+Space 1s" as steps. */
 export function readSteps(text: string): Step[] {
   return text.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 60).map((s) => {
@@ -161,7 +161,7 @@ async function step(name: string, a: any, ctx: ToolContext, signal: AbortSignal)
       const r = await player({ url, seconds: Math.min(30, Math.max(1, Number(a.seconds) || 3)), steps: readSteps(String(a.keys ?? "")), signal });
       ctx.note?.("");
       if (r.picture) ctx.attach?.(saveMedia(r.picture, "image/jpeg", `${g.name}.jpg`));
-      const plain = (k: (s: string) => boolean) => [...new Set(r.said.filter((s) => k(s.kind)).map((s) => s.text.replace(/^\s+at: /gm, "at ").trim()))].filter((s) => s && !/^(Godot Engine v|OpenGL API|WebGL|The AudioContext)/.test(s));
+      const plain = (k: (s: string) => boolean) => [...new Set(r.said.filter((s) => k(s.kind)).map((s) => s.text.replace(/^\s+at: /gm, "at ").trim()))].filter((s) => s && !godot.chatter.test(s));
       const bad = plain((k) => k === "error"), rest = plain((k) => k !== "error");
       return [r.stopped, bad.length ? `Errors while playing:\n${bad.slice(0, 12).join("\n").slice(0, 5000)}\n\nFix these, then play it again.` : r.stopped ? "" : "It ran without errors.", rest.length && `It printed:\n${rest.slice(-40).join("\n").slice(0, 4000)}`, r.picture && "The user can see a picture of the end in the chat."].filter(Boolean).join("\n\n");
     }

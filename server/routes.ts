@@ -56,7 +56,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
     version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(),
+    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: godot.godotReady() ? ["godot"] : [],
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();

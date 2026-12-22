@@ -1,7 +1,7 @@
 extends Node3D
 ## Counts the bells and lets the camera follow the buoy.
 
-const BEHIND := Vector3(0.0, 8.0, 10.0)
+const BEHIND := Vector3(0.0, 11.0, 14.0)
 
 var _rung := 0
 var _count := 0

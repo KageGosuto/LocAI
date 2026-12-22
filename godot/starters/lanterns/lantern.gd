@@ -10,8 +10,8 @@ func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 
 
-func _on_body_entered(_body: Node2D) -> void:
-	if burning:
+func _on_body_entered(body: Node2D) -> void:
+	if burning or not body is CharacterBody2D:
 		return
 	burning = true
 	$Glow.visible = true
