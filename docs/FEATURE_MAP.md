@@ -1,6 +1,6 @@
 # Unsloth Desktop feature map and LocAI coverage
 
-LocAI 0.3 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It doesn't yet cover speech to text, deep research or characters.
+LocAI 0.3 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It also writes down speech and does web research. It doesn't yet cover characters.
 
 This map comes from reading Unsloth's public repository at commit [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060) and its [Desktop](https://unsloth.ai/docs/desktop) and [Studio](https://unsloth.ai/docs/new/studio) documentation, on 22 December 2026. LocAI's code, screens, text and icon were written from scratch. None of Unsloth's Studio code, which is under AGPL-3.0, was copied.
 
@@ -11,7 +11,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac | Other engines, NPU, manual split across cards |
 | Find and manage models | Hugging Face browser, local folders, other apps' models | Yes, with resume and checksum. Sources are Hugging Face, GitHub, the Ollama library, links and files. Also finds Ollama, LM Studio and Hugging Face cache models | Model cards, trending lists |
 | Chat | Branches, thinking, files, images in, presets, projects, memory | Yes, with projects, memory, a panel beside the chat and several models in one chat | Summarizing long chats |
-| Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, sealed and full Python, commands, web search with five services, page reading, Office and PDF files, charts, 42 skills, MCP servers on the computer and online | Computer use |
+| Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, sealed and full Python, commands, web search with five services, page reading, Office and PDF files, charts, 43 skills, MCP servers on the computer and online | Computer use |
 | Computer access | Operating system sandbox | Four levels the person chooses, limited to chosen folders below the last one. Asks first, and keeps a history | A sandbox for programs |
 | Compare models | Yes | Two side by side | More than two |
 | Documents (RAG) | Yes | Yes, by words and by meaning | Scanned PDFs |
@@ -21,7 +21,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Other training | Vision, audio, embeddings, reinforcement learning, image models | No | All of it |
 | Export | GGUF, merged weights, adapter, upload to Hugging Face | GGUF in eight sizes, merged weights, adapter | Hugging Face upload, compressed formats for vLLM |
 | API and cloud models | Both | Left out on purpose | |
-| Images and video | Create and edit | Create and edit pictures, short clips from words or a picture | Other models, editing part of a picture, sound in video |
+| Images and video | Create and edit | Create and edit pictures, short clips from words | Clips that start from a picture, other models, editing part of a picture, sound in video |
 | Audio | Speech to text, text to speech, voices, music | Speech to text, dictation, text to speech, voices from a description, music, sound effects | Voice cloning is left out on purpose |
 | Research and browser | Deep research, built-in browser | Research with a cited report, and a Chromium browser shared by the person and their models | |
 | Scheduled tasks | Yes | Yes, by agents that keep a memory and have access limits of their own | Starting on events other than a time |

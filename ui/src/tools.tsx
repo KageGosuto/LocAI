@@ -11,7 +11,7 @@ const lines = (text: string) => Object.fromEntries(text.split("\n").map((l) => l
 
 function Server({ m }: { m: any }) {
   const [busy, act] = useAction();
-  const [open, setOpen] = useState(false), [gone, setGone] = useState(false), [edit, setEdit] = useState<any>(null);
+  const [open, setOpen] = useState(false), [gone, setGone] = useState(false), [edit, setEdit] = useState<any>(null), [file, setFile] = useState<any>(null);
   const { save } = useLevel();
   const change = (b: any, done?: string) => act(() => post("mcp", { id: m.id, ...b }), done);
   const signIn = () => act(async () => { const r = await post(`mcp/${m.id}/sign-in`); if (r.url) { window.open(r.url); toast("Finish signing in in your browser"); } });
@@ -24,7 +24,7 @@ function Server({ m }: { m: any }) {
       <code>{m.target}</code>
       {m.tools.length > 0 && <fieldset><legend>Tools models may use</legend>{m.tools.map((t: any) => <Switch key={t.name} label={t.title} help={t.about} on={!m.off.includes(t.name)} set={(b) => void change({ off: b ? m.off.filter((x: string) => x !== t.name) : [...m.off, t.name] })} />)}</fieldset>}
       {!m.online && m.type === "command" && <Switch label="Allow it at every access level" help="This program can do anything its author wrote, whatever level you chose for models. Turn this on only if you trust it." on={m.everywhere} set={(everywhere) => void change({ everywhere })} />}
-      <div className="row wrap"><Button onClick={() => setEdit({ target: m.target, secrets: "", clientId: m.clientId || "", clientSecret: "" })}>Edit</Button><Button disabled={busy} onClick={() => act(() => post(`mcp/${m.id}/retry`))}>Start again</Button>{m.account && <Button disabled={busy} onClick={() => act(() => post(`mcp/${m.id}/sign-out`), "Signed out")}>Sign out</Button>}</div>
+      <div className="row wrap"><Button onClick={() => m.bundle ? act(async () => setFile(await get(`mcp-bundle/${m.bundle}`))) : setEdit({ target: m.target, secrets: "", clientId: m.clientId || "", clientSecret: "" })}>Edit</Button><Button disabled={busy} onClick={() => act(() => post(`mcp/${m.id}/retry`))}>Start again</Button>{m.account && <Button disabled={busy} onClick={() => act(() => post(`mcp/${m.id}/sign-out`), "Signed out")}>Sign out</Button>}</div>
     </div>}</div>
     <div className="row wrap end">
       {m.state === "sign-in" && <Button kind="main" busy={busy} onClick={signIn}>Sign in</Button>}
@@ -34,6 +34,7 @@ function Server({ m }: { m: any }) {
       <Button disabled={busy} onClick={() => change({ enabled: !m.enabled })}>{m.enabled ? "Turn off" : "Turn on"}</Button>
       <Icon label={`Remove ${m.name}`} onClick={() => setGone(true)}><Trash2 size={15} /></Icon></div>
     {gone && <Confirm title={`Remove ${m.name}?`} text="Its keys and sign-in are deleted from this computer. Your account with the service stays as it is." action="Remove server" close={() => setGone(false)} run={() => del(`mcp/${m.id}`)} />}
+    {file && <Bundle b={file} old close={() => setFile(null)} />}
     {edit && <Dialog title={`Edit ${m.name}`} close={() => setEdit(null)} foot={<Button kind="main" busy={busy} onClick={() => act(async () => { const keys = lines(edit.secrets); await post("mcp", { id: m.id, target: edit.target, clientId: edit.clientId, ...(Object.keys(keys).length ? { secrets: keys } : {}), ...(edit.clientSecret ? { clientSecret: edit.clientSecret } : {}) }); setEdit(null); }, "Saved")}>Save changes</Button>}>
       <Field label={m.type === "url" ? "Address" : "Command"}><input value={edit.target} onChange={(e) => setEdit({ ...edit, target: e.target.value })} /></Field>
       <Field label={m.type === "url" ? "New headers" : "New environment variables"} help={`One NAME=value on each line. ${m.keys.length ? `Saved now: ${m.keys.join(", ")}. Leave this empty to keep them, or list all of them again.` : "None are saved now."}`}><textarea rows={2} value={edit.secrets} onChange={(e) => setEdit({ ...edit, secrets: e.target.value })} /></Field>
@@ -66,19 +67,40 @@ function Add({ s, close }: { s: any; close: () => void }) {
   </Dialog>;
 }
 
+/** A server that came as one file, with the questions its maker wants answered. */
+function Bundle({ b, old, close }: { b: any; old?: boolean; close: () => void }) {
+  const [busy, act] = useAction();
+  const [name, setName] = useState(b.name), [web, setWeb] = useState(b.online), [everywhere, setEverywhere] = useState(b.everywhere), [v, setV] = useState<Record<string, string>>(Object.fromEntries(b.fields.map((f: any) => [f.key, f.value])));
+  const missing = b.fields.some((f: any) => f.need && !f.saved && !v[f.key]?.trim());
+  return <Dialog title={old ? `Edit ${b.name}` : `Add ${b.name}`} close={close} foot={<Button kind="main" busy={busy} disabled={!name.trim() || missing} onClick={() => act(async () => { await post(`mcp-bundle/${b.bundle}`, { name, values: v, everywhere, web }); close(); }, old ? "Saved" : "Server added")}>{old ? "Save changes" : "Add server"}</Button>}>
+    {b.about && <p>{b.about}</p>}
+    <p className="help">{[b.version && `Version ${b.version}`, b.by && `by ${b.by}`, b.license && `license ${b.license}`].filter(Boolean).join(", ")}{b.home && <> <a href={b.home} target="_blank" rel="noreferrer">About this server</a></>}</p>
+    {!old && <p className="fair">This runs a program made by someone else, with your permissions. LocAI hasn't checked it, so add it only if you trust its maker.</p>}
+    {b.tools.length > 0 && <p>Its tools: {b.tools.join(", ")}.</p>}
+    <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+    {b.fields.map((f: any) => { const set = (x: string) => setV({ ...v, [f.key]: x }), label = f.need ? f.title : `${f.title} (optional)`, help = [f.help, f.saved && "One is saved. Leave this empty to keep it.", f.many && "One on each line.", f.type === "directory" && !f.many && "The full path of a folder.", f.type === "file" && !f.many && "The full path of a file."].filter(Boolean).join(" ");
+      return f.type === "boolean" ? <Switch key={f.key} label={f.title} help={f.help} on={v[f.key] === "true"} set={(x) => set(String(x))} />
+        : <Field key={f.key} label={label} help={help}>{f.many ? <textarea rows={3} value={v[f.key]} onChange={(e) => set(e.target.value)} /> : <input type={f.secret ? "password" : "text"} inputMode={f.type === "number" ? "decimal" : undefined} autoComplete="off" value={v[f.key]} onChange={(e) => set(e.target.value)} />}</Field>; })}
+    <Switch label="It goes online" help="Turn this on if the server uses an online service. It then works only while web access is on." on={web} set={setWeb} />
+    <Switch label="Allow it at every access level" help="Otherwise it works only while models have the whole computer." on={everywhere} set={setEverywhere} />
+  </Dialog>;
+}
+
 function Find({ have, add }: { have: Set<string>; add: (s: any) => void }) {
-  const [tab, setTab] = useState("known"), [q, setQ] = useState(""), later = useLater(q), [text, setText] = useState("");
+  const [tab, setTab] = useState("known"), [q, setQ] = useState(""), later = useLater(q), [text, setText] = useState(""), [file, setFile] = useState<any>(null);
   const known = useData<any[]>("mcp-catalog"), found = useData<any[]>(tab === "all" ? `mcp-registry?q=${encodeURIComponent(later)}` : null);
   const [busy, act] = useAction();
   const row = (s: any) => <li key={s.id || s.name}><div className="grow"><b>{s.name}</b><span className="tag">{s.type === "url" ? "Online" : s.web ? "Goes online" : "On this computer"}</span>{s.needs === "sign-in" ? <span className="tag">Your account</span> : s.needs?.length ? <span className="tag">Needs a key</span> : null}<small>{s.about}</small></div>{have.has(s.target) ? <small>Added</small> : <Button onClick={() => add(s)}>Add</Button>}</li>;
   const hits = known.data?.filter((s) => `${s.name} ${s.about}`.toLowerCase().includes(q.toLowerCase()));
   return <section className="card"><h2>Add a tool server</h2>
-    <Tabs value={tab} set={setTab} items={[["known", "Well known"], ["all", "Search all"], ["paste", "Paste settings"], ["own", "Your own"]]} />
+    <Tabs value={tab} set={setTab} items={[["known", "Well known"], ["all", "Search all"], ["paste", "Paste settings"], ["file", "A file"], ["own", "Your own"]]} />
     {(tab === "known" || tab === "all") && <div className="row filters"><input type="search" aria-label="Find a tool server" placeholder={tab === "all" ? "Search the public MCP list" : "Find a tool server"} value={q} onChange={(e) => setQ(e.target.value)} /></div>}
     {tab === "known" ? <>{[...new Set(hits?.map((s) => s.group))].map((g) => <div key={g}><h3>{g}</h3><ul className="rows tight">{hits!.filter((s) => s.group === g).map(row)}</ul></div>)}{hits?.length === 0 && <Empty title="Not in this list"><p>Search all finds many more.</p></Empty>}</>
       : tab === "all" ? <><p className="help">Anyone can publish to this list and LocAI doesn't check it, so look at the maker before you add one.</p><Problem text={found.error} />{found.loading && !found.data && <p className="wait"><span className="spin" />Searching</p>}{found.data?.length === 0 && <Empty title="Nothing matches"><p>Try a shorter name.</p></Empty>}<ul className="rows tight">{found.data?.map(row)}</ul></>
       : tab === "paste" ? <form onSubmit={(e) => { e.preventDefault(); void act(async () => { const r = await post("mcp-import", { text }); setText(""); toast(`Added ${r.added.join(", ")}`); }); }}><Field label="Settings from another app" help="Most servers' pages show a block that starts with mcpServers. Paste all of it. Programs in it will run on this computer."><textarea rows={8} className="code" value={text} placeholder={'{\n  "mcpServers": {\n    "memory": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"] }\n  }\n}'} onChange={(e) => setText(e.target.value)} /></Field><Button kind="main" type="submit" busy={busy} disabled={!text.trim()}>Add these servers</Button></form>
+      : tab === "file" ? <><p className="help">Some makers offer their server as one file that ends in .mcpb or .dxt. LocAI shows what is in it before anything runs.</p><label className="btn">{busy ? "Opening" : "Choose a file"}<input type="file" hidden disabled={busy} accept=".mcpb,.dxt" onChange={(e) => { const f = e.target.files?.[0]; if (f) void act(async () => setFile(await post("mcp-bundle", f))); e.target.value = ""; }} /></label></>
       : <div className="row wrap"><Button onClick={() => add({ name: "", type: "command", target: "" })}>A program on this computer</Button><Button onClick={() => add({ name: "", type: "url", target: "" })}>A web address</Button></div>}
+    {file && <Bundle key={file.bundle} b={file} close={() => setFile(null)} />}
   </section>;
 }
 

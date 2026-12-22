@@ -20,6 +20,8 @@ export interface Maker {
   describe?: boolean;
   voices?: Voice[];
   longest?: number;
+  /** Not offered yet, because its results aren't good enough. LOCAI_HELD=1 shows it for testing. */
+  held?: boolean;
 }
 
 const qwen = { role: "llm", repo: "unsloth/Qwen3-4B-GGUF", path: "Qwen3-4B-Q4_K_M.gguf", size: 2497281312 };
@@ -43,7 +45,7 @@ export const makers: Maker[] = [
     files: [{ role: "diffusion-model", repo: "leejet/Z-Image-Turbo-GGUF", path: "z_image_turbo-Q4_K.gguf", size: 3864250304 }, qwen, { role: "vae", repo: "Comfy-Org/z_image_turbo", path: "split_files/vae/ae.safetensors", size: 335304388 }],
   },
   {
-    id: "fastwan-5b", kind: "video", name: "FastWan 2.2 5B", by: "FastVideo and Wan", license: "Apache-2.0", page: "https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers", program: "pictures", from: true, longest: 5,
+    id: "fastwan-5b", kind: "video", name: "FastWan 2.2 5B", by: "FastVideo and Wan", license: "Apache-2.0", page: "https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers", program: "pictures", from: true, longest: 5, held: true,
     about: "Makes short silent clips from words, or brings a picture to life. Quicker than most, because it needs only three steps.", vram: 8, ram: 24, slow: "A graphics card with 8 GB or more is close to a must. Without one, a few seconds of video can take hours.",
     files: [{ role: "diffusion-model", repo: "Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF", path: "FastWan2.2-TI2V-5B-q6_k.gguf", size: 4210247200 }, umt5, { role: "vae", repo: "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", path: "split_files/vae/wan2.2_vae.safetensors", size: 1409400960 }],
   },

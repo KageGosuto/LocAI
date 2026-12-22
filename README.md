@@ -33,7 +33,7 @@ Open **Create**, choose a kind and get a model. Every model shows its license, i
 | Kind | Models | Without a graphics card |
 |---|---|---|
 | Pictures | FLUX.2 klein 4B (also changes pictures), Z-Image Turbo | Minutes for a small picture |
-| Video | FastWan 2.2 5B (also starts from a picture), Wan 2.1 1.3B | Can take hours. Use a card with 8 GB or more |
+| Video | Wan 2.1 1.3B | Can take hours. Use a card with 8 GB or more |
 | Speech | Kokoro 82M (seven languages), Qwen3 TTS VoiceDesign (describe a voice) | Kokoro takes seconds |
 | Music | ACE-Step 1.5 Turbo, with or without singing | Minutes for a short piece |
 | Sound effects | MOSS-SoundEffect v2 | Minutes |
@@ -53,8 +53,8 @@ Clips are silent and up to five seconds long. LocAI can't copy a real person's v
 - **Research**: the button beside the message box searches the web, reads up to ten pages and writes a report with its sources. It needs web access.
 - **Memory and projects**: a model can remember what you ask it to, and a project keeps chats, documents and instructions together. You can read and remove every note, or turn memory off.
 - **Speech**: dictate a message, turn a recording into text, or have an answer read aloud.
-- **Skills**: type `/` to pick from 42 sets of instructions, or add your own. Skills in the `SKILL.md` format from GitHub, a zip or a folder also load.
-- **Tool servers (MCP)**: the **Tools** page has about 50 to add and searches the public list. Some are online services, are marked so, and may need an account with that service.
+- **Skills**: type `/` to pick from 43 sets of instructions, or add your own. Skills in the `SKILL.md` format from GitHub, a zip or a folder also load.
+- **Tool servers (MCP)**: the **Tools** page has about 50 to add, searches the public list, and opens servers that come as one `.mcpb` or `.dxt` file. Some are online services, are marked so, and may need an account with that service.
 
 For web searches you can choose DuckDuckGo, Brave Search, Tavily, Exa or your own SearXNG server. Keys stay on your computer.
 

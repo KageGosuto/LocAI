@@ -72,7 +72,7 @@ export function deleteSkill(id: string) {
 }
 
 type Files = Map<string, Buffer>;
-const tidy = (name: string) => { const p = path.posix.normalize(name.replace(/\\/g, "/")); return p.startsWith("..") || p.startsWith("/") || /[:\0]/.test(p) ? "" : p; };
+export const tidy = (name: string) => { const p = path.posix.normalize(name.replace(/\\/g, "/")); return p.startsWith("..") || p.startsWith("/") || /[:\0]/.test(p) ? "" : p; };
 /** Puts away every skill found among these files. A skill is a folder with a SKILL.md in it. */
 function keep(files: Files, fallback: string) {
   const heads = [...files.keys()].filter((f) => /(^|\/)SKILL\.md$/i.test(f)), added: string[] = [];
