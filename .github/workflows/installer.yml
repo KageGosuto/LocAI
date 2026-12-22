@@ -21,6 +21,7 @@ jobs:
       - run: node scripts/godot.mjs
       - run: choco install nsis -y --no-progress
       - run: npm run dist:win
+        env: { MAKENSIS: "C:\\Program Files (x86)\\NSIS\\makensis.exe", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - run: Get-ChildItem release -File | Select-Object Name, Length
         shell: pwsh
       - run: node tests/windows-install.mjs
