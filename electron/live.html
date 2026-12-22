@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'"><title>LocAI screen</title>
+<script>
+// Films one screen and packs the pictures as VP8 video. New pictures wait while the phone still has several to show, so that
+// a slow connection makes the picture simpler instead of late.
+let track, reader, encoder, last, size = "", n = 0, sent = new Map(), wantKey = true, rate = 3e6, fastest = 8e6, turn = 0, eased = 0;
+const configure = (w, h) => encoder.configure({ codec: "vp8", width: w, height: h, bitrate: Math.round(rate), framerate: 30, latencyMode: "realtime" });
+function setup(w, h) {
+  size = w + "x" + h; sent.clear(); wantKey = true;
+  if (encoder && encoder.state !== "closed") encoder.close();
+  encoder = new VideoEncoder({
+    error: (e) => live.failed(e.message),
+    output: (chunk) => { const data = new ArrayBuffer(chunk.byteLength); chunk.copyTo(data); sent.set(++n, performance.now()); live.frame(chunk.type === "key", n, data); },
+  });
+  configure(w, h);
+  live.size(w, h);
+}
+function encode(frame) {
+  const w = frame.displayWidth & ~1, h = frame.displayHeight & ~1;
+  if (size !== w + "x" + h) setup(w, h);
+  if (sent.size > 6 || encoder.encodeQueueSize > 2) return false;
+  encoder.encode(frame, { keyFrame: wantKey });
+  wantKey = false;
+  return true;
+}
+const start = async ({ most, fps }) => {
+  const mine = ++turn;
+  stop();
+  const stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { frameRate: { max: fps }, width: { max: most }, height: { max: most } } });
+  if (mine !== turn) return stream.getTracks().forEach((t) => t.stop());
+  track = stream.getVideoTracks()[0];
+  track.contentHint = "text";
+  const r = (reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader());
+  track.onended = () => mine === turn && live.failed("The screen can't be captured any more.");
+  for (;;) {
+    const { value, done } = await r.read();
+    if (done || mine !== turn) { value?.close(); break; }
+    const ok = encode(value);
+    last?.close();
+    last = value; late = !ok;
+  }
+};
+let late = false;
+function stop() { reader?.cancel().catch(() => {}); track?.stop(); last?.close(); last = reader = track = null; size = ""; }
+/** A screen that stands still sends no pictures, so the last one is sent again when it was skipped or is asked for. */
+function again() { if (!last) return; const f = new VideoFrame(last, { timestamp: Math.round(performance.now() * 1000) }); if (encode(f)) late = false; f.close(); }
+setInterval(() => { if (late || (wantKey && last)) again(); }, 100);
+const refresh = () => { sent.clear(); wantKey = true; again(); };
+const ack = (k) => {
+  const at = sent.get(k), now = performance.now();
+  for (const x of sent.keys()) if (x <= k) sent.delete(x);
+  if (at === undefined || now - eased < 1000) return;
+  const before = rate, wait = now - at;
+  if (wait > 350) rate = Math.max(4e5, rate * 0.6); else if (wait < 150 && rate < fastest) rate = Math.min(fastest, rate * 1.25);
+  if (rate !== before) { eased = now; const [w, h] = size.split("x").map(Number); if (encoder.state === "configured") configure(w, h); }
+};
+window.begin = (o) => void start(o).catch((e) => live.failed(e.name === "NotAllowedError" || e.name === "NotReadableError" ? "The screen can't be captured on this computer." : e.message));
+live.onAsk((what, k) => (what === "ack" ? ack(k) : refresh()));
+</script>

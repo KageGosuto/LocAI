@@ -1,0 +1,41 @@
+# Builds the Android app and tests it in an emulator against the real desktop app.
+name: Android
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/cert.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/cert.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
+permissions:
+  contents: read
+concurrency: { group: "android-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build && npm run build:phone
+      - run: ./gradlew --no-daemon --console=plain assembleDebug assembleRelease lintRelease
+        working-directory: android
+      - uses: actions/upload-artifact@v6
+        with: { name: LocAI-android-unsigned, path: android/app/build/outputs/apk/release/*.apk, if-no-files-found: error }
+      - run: npx install-electron
+      - name: Let the emulator use the processor directly
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: android-pictures, path: shots, if-no-files-found: ignore }

@@ -10,6 +10,7 @@ import { type Cipher, db, openCore } from "./core.ts";
 import { restoreDownloads } from "./downloads.ts";
 import { dispatch, listen, sendJson, serveStatic } from "./http.ts";
 import { killAll } from "./jobs.ts";
+import { closeLink, cutLink, linkState, openLink, type ScreenSource } from "./link.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
 import { setPrinter } from "./office.ts";
@@ -18,7 +19,7 @@ import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
@@ -51,9 +52,12 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
     if ((e as any).code !== "EADDRINUSE") throw e;
     port = await listen(server, 0, "127.0.0.1");
   }
+  openLink({ port, token }, o.screen);
   return {
+    phones: { on: () => linkState().on, off: cutLink },
     port, url: `http://127.0.0.1:${port}/open?token=${token}`,
     async close() {
+      closeLink();
       stopAgents();
       stopAllRuns();
       closeBrowser();

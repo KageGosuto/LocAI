@@ -1,7 +1,7 @@
 import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./style.css";
-import { Bot, Boxes, ChevronDown, Columns2, FileText, FolderOpen, Globe, GraduationCap, Layers, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Sparkles, Table2, Wrench } from "lucide-react";
+import { Bot, Boxes, ChevronDown, Columns2, FileText, FolderOpen, Globe, GraduationCap, Layers, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Smartphone, Sparkles, Table2, Wrench } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
@@ -20,6 +20,7 @@ import { RecipesPage } from "./recipes";
 import { TrainPage } from "./train";
 import { ExportPage } from "./export";
 import { AccessPage } from "./access";
+import { PhonePage } from "./phone";
 import { ToolsPage } from "./tools";
 import { SkillsPage } from "./skills";
 import { SettingsPage } from "./settings";
@@ -27,7 +28,7 @@ import { SettingsPage } from "./settings";
 const pages: [string, string, any, any][] = [
   ["chat", "Chat", MessageSquare, ChatPage], ["projects", "Projects", FolderOpen, ProjectsPage], ["create", "Create", Palette, CreatePage], ["agents", "Agents", Bot, AgentsPage], ["browser", "Browser", Globe, BrowserPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
   ["documents", "Documents", FileText, DocumentsPage], ["study", "Study", Layers, StudyPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
-  ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["skills", "Skills", Sparkles, SkillsPage], ["tools", "Tools", Wrench, ToolsPage], ["access", "Access", ShieldCheck, AccessPage], ["settings", "Settings", Settings, SettingsPage],
+  ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["skills", "Skills", Sparkles, SkillsPage], ["tools", "Tools", Wrench, ToolsPage], ["access", "Access", ShieldCheck, AccessPage], ["phone", "Phone", Smartphone, PhonePage], ["settings", "Settings", Settings, SettingsPage],
 ];
 
 /** The pages for making a model of your own stay folded away until they are wanted, so that chats keep their room. */
@@ -63,13 +64,14 @@ function Root() {
   // What is waiting for the person: questions first, then reports they haven't opened.
   const news = agents?.reduce((n: number, a: any) => n + a.asking.length + a.going.filter((g: any) => g.held).length + a.unseen + a.suggested, 0) || 0;
   const go = useCallback((page: string, arg = "") => { location.hash = `/${page}${arg ? `/${arg}` : ""}`; }, []);
+  const phones = useData<any>("phone", ["phone"]).data?.phones.filter((p: any) => p.online) || [];
   const theme = status?.settings.theme;
   useEffect(() => { if (theme) document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { if (error) toast(error, true); }, [error]);
   const ctx = useMemo(() => ({ status, go, arg: route.arg, reload }), [status, go, route.arg, reload]);
   const [tune, setTune] = useState(tuning.includes(route.page));
   useEffect(() => { if (tuning.includes(route.page)) setTune(true); }, [route.page]);
-  const link = ([k, l, I]: (typeof pages)[number]) => <li key={k}><a href={`#/${k}`} aria-current={route.page === k ? "page" : undefined}><I size={17} /><span>{l}</span>{k === "agents" && news > 0 && <b className="count" aria-label={`${news} waiting for you`}>{news}</b>}</a></li>;
+  const link = ([k, l, I]: (typeof pages)[number]) => <li key={k}><a href={`#/${k}`} aria-current={route.page === k ? "page" : undefined}><I size={17} /><span>{l}</span>{k === "agents" && news > 0 && <b className="count" aria-label={`${news} waiting for you`}>{news}</b>}{k === "phone" && phones.length > 0 && <i className="lamp" title={`Connected: ${phones.map((p: any) => p.name).join(", ")}`} />}</a></li>;
   const Now = pages.find((p) => p[0] === route.page)![3];
   return <App.Provider value={ctx}>
     <nav className="side">

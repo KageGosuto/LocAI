@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 declare global { interface Window { desktop?: { pickFolder(): Promise<string | null>; pickModel(): Promise<string | null>; showFolder(p: string): Promise<void>; placeBrowser(id: string | null, box?: { x: number; y: number; width: number; height: number }): void; focusBrowser(): void; onBrowserKey(f: (key: string) => void): () => void } } }
 
+/** The Android app shows the same chat, without the parts that belong to the computer. */
+export const onPhone = !!(window as any).phone;
+
 export async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const raw = body instanceof Blob;
   let res: Response;
   try { res = await fetch(`/api/${path}`, { method, body: raw ? body : body === undefined ? undefined : JSON.stringify(body), headers: body === undefined || raw ? {} : { "content-type": "application/json" } }); }
-  catch { throw new Error("LocAI isn't responding. Quit it from the tray and open it again."); }
+  catch { throw new Error(onPhone ? "The computer didn't answer." : "LocAI isn't responding. Quit it from the tray and open it again."); }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
   return data;

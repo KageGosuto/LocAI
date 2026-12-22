@@ -1,6 +1,6 @@
 import { Boxes, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { del, get, post, useData } from "./api";
+import { del, get, post, useData, onPhone } from "./api";
 import { useLevel } from "./access";
 import { useLater } from "./models";
 import { Button, Confirm, Dialog, Empty, Field, Icon, Page, Popover, Problem, Switch, Tabs, toast, useAction, useApp } from "./ui";
@@ -102,7 +102,8 @@ export function ToolsPage() {
 }
 
 /** Ready-made prompts and items from tool servers, in the message box. */
-export function Offers({ write, attach }: { write: (text: string) => void; attach: (f: any) => void }) {
+export function Offers(p: { write: (text: string) => void; attach: (f: any) => void }) { return onPhone ? null : <ServerOffers {...p} />; }
+function ServerOffers({ write, attach }: { write: (text: string) => void; attach: (f: any) => void }) {
   const mcp = useData<any[]>("mcp", ["mcp"]);
   const [list, setList] = useState<any>(null), [fill, setFill] = useState<any>(null);
   const [busy, act] = useAction();

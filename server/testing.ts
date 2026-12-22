@@ -28,3 +28,6 @@ export { fitting, parseSkill, skills } from "./skills.ts";
 export { makeTools, startsFromFile } from "./maketools.ts";
 export { cite, linksIn } from "./research.ts";
 export { searchWeb } from "./search.ts";
+export { addresses, isNear, open as phoneMay, pairCode } from "./link.ts";
+export { makeCert } from "./cert.ts";
+export { Gestures, typed } from "../phone/src/gestures.ts";

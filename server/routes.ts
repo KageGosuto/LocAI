@@ -16,6 +16,7 @@ import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as cards from "./cards.ts";
 import * as docs from "./knowledge.ts";
+import * as link from "./link.ts";
 import * as meaning from "./meaning.ts";
 import { modelSees, parseRef } from "./llm.ts";
 import * as mcp from "./mcp.ts";
@@ -142,6 +143,14 @@ router
   .on("DELETE /api/agents/:id/notes/:note", (c) => agents.deleteNote(c.params.id, Number(c.params.note)))
   .on("POST /api/agents/:id/tasks", async (c) => agents.saveTask(c.params.id, await c.json()))
   .on("DELETE /api/agents/:id/tasks/:task", (c) => agents.deleteTask(c.params.id, c.params.task))
+  // Phones. None of these can be reached from a phone.
+  .on("GET /api/phone", () => link.linkState())
+  .on("PUT /api/phone", async (c) => link.setLink(!!(await c.json()).on))
+  .on("POST /api/phone/pair", () => link.startPairing())
+  .on("DELETE /api/phone/pair", () => link.cancelPairing())
+  .on("POST /api/phone/answer", async (c) => { const b = await c.json(); link.answerPairing(!!b.ok, !!b.screen, String(b.code)); })
+  .on("PATCH /api/phone/:id", async (c) => { const b = await c.json(); link.setPhone(c.params.id, { screen: b.screen === undefined ? undefined : !!b.screen, name: b.name }); })
+  .on("DELETE /api/phone/:id", (c) => link.removePhone(c.params.id))
   // Access and tools
   .on("GET /api/access/log", (c) => accessLog(c.query.get("agent")))
   .on("DELETE /api/access/log", () => clearAccessLog())

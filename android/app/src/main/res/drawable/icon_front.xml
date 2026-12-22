@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The drawing from scripts/icon.svg, made smaller so that round icons don't cut it off. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.15" android:scaleY="0.15" android:translateX="9.6" android:translateY="15.6">
+        <path android:pathData="M150,118v232a44,44 0 0 0 44,44h178" android:strokeColor="#f3f6f8" android:strokeWidth="44" android:strokeLineCap="round" />
+        <path android:pathData="M226,318a24,24 0 1 0 48,0a24,24 0 1 0 -48,0" android:fillColor="#e8a33d" />
+        <path android:pathData="M246,214a108,108 0 0 1 108,108" android:strokeColor="#e8a33d" android:strokeWidth="40" android:strokeLineCap="round" />
+        <path android:pathData="M246,126a196,196 0 0 1 196,196" android:strokeColor="#e8a33d" android:strokeAlpha="0.55" android:strokeWidth="40" android:strokeLineCap="round" />
+    </group>
+</vector>
