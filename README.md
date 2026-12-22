@@ -53,7 +53,7 @@ Clips are silent and up to five seconds long. LocAI can't copy a real person's v
 - **Research**: the button beside the message box searches the web, reads up to ten pages and writes a report with its sources. It needs web access.
 - **Memory and projects**: a model can remember what you ask it to, and a project keeps chats, documents and instructions together. You can read and remove every note, or turn memory off.
 - **Speech**: dictate a message, turn a recording into text, or have an answer read aloud.
-- **Skills**: type `/` to pick from 42 sets of instructions, or add your own. Skills in the `SKILL.md` format from GitHub, a zip or a folder also load.
+- **Skills**: type `/` to pick from 43 sets of instructions, or add your own. Skills in the `SKILL.md` format from GitHub, a zip or a folder also load.
 - **Tool servers (MCP)**: the **Tools** page has about 50 to add, searches the public list, and opens servers that come as one `.mcpb` or `.dxt` file. Some are online services, are marked so, and may need an account with that service.
 
 For web searches you can choose DuckDuckGo, Brave Search, Tavily, Exa or your own SearXNG server. Keys stay on your computer.
