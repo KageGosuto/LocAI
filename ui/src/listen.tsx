@@ -1,6 +1,6 @@
 import { Copy, Download, MessageSquare, Mic, Square, Upload, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { call, saveFile, span } from "./api";
+import { call, saveFile, span, onPhone } from "./api";
 import { Button, Icon, Problem, toast, useAction, useApp } from "./ui";
 
 /** Turns any recording or clip this window can play into the plain sound that the models read. */
@@ -38,7 +38,8 @@ export function useMic(done: (sound: Blob) => void) {
 }
 
 /** The microphone in the message box. ready says whether a model for this is on the computer. */
-export function Dictate({ write }: { write: (text: string) => void }) {
+export function Dictate(p: { write: (text: string) => void }) { return onPhone ? null : <Speak {...p} />; }
+function Speak({ write }: { write: (text: string) => void }) {
   const { status, go } = useApp();
   const [busy, act] = useAction(), [, open] = useAction();
   const mic = useMic((s) => void act(async () => { const t = await hear(s); if (t) write(t); else toast("No words were heard."); }));
@@ -66,7 +67,8 @@ export function Listen({ model }: { model: string }) {
 }
 
 /** Reads an answer aloud with one of the system's own voices. Voices that send the text to a server are never used. */
-export function Aloud({ text }: { text: () => string }) {
+export function Aloud(p: { text: () => string }) { return onPhone ? null : <Read {...p} />; }
+function Read({ text }: { text: () => string }) {
   const [on, setOn] = useState(false), mine = useRef(false);
   useEffect(() => { speechSynthesis.getVoices(); return () => { if (mine.current) speechSynthesis.cancel(); }; }, []);
   const stop = () => { mine.current = false; setOn(false); };

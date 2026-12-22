@@ -33,6 +33,9 @@ const harmless = /^(next|previous|prev|back|forward|more|show|see|view|read|load
 const cookies = /cookie|consent|^(accept|allow|agree)( all| to all)?$/i;
 const has = (t: Thing) => t.words.split(" | ").some((w) => real.test(w) && (t.kind !== "link" || w.split(/\s+/).length <= 4));
 
+/** Whether the words on a button in any program mean that something real happens. */
+export const soundsReal = (words: string) => real.test(words);
+
 /** free happens at once. unsure follows the person's "Ask me first" setting. real always asks. */
 export type Weight = "free" | "unsure" | "real";
 export function weighPress(t: Thing): Weight {
@@ -55,7 +58,7 @@ export const isSecretField = (t: Thing) => t.type === "password" || /\bcc-|one-t
 
 /** What a chat has already seen, so that nothing private is carried to a site that shouldn't have it. */
 export interface Known { files: boolean; hosts: string[]; been: string[]; said: string; text: string }
-export interface Plan { ask: boolean; once: boolean; key: string; label: string; note: string; log: string; tab?: Tab; thing?: Thing; weight?: Weight; url?: string }
+export interface Plan { was?: any; ask: boolean; once: boolean; key: string; label: string; note: string; log: string; tab?: Tab; thing?: Thing; weight?: Weight; url?: string }
 
 const engines = /(^|\.)(duckduckgo\.com|bing\.com|google\.[a-z.]+|startpage\.com|search\.brave\.com|ecosia\.org|qwant\.com)$/;
 const isEngine = (h: string) => engines.test(h) && !/^(mail|docs|drive|calendar|accounts|photos|contacts|chat|meet|keep|sites)\./.test(h);

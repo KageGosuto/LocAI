@@ -5,14 +5,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { desk, goodbye, hidden } from "./background.ts";
 import { createBrowser, shortcut } from "./browser.ts";
+import { createHands } from "./hands.ts";
+import { createRemote } from "./remote.ts";
 import { createSealed, nameScheme } from "./sandbox.ts";
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let server: { port: number; url: string; close(): Promise<void> } | null = null;
+let server: { port: number; url: string; phones: { on(): boolean; off(): Promise<void> }; close(): Promise<void> } | null = null;
 let quitting = false;
 let noticed = "";
+// Somebody opened LocAI while it was still starting out of sight.
+let wanted = false;
 
 /** Says that an agent finished or needs an answer. Skipped while the person is looking at LocAI. */
 function notify(n: { title: string; text: string; agent: string }) {
@@ -30,6 +35,14 @@ function notify(n: { title: string; text: string; agent: string }) {
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return { width: 1280, height: 820 }; } };
 const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
+
+/** The menu of the icon near the clock. While phones are connected it names them and can cut them off. */
+function trayMenu(phones: string[] = []) {
+  if (!tray) return;
+  tray.setToolTip(phones.length ? `LocAI, connected to ${phones.join(", ")}`.slice(0, 120) : "LocAI");
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: () => open() }, { label: "Agents", click: () => open("agents") }, { label: "Phone", click: () => open("phone") },
+    ...(server?.phones.on() ? [{ label: "Turn off the phone link", click: () => void server?.phones.off().then(() => trayMenu()) }] : []), { type: "separator" as const }, { label: "Quit", click: () => app.quit() }]));
+}
 
 /** Turns a page that LocAI wrote into a PDF. It loads without scripts, and nothing in it can reach the internet or other files. */
 async function print(html: string) {
@@ -74,20 +87,23 @@ function open(page = "") {
     if (c) { e.preventDefault(); win.webContents.send("browser-key", c); }
   });
   win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) browser.place(null); });
+  win.webContents.on("render-process-gone", (_e, d) => { if (d.reason !== "clean-exit" && !quitting) setTimeout(() => win?.webContents.reload(), 1000); });
   void win.loadURL(server!.url + (page ? `#/${page}` : ""));
 }
 
 nameScheme();
-if (!app.requestSingleInstanceLock()) app.quit();
+// "LocAI --quit" ends the copy that is running, for scripts and tests.
+const ends = (args: string[]) => args.includes("--quit");
+if (!app.requestSingleInstanceLock() || ends(process.argv)) app.quit();
 else {
-  app.on("second-instance", () => open());
+  app.on("second-instance", (_e, args) => { if (ends(args)) return app.quit(); if (hidden(args)) return; if (server) open(); else wanted = true; });
   app.on("window-all-closed", () => { /* Training and agents keep going. Quit from the tray. */ });
   app.on("activate", () => open());
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault();
     quitting = true;
-    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => { browser.shutdown(); app.quit(); });
+    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => { goodbye(); browser.shutdown(); app.quit(); });
   });
   void app.whenReady().then(async () => {
     try {
@@ -98,9 +114,12 @@ else {
         trash: (p: string) => shell.trashItem(p),
         notify,
         print,
+        desk,
         sealed: createSealed(() => path.join(__dirname, "pyodide")),
         dataDir: dataDir(),
         browser: browser.driver,
+        screen: createRemote(trayMenu),
+        hands: createHands(() => win, dataDir),
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
       ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] }); return r.filePaths[0] || null; });
@@ -109,15 +128,15 @@ else {
       const box = (r: any) => (r && ["x", "y", "width", "height"].every((k) => Number.isFinite(r[k])) ? r : undefined);
       ipcMain.on("browser-place", (e, id, r) => { if (e.sender === win?.webContents) browser.place(typeof id === "string" ? id : null, box(r)); });
       ipcMain.on("browser-focus", (e) => { if (e.sender === win?.webContents) browser.focus(); });
-      open();
+      if (!hidden() || wanted) open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
-      tray.setToolTip("LocAI");
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: () => open() }, { label: "Agents", click: () => open("agents") }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
+      trayMenu();
       tray.on("click", () => open());
       tray.on("balloon-click", () => open(noticed));
     } catch (e) {
       dialog.showErrorBox("LocAI couldn't start", e instanceof Error ? e.message : String(e));
       quitting = true;
+      goodbye();
       app.quit();
     }
   });

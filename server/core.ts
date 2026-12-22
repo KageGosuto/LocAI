@@ -47,6 +47,8 @@ export interface Settings {
   accessAsk: "changes" | "commands" | "never";
   webAccess: boolean;
   browserAccess: boolean;
+  /** Seeing the screen and using the mouse and keyboard. It only counts with access to the whole computer. */
+  screenAccess: boolean;
   mcpAsk: boolean;
   makeMedia: boolean;
   searchUrl: string;
@@ -75,6 +77,7 @@ const defaults: Settings = {
   accessAsk: "changes",
   webAccess: false,
   browserAccess: false,
+  screenAccess: false,
   mcpAsk: true,
   makeMedia: true,
   searchUrl: "",
@@ -164,6 +167,9 @@ export function openCore(folder: string, c?: Cipher) {
   `);
   if (!(db.prepare("PRAGMA table_info(agents)").all() as any[]).some((c) => c.name === "sites")) db.exec("ALTER TABLE agents ADD COLUMN sites TEXT NOT NULL DEFAULT '[]'");
   if (!(db.prepare("PRAGMA table_info(chats)").all() as any[]).some((c) => c.name === "project")) db.exec("ALTER TABLE chats ADD COLUMN project TEXT");
+  // parent, root, origin and chain say who handed the work over. used and tries are for picking it up after a restart.
+  const runs = (db.prepare("PRAGMA table_info(agent_runs)").all() as any[]).map((c) => c.name);
+  for (const [name, type] of [["parent", "INTEGER"], ["root", "INTEGER"], ["origin", "TEXT"], ["chain", "TEXT NOT NULL DEFAULT '[]'"], ["said", "TEXT"], ["told", "INTEGER NOT NULL DEFAULT 0"], ["used", "INTEGER NOT NULL DEFAULT 0"], ["tries", "INTEGER NOT NULL DEFAULT 0"]]) if (!runs.includes(name)) db.exec(`ALTER TABLE agent_runs ADD COLUMN ${name} ${type}`);
   for (const table of ["chats", "access_log"]) if (!(db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some((c) => c.name === "agent")) db.exec(`ALTER TABLE ${table} ADD COLUMN agent TEXT`);
 }
 

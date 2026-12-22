@@ -35,6 +35,9 @@ test("the engine build matches the computer", () => {
 test("broken tool arguments are repaired", () => {
   for (const s of ['{"a":1}', '{"a":1,}', '```json\n{"a":1}\n```', '"{\\"a\\":1}"', '{"a":1', 'call: {"a":1} done']) assert.deepEqual(t.parseArgs(s), { a: 1 }, s);
   assert.throws(() => t.parseArgs("nonsense"));
+  assert.equal(t.realBreaks("import math\\n\\nprint('a\\nb')\\nif 1:\\n\\tprint(\"x\")"), "import math\n\nprint('a\\nb')\nif 1:\n\tprint(\"x\")");
+  assert.equal(t.realBreaks("print('a\\nb')"), "print('a\\nb')");
+  assert.equal(t.realBreaks("print('a\\nb')\nprint(1)"), "print('a\\nb')\nprint(1)");
 });
 test("private addresses are blocked", () => {
   for (const ip of ["127.0.0.1", "10.1.1.1", "172.20.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1"]) assert.ok(t.isPrivate(ip), ip);
@@ -174,4 +177,8 @@ test("long work keeps the task, the latest message and whole steps when old ones
   const short = t.leaveOut(list, 3);
   assert.deepEqual(short.map((m) => m.tool_calls?.[0].id || m.content), ["task", short[1].content, "go on", "c4", "r4", "c5", "r5"]); assert.match(short[1].content, /left out/);
   assert.deepEqual(t.leaveOut(list.slice(0, 3), 4), list.slice(0, 3));
+});
+test("a list is read from any kind of answer", () => {
+  for (const x of ['{"queries":["a b","c"]}', '```json\n{"queries": ["a b", "c"]}\n```', '1. "a b"\n2. **c**', "Sure:\n- a b\n- c"]) assert.deepEqual(t.readList(x, "queries"), ["a b", "c"], x);
+  assert.deepEqual(t.readList("I can't", "queries"), []);
 });

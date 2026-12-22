@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Solid } from "./solid";
 import { DeckMade } from "./study";
 import { DataChart } from "./datachart";
-import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
+import { base64, call, del, get, patch, post, onPhone, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
 import { AgentBar } from "./agents";
 import { Browser } from "./browser";
@@ -112,7 +112,7 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
     {p.media?.length > 0 && <Shown list={p.media} />}
     {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
-    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.kind === "screen" ? "Doesn't ask again for ordinary clicks and typing until this answer ends" : p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
     {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
   </div>;
 }
@@ -134,6 +134,7 @@ const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]
   const src = m.parts.find((p: any) => p.type === "sources");
   return <article className={`msg ${m.role}`}>
     {m.role === "assistant" && <div className="who">{m.meta.model}</div>}
+    {m.role === "user" && m.meta.from && <div className="who">From {m.meta.from}</div>}
     {m.role === "user" ? <>
       {m.parts.some((p: any) => ["image", "file", "skill"].includes(p.type)) && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "skill" ? <span className="chip" key={i}><Sparkles size={14} />{p.title}</span> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
       {edit === null ? plain(m) && <div className="said">{plain(m)}</div> : <form className="edit" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { on.resend(m, edit); setEdit(null); } }}><textarea autoFocus aria-label="Edit message" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} /><div className="row end"><Button onClick={() => setEdit(null)}>Cancel</Button><Button kind="main" type="submit">Send edited message</Button></div></form>}
@@ -283,7 +284,7 @@ export function ChatPage() {
       {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => { setPanel(!panel); setPiece(null); }}><SlidersHorizontal size={17} /></Icon>}</header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
       {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} last={!run && !chat.agent && m.id === chat.leaf} on={on} />)}</div>
-        : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
+        : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : onPhone ? "Your messages stay between this phone and your computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
     </div>
     <form className="composer" onSubmit={(e) => { e.preventDefault(); if (!run) void send(); }}>
       {pick.menu}

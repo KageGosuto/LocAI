@@ -18,6 +18,7 @@ import type { Question, Reply } from "./mcp.ts";
 import { describeAccess, guarded, logAccess, policy, withPolicy, type Policy } from "./access.ts";
 import { chatRests, chatTabs, update } from "./browser.ts";
 import { describeBrowser, pageAddresses, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
+import { describeScreen, planScreen, screenAsks, screenRests, shortenWindow } from "./screen-tools.ts";
 import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec, type View } from "./tools.ts";
 
 export type Part =
@@ -111,7 +112,8 @@ export function toWire(msgs: Message[], vision: boolean, squeeze = 0, code = fal
   const start = (p: { name: string; text: string }) => (!code || p.text.length < 12000 || !/\.(csv|tsv|xlsx|json|jsonl|log)$/i.test(p.name) ? p.text : `${p.text.slice(0, 2500).replace(/\n[^\n]*$/, "")}\n[This is only the start. The file has ${p.text.split("\n").length} lines. Use run_code to work with all of it: open ${JSON.stringify(p.name)}, which is in the current folder.]`);
   const out: any[] = [];
   const views = msgs.flatMap((m) => m.parts.filter((p) => p.type === "tool" && p.name.startsWith("browse_") && p.result?.includes("<web_page ")));
-  const old = new Set(views.slice(0, -2));
+  const windows = msgs.flatMap((m) => m.parts.filter((p) => p.type === "tool" && p.kind === "screen" && p.result?.includes("<screen_window ")));
+  const old = new Set([...views.slice(0, -2), ...windows.slice(0, -1)]);
   let left = squeeze ? msgs.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool").length, 0) : 0;
   const fit = (s: string) => {
     const most = !squeeze ? Infinity : left-- > 2 ? 300 : squeeze > 1 ? 1500 : Infinity;
@@ -136,8 +138,8 @@ export function toWire(msgs: Message[], vision: boolean, squeeze = 0, code = fal
       if (!text && !calls.length) return;
       if (!calls.length) out.push({ role: "assistant", content: text });
       // One call to a message, because some models' chat formats refuse several.
-      calls.forEach((c, i) => out.push({ role: "assistant", content: i ? "" : text, tool_calls: [{ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } }] }, { role: "tool", tool_call_id: c.id, content: fit(c.result !== undefined && old.has(c) ? shortenPage(c.result) : c.result ?? "This call was stopped before it finished.") }));
-      const seen = vision ? calls.flatMap((c) => c.media || []).filter((x) => x.type === "image").map((x) => asDataUrl(x.url)).filter(Boolean).slice(-4) : [];
+      calls.forEach((c, i) => out.push({ role: "assistant", content: i ? "" : text, tool_calls: [{ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } }] }, { role: "tool", tool_call_id: c.id, content: fit(c.result !== undefined && old.has(c) ? shortenWindow(shortenPage(c.result)) : c.result ?? "This call was stopped before it finished.") }));
+      const seen = vision ? calls.flatMap((c) => (old.has(c) && c.kind === "screen" ? [] : c.media || [])).filter((x) => x.type === "image").map((x) => asDataUrl(x.url)).filter(Boolean).slice(-4) : [];
       if (seen.length) out.push({ role: "user", content: [...seen.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: seen.length > 1 ? "These are the pictures from the tool." : "This is the picture from the tool." }] });
       text = ""; calls = [];
     };
@@ -393,7 +395,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const sawFiles = () => !!host?.private() || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p)));
     const sawPages = () => !!host?.sites().length || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds. An agent keeps to the limit it was given.
-    const most = () => (answer.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")) && !host ? 80 : limit);
+    const most = () => (answer.parts.some((p) => p.type === "tool" && (p.name.startsWith("browse_") || p.kind === "screen")) && !host ? 80 : limit);
     for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
       const about = `${host?.about ?? ""}\n${said()}`;
@@ -403,7 +405,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       // The last round has no tools, and neither does the one after a model starts going in circles, so that there is always an answer.
       const last = round === most() - 1 || circles(answer);
       const tools = narrow(last ? [] : specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [host ? host.system() : o.system ?? settings().systemPrompt, describeMemory(project, remembers), company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
+      const system = [host ? host.system() : o.system ?? settings().systemPrompt, describeMemory(project, remembers), company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat), describeScreen(), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {
@@ -420,7 +422,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
         // Some small models call one tool after another for as long as they have any, and undo their own work on the way.
         // Web pages take many small steps, so there it would stop a model too early.
         const end = out.findLast((m) => m.role === "tool"), done = answer.parts.findLast((p) => p.type === "tool");
-        if (end && !host && tools.length && done?.type === "tool" && done.status === "done" && done.kind !== "browse") end.content += `\n\n[Reminder: the user asked: ${JSON.stringify(wish.trim().slice(0, 300))}. If the result above settles that, tell them the result now without calling more tools. If a step is left, do it.]`;
+        if (end && !host && tools.length && done?.type === "tool" && done.status === "done" && done.kind !== "browse" && done.kind !== "screen") end.content += `\n\n[Reminder: the user asked: ${JSON.stringify(wish.trim().slice(0, 300))}. If the result above settles that, tell them the result now without calling more tools. If a step is left, do it.]`;
         return out;
       };
       const ask = () => stream(
@@ -449,6 +451,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   } finally {
     clearInterval(autosave);
     chatRests(run.chat, run.id);
+    screenRests(run.id);
     delete answer.meta.wait;
     // Now and then a model copies the way replies are marked.
     const said = answer.parts.find((p) => p.type === "text");
@@ -460,7 +463,10 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
 /** What the chat has read so far, for deciding whether an address or a form could carry something private away. */
 function whatIsKnown(msgs: Message[], files: boolean, before: string[] = []): Known {
   const results = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.result ? [p.result] : [])));
-  const said = msgs.flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) : []));
+  // meta.said holds the person's own words when the message was put together by LocAI or came from another agent.
+  const words = (m: Message) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : []));
+  const said = msgs.flatMap((m) => (m.role !== "user" ? [] : m.meta.said === undefined ? words(m) : [m.meta.said]));
+  results.push(...msgs.flatMap((m) => (m.role === "user" && m.meta.said !== undefined ? words(m) : [])));
   // Only the browser's own results say where the chat has been, because other text could fake the mark.
   const been = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.name.startsWith("browse_") && p.result ? pageAddresses(p.result) : [])));
   return { files, been, hosts: [...new Set([...before, ...results.flatMap(pageHosts)])], said: said.join("\n"), text: results.join("\n") };
@@ -469,16 +475,16 @@ function whatIsKnown(msgs: Message[], files: boolean, before: string[] = []): Kn
 /** Whether an answer keeps making the same calls with the same results, or keeps failing. */
 function circles(answer: Message) {
   const calls = answer.parts.filter((p) => p.type === "tool"), seen = new Set<string>();
-  const again = calls.filter((p) => { const k = `${p.name} ${p.args} ${p.result}`, had = seen.has(k); seen.add(k); return had && p.kind !== "browse"; }).length;
+  const again = calls.filter((p) => { const k = `${p.name} ${p.args} ${p.result}`, had = seen.has(k); seen.add(k); return had && p.kind !== "browse" && p.kind !== "screen"; }).length;
   // A page can be read again for a good reason, but not six times in a row with nothing new. Elsewhere three times is plenty.
-  const most = calls.at(-1)?.kind === "browse" ? 6 : 3, end = calls.slice(-most), stuck = end.length === most && end.every((p) => p.name === end[0].name && p.args === end[0].args && p.result === end[0].result);
+  const most = ["browse", "screen"].includes(calls.at(-1)?.kind || "") ? 6 : 3, end = calls.slice(-most), stuck = end.length === most && end.every((p) => p.name === end[0].name && p.args === end[0].args && p.result === end[0].result);
   return stuck || again >= 4 || (calls.length >= 6 && calls.slice(-6).every((p) => p.status === "failed"));
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
 const projectOf = (chat: string): string | null => (db.prepare("SELECT project FROM chats WHERE id=?").get(chat) as any)?.project ?? null;
 /** Whether words that the person didn't write came in, such as an attached file, a document or a web page. */
-const sawOthers = (msgs: Message[]) => msgs.some((m) => m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && ["web", "docs", "mcp", "browse", "look", "run"].includes(p.kind || ""))));
+const sawOthers = (msgs: Message[]) => msgs.some((m) => m.meta.from || m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && ["web", "docs", "mcp", "browse", "screen", "look", "run"].includes(p.kind || ""))));
 const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online) || t.name === "search_chats";
 
 async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, outside: boolean, known: () => Known, model: string, sent: Pick<ToolContext, "picture" | "given">, host?: Host) {
@@ -506,7 +512,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       if (on && host?.patience) (wait = setTimeout(() => gone.abort(new AppError("The user didn't hand the browser back in time. Leave this step and say in your report what still needs them.")), host.patience * 60000)).unref();
       if (host) announce("agents");
     };
-    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, ...sent, note: (text) => { p.note = text || note; show(); },
+    const ctx: ToolContext = { who: refName(model), sees: modelSees(model), stop: () => run.ctl.abort(), chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, ...sent, note: (text) => { p.note = text || note; show(); },
       attach: (m) => { (p.media ??= []).push(m); show(); },
       view: (v) => { p.view = v; show(); },
       find: (q) => searchTools(specs, q, run.opened),
@@ -521,14 +527,15 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       write: async (messages, max) => ({ text: (await stream({ model, messages, sampling: { max_tokens: max }, signal: run.ctl.signal }, () => {})).text, model: refName(model) }),
     };
     let note = "";
-    const plan = t.kind === "browse" ? await guarded("browser", alive, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
+    const plan = t.kind === "browse" ? await guarded("browser", alive, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : t.kind === "screen" ? await guarded("screen", alive, (signal) => planScreen(t.name, args, { ...ctx, signal })) : null;
     p.note = note = plan ? plan.note : t.kind === "web" && !private_ ? "" : preview(t, args);
     if (plan) { ctx.plan = plan; p.label = plan.label; p.once = plan.once; p.rest = plan.key; detail = plan.log; }
     if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, t.kind === "note" ? outside : private_) && !run.allowed.has(t.name)) {
       p.status = "waiting";
       show();
       // The browser shows the same question, because the person may be watching there.
-      const tab = plan && (plan.tab || chatTabs(run.chat)[0]);
+      if (t.kind === "screen") screenAsks(run.id);
+      const tab = plan && t.kind === "browse" && (plan.tab || chatTabs(run.chat)[0]);
       if (tab) update(tab, { ask: { run: run.id, call: c.id, label: p.label, text: p.note, once: plan.once, rest: plan.key } });
       run.asking = p;
       let late = false;

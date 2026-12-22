@@ -1,5 +1,19 @@
 # Changes
 
+## Next
+
+- Models can see open windows, click, type and press keys in any program on Windows. It works from a numbered list, so models that can't see pictures can do it too. It is off until you give them the whole computer and turn it on, and LocAI asks first.
+- An Android app. Pair it with a code, then chat with your computer's models from the phone, answer when they ask first, and see and control the computer's screen. It works on your home network, or from anywhere through Tailscale.
+- A Phone page that turns the link on, lists paired phones and decides which of them may use the screen. It is off until you turn it on.
+- With a paired phone, LocAI starts when you sign in to Windows and keeps the computer awake, unless it runs on battery. You can turn both off on the Phone page.
+- Agents can hand work to each other. The one that asked gets the report and goes on with it. Handed-over work may only do what both agents may do, never goes in circles, and shows who asked whom. One button stops the whole job.
+- Agents keep working while the computer is on. LocAI starts when you sign in to Windows, without a window, as soon as you have an agent. You can turn that off on the Agents page or in Settings.
+- Work that was cut off by a restart, a crash or quitting LocAI goes on where it was. After a crash LocAI starts again by itself.
+- The computer stays awake while agents work, unless it runs on battery. You can turn that off too.
+- Research works with models that can't be held to a fixed answer form, such as Gemma 3.
+- Code that a small model writes with its line breaks spelled out runs.
+- A hole in a 3D model goes all the way through when the model gives no height for it.
+
 ## 0.3.0
 
 - A Create page that makes pictures, video, speech, music and sound effects on your computer. You see each model's license, size and needs before you download it.

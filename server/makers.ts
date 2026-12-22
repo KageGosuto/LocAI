@@ -75,7 +75,7 @@ export const makers: Maker[] = [
   },
   {
     id: "moss-sound", kind: "sound", name: "MOSS-SoundEffect v2", by: "OpenMOSS", license: "Apache-2.0", page: "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0", program: "audio", longest: 30,
-    about: "Makes sound effects and background noise, up to 30 seconds. Describe the sound in English or Chinese.", vram: 6, ram: 12, slow: "Without a graphics card, one sound takes about half an hour, however short it is.",
+    about: "Makes sound effects and background noise, up to 30 seconds. Describe the sound in English or Chinese.", vram: 6, ram: 12, slow: "Without a graphics card, one sound takes close to an hour, however short it is.",
     files: [{ role: "model", repo: sound, path: "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf", size: 4001175520 }],
   },
   {

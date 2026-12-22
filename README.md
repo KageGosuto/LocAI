@@ -36,7 +36,7 @@ Open **Create**, choose a kind and get a model. Every model shows its license, i
 | Video | FastWan 2.2 5B (also starts from a picture), Wan 2.1 1.3B | Can take hours. Use a card with 8 GB or more |
 | Speech | Kokoro 82M (seven languages), Qwen3 TTS VoiceDesign (describe a voice) | Kokoro takes seconds |
 | Music | ACE-Step 1.5 Turbo, with or without singing | Minutes for a short piece |
-| Sound effects | MOSS-SoundEffect v2 | About half an hour |
+| Sound effects | MOSS-SoundEffect v2 | Close to an hour, however short |
 | Speech to text | Parakeet TDT 0.6B v3 (25 European languages), Qwen3 ASR 0.6B (30 languages) | Both run on the processor |
 
 Clips are silent and up to five seconds long. LocAI can't copy a real person's voice. Chat models can make all of these as well, and you can turn that off on the **Access** page.
@@ -87,6 +87,18 @@ Models can't touch it until you turn on **Let models use the browser**, beside t
 
 LocAI judges a button by its words and its form. That is good but not perfect, so watch anything that matters. Small models also misread pages.
 
+## The screen, mouse and keyboard
+
+On Windows a model can use any program the way you do. It reads what a window shows as a numbered list, then clicks, types, presses keys and scrolls. Because it works from that list, models that can't see pictures can do it too. Models that can see also get a picture of the window.
+
+It is off at first. Give models the **Whole computer** under **Access**, then turn on **Let models use the screen, mouse and keyboard**. Agents with limits of their own have the same switch.
+
+- LocAI asks before the first click or entry. You can allow the ordinary ones for the whole answer. It asks every time before a click that may buy, send or delete something, before Enter or Delete, and before typing into a password box. If you set **Ask me first** to never, it doesn't ask at all.
+- A bar at the bottom of the screen says who is using the computer. **Stop** on it ends the answer at once. LocAI's window moves aside meanwhile and comes back for questions and at the end.
+- Hidden passwords are never read, and a model can't click or type in LocAI itself.
+- It can't use programs that run as administrator, the sign-in screen or Windows' questions about administrator rights. Some games and older programs don't say what is in their windows.
+- Small models misread windows and click the wrong thing. For files and commands the other tools are quicker and safer.
+
 ## Agents
 
 An agent is a model with a job that lasts. You name it, write its instructions and pick its model on the **Agents** page. After that you can chat with it, give it work to do alone, or set up tasks that repeat.
@@ -94,9 +106,35 @@ An agent is a model with a job that lasts. You name it, write its instructions a
 - **Memory**: it keeps short notes between chats and tasks. You can read, change and remove every note.
 - **Access**: it follows the same levels as chats, or limits of its own that only you can change. No tool lets an agent raise its access or turn on a task by itself. It can only suggest one.
 - **Work**: one piece runs at a time. When something needs your OK, the question waits on the Agents page and the next agent carries on. If you don't answer in time, it goes on without that step.
-- **Control**: every step and report is kept, and you can stop one piece of work, pause one agent or pause them all.
+- **Teamwork**: an agent can hand part of a job to another one and gets its report back. Handed-over work may only do what both agents may do. What one agent read privately stays private when it is passed on. An agent that is already in the line can't be asked again, and one job is handed over at most 20 times. You can keep an agent out of this under Setup.
+- **Control**: every step and report is kept, and you can stop one piece of work, stop a whole job that several agents share, pause one agent or pause them all.
 
-Tasks run while LocAI is running, also with its window closed. Small models sometimes stop early on long jobs, so check the report. Of the small ones tested, `granite4:3b` finished the most. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
+Agents go on for as long as the computer is on:
+
+- LocAI starts when you sign in to Windows, as an icon near the clock and without a window. This begins once you have an agent or a paired phone, needs no administrator rights, and can be turned off on the Agents page or in Settings.
+- Work that was cut off by a restart or a crash goes on where it was, and tasks that came due meanwhile run afterwards.
+- The computer doesn't go to sleep while an agent works, unless it runs on battery. This can be turned off too.
+- Nothing runs while the computer sleeps, is off or you are signed out. Locking the screen is fine.
+
+Small models sometimes stop early on long jobs, so check the report. Of the small ones tested, `granite4:3b` finished the most. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
+
+## The Android app
+
+Chat with your computer's models from your phone, answer when a model asks before it changes something, and see and control the computer's screen. The models, chats and files stay on the computer. It needs Android 10 or newer.
+
+1. On the phone, get the `.apk` file from [Releases](https://github.com/KageGosuto/LocAI/releases) and open it. It doesn't come from the Play Store, so Android asks you to allow the installation.
+2. In LocAI on the computer, open **Phone** and turn on **Let paired phones connect**. When Windows asks, allow LocAI on private networks.
+3. Choose **Add a phone**, scan the code with the app, compare the number on both screens and let the phone in.
+
+**What a phone can do.** It can use your chats, and models keep the access level you chose on the computer. A phone can't change that level, the settings, the models or the tools. Seeing and controlling the screen is a separate switch for each phone and is off at first. A phone with that switch on can do whatever you can do at the computer, so the app asks for your fingerprint or PIN when it opens, if the phone has a lock. A bar at the top of the computer's screen says when a phone is using it, and its **Stop** button ends that and turns the switch off.
+
+**How it is protected.** The link is off until you turn it on. It uses TLS 1.3 with a certificate on both sides: the phone knows the computer from the code, and the computer knows each phone you let in. You can remove a phone at any time, and it is cut off at once.
+
+**Away from home.** Install [Tailscale](https://tailscale.com/download) on the computer and the phone and sign in to the same account. It is free for personal use and joins both in a private network. Connect once at home afterwards, so that the phone learns the new address. Don't open a port on your router. LocAI turns away connections from the internet.
+
+**Staying reachable.** While the link is on and a phone is paired, LocAI starts when you sign in to Windows and keeps the computer from going to sleep, unless it runs on battery. Both have a switch on the Phone page.
+
+**Limits.** The computer has to be on, signed in and running LocAI. Windows doesn't let other programs show or control its sign-in screen, its questions about administrator rights, or programs that run as administrator. There is no sound from the computer yet.
 
 ## Work on the code
 
@@ -108,9 +146,10 @@ Needs Node 22 or newer.
 | `npm start` | Builds and opens the app |
 | `npm run serve` | Runs without a window and prints an address to open |
 | `npm test` | Runs the tests. The browser tests also need `npx install-electron` and `npm run build` first |
+| `npm run build:phone` | Builds the pages inside the Android app. Then `./gradlew assembleDebug` in `android/` makes the app, which needs the Android SDK |
 | `npm run dist:win` | Builds the Windows zip and installer into `release/` |
 
-`server/` is the local server, `ui/` the interface, `electron/` the window and the browser's pages, and `python/` the training and export workers. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
+`server/` is the local server, `ui/` the interface, `electron/` the window and the browser's pages, `python/` the training and export workers, `phone/` the pages of the Android app and `android/` the app around them. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
 
 ## Credits and license
 

@@ -1,0 +1,59 @@
+# Builds the Android app and tests it in an emulator against the real desktop app.
+name: Android
+on:
+  # The Windows workflow runs this on main, before it publishes a release.
+  workflow_call:
+    secrets:
+      ANDROID_KEYSTORE: { required: false }
+      ANDROID_KEYSTORE_PASSWORD: { required: false }
+  pull_request:
+    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/cert.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
+permissions:
+  contents: read
+concurrency: { group: "android-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build && npm run build:phone
+      # The signing key is kept as a secret of this repository. Without it, as in a fork, the release build comes out unsigned.
+      # Only this step gets the key, so that nothing that runs later can read it.
+      - name: Build the app and sign it
+        working-directory: android
+        env: { KEY: "${{ secrets.ANDROID_KEYSTORE }}", PASSWORD: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
+        run: |
+          [ -n "$KEY" ] || echo "::warning::There is no secret named ANDROID_KEYSTORE."
+          [ -n "$PASSWORD" ] || echo "::warning::There is no secret named ANDROID_KEYSTORE_PASSWORD."
+          if [ -n "$KEY" ] && [ -n "$PASSWORD" ]; then
+            trap 'rm -f "$RUNNER_TEMP/locai.jks"' EXIT
+            printf %s "$KEY" | base64 -d > "$RUNNER_TEMP/locai.jks"
+            export LOCAI_KEYSTORE="$RUNNER_TEMP/locai.jks" LOCAI_KEYSTORE_PASSWORD="$PASSWORD" LOCAI_KEY_PASSWORD="$PASSWORD" LOCAI_KEY_ALIAS=locai
+          fi
+          ./gradlew --no-daemon --console=plain assembleDebug assembleRelease lintRelease
+      - name: Name the app by its version
+        run: |
+          version=$(node -p "require('./package.json').version"); cd android/app/build/outputs/apk/release; mkdir -p "$GITHUB_WORKSPACE/app"
+          if [ -f app-release.apk ]; then cp app-release.apk "$GITHUB_WORKSPACE/app/LocAI-$version-android.apk"; "$(ls -d $ANDROID_HOME/build-tools/36.*/ | tail -1)apksigner" verify --print-certs app-release.apk; else cp app-release-unsigned.apk "$GITHUB_WORKSPACE/app/LocAI-$version-android-unsigned.apk"; fi
+      - uses: actions/upload-artifact@v6
+        with: { name: LocAI-android, path: app/*.apk, if-no-files-found: error }
+      - run: npx install-electron
+      - name: Let the emulator use the processor directly
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: android-pictures, path: shots, if-no-files-found: ignore }

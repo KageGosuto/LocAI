@@ -15,7 +15,9 @@ import { hf, downloadModel, downloadWeights, modelVersions, searchModels } from 
 import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as cards from "./cards.ts";
+import { screenReady } from "./screen-tools.ts";
 import * as docs from "./knowledge.ts";
+import * as link from "./link.ts";
 import * as meaning from "./meaning.ts";
 import { modelSees, parseRef } from "./llm.ts";
 import { bundleAbout, openBundle } from "./bundles.ts";
@@ -50,7 +52,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
     version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"),
+    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(),
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();
@@ -131,18 +133,27 @@ router
   .on("GET /api/agents", () => agents.listAgents())
   .on("POST /api/agents", async (c) => agents.saveAgent(await c.json()))
   .on("POST /api/agents/pause", async (c) => agents.pauseAll(!!(await c.json()).paused))
+  .on("POST /api/agents/background", async (c) => agents.setBackground(await c.json()))
   .on("GET /api/agents/:id", (c) => agents.agentDetail(c.params.id))
   .on("DELETE /api/agents/:id", (c) => agents.deleteAgent(c.params.id))
   .on("POST /api/agents/:id/pause", async (c) => agents.pauseAgent(c.params.id, !!(await c.json()).paused))
   .on("POST /api/agents/:id/seen", (c) => agents.markSeen(c.params.id))
   .on("POST /api/agents/:id/talk", (c) => agents.talk(c.params.id))
   .on("POST /api/agents/:id/work", async (c) => agents.giveWork(c.params.id, await c.json()))
-  .on("POST /api/agents/:id/runs/:run/stop", (c) => agents.stopRun(c.params.id, Number(c.params.run)))
+  .on("POST /api/agents/:id/runs/:run/stop", (c) => agents.stopRun(c.params.id, Number(c.params.run), c.query.get("all") === "1"))
   .on("POST /api/agents/:id/notes", async (c) => agents.saveNote(c.params.id, await c.json()))
   .on("DELETE /api/agents/:id/notes", (c) => agents.clearNotes(c.params.id))
   .on("DELETE /api/agents/:id/notes/:note", (c) => agents.deleteNote(c.params.id, Number(c.params.note)))
   .on("POST /api/agents/:id/tasks", async (c) => agents.saveTask(c.params.id, await c.json()))
   .on("DELETE /api/agents/:id/tasks/:task", (c) => agents.deleteTask(c.params.id, c.params.task))
+  // Phones. None of these can be reached from a phone.
+  .on("GET /api/phone", () => ({ ...link.linkState(), background: agents.background() }))
+  .on("PUT /api/phone", async (c) => { const b = await c.json(); if (typeof b.awake === "boolean") link.setWakeful(b.awake); if (typeof b.on === "boolean") await link.setLink(b.on); })
+  .on("POST /api/phone/pair", () => link.startPairing())
+  .on("DELETE /api/phone/pair", () => link.cancelPairing())
+  .on("POST /api/phone/answer", async (c) => { const b = await c.json(); link.answerPairing(!!b.ok, !!b.screen, String(b.code)); })
+  .on("PATCH /api/phone/:id", async (c) => { const b = await c.json(); link.setPhone(c.params.id, { screen: b.screen === undefined ? undefined : !!b.screen, name: b.name }); })
+  .on("DELETE /api/phone/:id", (c) => link.removePhone(c.params.id))
   // Access and tools
   .on("GET /api/access/log", (c) => accessLog(c.query.get("agent")))
   .on("DELETE /api/access/log", () => clearAccessLog())

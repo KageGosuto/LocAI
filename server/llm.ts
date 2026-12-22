@@ -56,6 +56,8 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
   }
   if (!res.ok || !res.body) {
     const t = await res.text();
+    // The engine can't hold every model to a fixed form. The prompt asks for it too, and that is often enough.
+    if (i.schema && /sampler|grammar/i.test(t)) return request(l, { ...i, schema: undefined }, onDelta, plain);
     let msg = t.slice(0, 400);
     try { const j = JSON.parse(t); msg = j.error?.message || j.message || msg; } catch { /* Plain text. */ }
     if (/exceed.*context|context.*(size|length|exceed)/i.test(msg)) msg = "This chat is longer than the model's context. Raise the context length or start a new chat.";
