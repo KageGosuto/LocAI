@@ -11,7 +11,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac | Other engines, NPU, manual split across cards |
 | Find and manage models | Hugging Face browser, local folders, other apps' models | Yes, with resume and checksum. Sources are Hugging Face, GitHub, the Ollama library, links and files. Also finds Ollama, LM Studio and Hugging Face cache models | Model cards, trending lists |
 | Chat | Branches, thinking, files, images in, presets, projects, memory | Yes, with projects, memory, a panel beside the chat and several models in one chat | Summarizing long chats |
-| Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, sealed and full Python, commands, web search with five services, page reading, Office and PDF files, charts, 43 skills, MCP servers on the computer and online | Computer use |
+| Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, sealed and full Python, commands, web search with five services, page reading, Office and PDF files, charts, the screen, mouse and keyboard on Windows, 43 skills, MCP servers on the computer and online | None |
 | Computer access | Operating system sandbox | Four levels the person chooses, limited to chosen folders below the last one. Asks first, and keeps a history | A sandbox for programs |
 | Compare models | Yes | Two side by side | More than two |
 | Documents (RAG) | Yes | Yes, by words and by meaning | Scanned PDFs |

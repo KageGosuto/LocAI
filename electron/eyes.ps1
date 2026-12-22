@@ -62,8 +62,10 @@ public static class Eyes {
     { ControlType.Button, "button" }, { ControlType.SplitButton, "button" }, { ControlType.Edit, "text box" }, { ControlType.CheckBox, "checkbox" }, { ControlType.ComboBox, "list" }, { ControlType.Hyperlink, "link" },
     { ControlType.ListItem, "item" }, { ControlType.DataItem, "row" }, { ControlType.MenuItem, "menu item" }, { ControlType.RadioButton, "option" }, { ControlType.Slider, "slider" }, { ControlType.Spinner, "number box" },
     { ControlType.TabItem, "tab" }, { ControlType.TreeItem, "tree item" }, { ControlType.Document, "page" }, { ControlType.Text, "text" }, { ControlType.Image, "picture" }, { ControlType.HeaderItem, "text" }, { ControlType.StatusBar, "text" }, { ControlType.ProgressBar, "text" } };
-  static readonly AutomationProperty[] props = { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, AutomationElement.IsPasswordProperty, AutomationElement.HasKeyboardFocusProperty,
+  static readonly AutomationProperty[] props = { AutomationElement.NameProperty, AutomationElement.AutomationIdProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, AutomationElement.IsPasswordProperty, AutomationElement.HasKeyboardFocusProperty,
     ValuePattern.ValueProperty, ValuePattern.IsReadOnlyProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty };
+  // The arrows of scroll bars only get in the way, because there is a tool for scrolling.
+  static readonly HashSet<string> arrows = new HashSet<string> { "UpButton", "DownButton", "UpPageButton", "DownPageButton", "SmallDecrement", "SmallIncrement", "LargeDecrement", "LargeIncrement", "VerticalSmallDecrease", "VerticalSmallIncrease", "VerticalLargeDecrease", "VerticalLargeIncrease", "HorizontalSmallDecrease", "HorizontalSmallIncrease", "HorizontalLargeDecrease", "HorizontalLargeIncrease" };
   static object get(AutomationElement e, AutomationProperty p) { try { var v = e.GetCachedPropertyValue(p, true); return v == AutomationElement.NotSupported ? null : v; } catch { return null; } }
 
   /** What a window and the menus above it show, in reading order. */
@@ -89,6 +91,7 @@ public static class Eyes {
       if (list.Count >= most) return;
       var type = get(e, AutomationElement.ControlTypeProperty) as ControlType; string kind;
       if (type == null || !kinds.TryGetValue(type, out kind)) continue;
+      if (kind == "button" && arrows.Contains((get(e, AutomationElement.AutomationIdProperty) as string) ?? "")) continue;
       var r = get(e, AutomationElement.BoundingRectangleProperty); if (!(r is Rect)) continue;
       var b = (Rect)r; if (b.IsEmpty || b.Width < 1 || b.Height < 1) continue;
       var secret = (get(e, AutomationElement.IsPasswordProperty) as bool?) == true;
