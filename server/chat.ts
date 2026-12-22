@@ -11,7 +11,7 @@ import { fitting, skillParts, skillTool } from "./skills.ts";
 import type { Question, Reply } from "./mcp.ts";
 import { describeAccess, guarded, logAccess, withPolicy, type Policy } from "./access.ts";
 import { chatRests, chatTabs, update } from "./browser.ts";
-import { describeBrowser, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
+import { describeBrowser, pageAddresses, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
 import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec } from "./tools.ts";
 
 export type Part =
@@ -366,7 +366,9 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
 function whatIsKnown(msgs: Message[], files: boolean): Known {
   const results = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.result ? [p.result] : [])));
   const said = msgs.flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) : []));
-  return { files, hosts: [...new Set(results.flatMap(pageHosts))], text: [...said, ...results].join("\n") };
+  // Only the browser's own results say where the chat has been, because other text could fake the mark.
+  const been = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.name.startsWith("browse_") && p.result ? pageAddresses(p.result) : [])));
+  return { files, been, hosts: [...new Set(results.flatMap(pageHosts))], said: said.join("\n"), text: results.join("\n") };
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */

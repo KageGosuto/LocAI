@@ -54,7 +54,7 @@ export function weighEnter(t: Thing): Weight {
 export const isSecretField = (t: Thing) => t.type === "password" || /\bcc-|one-time-code|(new|current)-password|card.?(number|no\b|num)|\bcvv|\bcvc|security.?code|\biban\b|\bssn\b|social.?security|passcode|\bpin\b|kartennummer|num[eé]ro de carte|n[uú]mero de tarjeta|passwor[dt]|contraseña|mot de passe/.test(t.field || "");
 
 /** What a chat has already seen, so that nothing private is carried to a site that shouldn't have it. */
-export interface Known { files: boolean; hosts: string[]; text: string }
+export interface Known { files: boolean; hosts: string[]; been: string[]; said: string; text: string }
 export interface Plan { ask: boolean; once: boolean; key: string; label: string; note: string; log: string; tab?: Tab; thing?: Thing; weight?: Weight; url?: string }
 
 const engines = /(^|\.)(duckduckgo\.com|bing\.com|google\.[a-z.]+|startpage\.com|search\.brave\.com|ecosia\.org|qwant\.com)$/;
@@ -89,10 +89,11 @@ async function look(t: Tab, ref: number, point = false): Promise<Thing> {
 export async function planBrowse(name: string, a: any, ctx: ToolContext, known: Known): Promise<Plan> {
   const level = policy().accessAsk, plan = (p: Partial<Plan>): Plan => ({ ask: false, once: false, key: name, label: browseTools.find((t) => t.name === name)!.label, note: "", log: "", ...p });
   if (name === "browse_open") {
-    const u = fullUrl(a.url), text = known.text.toLowerCase(), worry = carries(known, u.host);
-    // An address the person wrote, or one that was already on screen, carries nothing new.
-    const given = text.includes(u.href.toLowerCase().replace(/\/$/, "")) || (u.pathname === "/" && !u.search && !u.hash && text.includes(u.hostname.replace(/^www\./, "")));
-    return plan({ url: u.href, label: `Open ${u.host}`, log: u.href, ask: !!worry && !given && level !== "never", note: worry && !given ? worries[worry] : "", key: `${name} ${u.host}` });
+    const u = fullUrl(a.url), said = known.said.toLowerCase(), href = u.href.toLowerCase(), worry = carries(known, u.host);
+    // An address the person wrote, or a page this chat has been on, is fine. One that only stood in a page's text may be that page giving orders.
+    const mine = said.includes(href.replace(/\/$/, "")) || (u.pathname === "/" && !u.search && !u.hash && said.includes(u.hostname.replace(/^www\./, "")));
+    const given = mine || known.been.includes(u.href), read = known.text.toLowerCase().includes(href.replace(/\/$/, ""));
+    return plan({ url: u.href, label: `Open ${u.host}`, log: u.href, ask: !!worry && !given && level !== "never", note: worry && !given ? (read ? "This address came from something the model read, not from you. A page can use one to steer the model." : worries[worry]) : "", key: `${name} ${u.host}` });
   }
   if (name !== "browse_click" && name !== "browse_type") return plan(name === "browse_handoff" ? { log: String(a.request || "") } : { log: String(a.to || a.find || "") });
   const tab = chatTab(ctx.chat, ctx.run || "");
@@ -144,7 +145,8 @@ export function pageResult(p: Seen, a: { part?: number; find?: string } = {}, be
 }
 /** Only the newest pages stay whole in what the model gets, because old ones fill its memory and their numbers are out of date. */
 export const shortenPage = (s: string) => s.replace(/(<web_page [^>]*>)\n[\s\S]*\n<\/web_page>[\s\S]*$/, "$1(This older view was left out.)</web_page>");
-export const pageHosts = (s: string) => [...s.matchAll(/<web_page address="([^"]+)"/g)].flatMap((m) => { try { return [new URL(m[1]).host]; } catch { return []; } });
+export const pageAddresses = (s: string) => [...s.matchAll(/<web_page address="([^"]+)"/g)].map((m) => m[1]);
+export const pageHosts = (s: string) => pageAddresses(s).flatMap((a) => { try { return [new URL(a).host]; } catch { return []; } });
 
 async function settle(id: string, signal: AbortSignal, first = 250) {
   const d = drive(), end = Date.now() + 20000;
