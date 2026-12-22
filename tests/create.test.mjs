@@ -113,6 +113,9 @@ test("a picture can be changed or brought to life", async () => {
   assert.ok(tools.seen().at(-1).a.includes("-r"));
   await finish(await api("POST", "/api/create", { kind: "video", prompt: "it moves", picture: png(600, 300).toString("base64") }));
   assert.ok(tools.seen().at(-1).first > 100); assert.ok((await made("video"))[0].options.width > (await made("video"))[0].options.height);
+  await finish(await api("POST", "/api/create", { kind: "video", maker: "fastwan-5b", prompt: "too short", seconds: 1, detail: "low" }));
+  const o = (await made("video"))[0].options;
+  assert.deepEqual([o.seconds, o.detail, o.width], [2, "normal", 832], "clips too small for the model are made bigger");
   assert.deepEqual(fs.readdirSync(path.join(root, "data/create/tmp")), []);
   await assert.rejects(api("POST", "/api/create", { kind: "image", prompt: "x", picture: Buffer.from("not a picture at all, sorry").toString("base64") }), /PNG or JPEG/);
 });
