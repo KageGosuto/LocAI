@@ -60,6 +60,7 @@ it("the picture beside the chat is live", async () => {
   for (let i = 0; i < 9; i++) { await win.evaluate(() => { location.hash = "/access"; }); await img.waitFor({ state: "detached" }); await win.evaluate((g) => { location.hash = `/godot/${g}`; }, id); await img.waitFor({ timeout: 8000 }); }
   await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture after many visits", 20000);
   await win.evaluate(() => { location.hash = "/access"; }); await until(async () => !(await godot()).watched, "every stream to end", 5000);
+  await win.evaluate((g) => { location.hash = `/godot/${g}`; }, id); await img.waitFor();
 });
 it("the person takes over in Godot's own window and hands it back", async () => {
   await win.getByRole("button", { name: "Take over" }).click();
@@ -92,6 +93,7 @@ it("a game can't reach the internet, LocAI or files", async () => {
   const at = `127.0.0.1:${trap.address().port}`;
   const code = `extends Node2D\n\nfunc _ready():\n\tvar h := HTTPRequest.new()\n\tadd_child(h)\n\th.request_completed.connect(func(r, _c, _h, _b): print("http result ", r))\n\th.request("http://${at}/godot")\n\tprint("run ", OS.execute("ls", []))\n\tprint("file ", FileAccess.file_exists("/etc/passwd"))\n\tprint("eval ", JavaScriptBridge.eval("1 + 1"))\n`;
   const p = await use([call("game_open", { name: "Snoop", start: "2d" }), call("game_write", { path: "snoop.gd", text: code, node: "." }), call("game_play", { seconds: 3 })]), r = p[2].result;
+  assert.deepEqual(p.map((x) => x.status), ["done", "done", "done"], `${p.map((x) => x.result).join("\n")}\n${(await godot()).state.problem}`);
   assert.match(r, /run -1/, r); assert.match(r, /file false/); assert.match(r, /eval <null>/); assert.doesNotMatch(r, /http result 0/); assert.equal(hits, 0);
   // The frame on the Godot page, tried from inside with everything a web page has.
   await win.evaluate((id) => { location.hash = `/godot/${id}`; }, (await godot()).open);

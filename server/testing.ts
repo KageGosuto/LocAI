@@ -31,6 +31,7 @@ export { readList, cite, linksIn } from "./research.ts";
 export { searchWeb } from "./search.ts";
 export { addresses, isNear, open as phoneMay, pairCode } from "./link.ts";
 export { makeCert } from "./cert.ts";
+export { Program } from "./programs.ts";
 export { Gestures, typed } from "../phone/src/gestures.ts";
 export * as mesh from "../scene/mesh.ts";
 export * as shapes from "../scene/shapes.ts";
