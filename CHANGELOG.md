@@ -1,6 +1,8 @@
 # Changes
 
-## Next
+## 0.5.0
+
+This version is much larger, because Blender and Godot come with it. The setup file is about 620 MB and LocAI takes about 1.5 GB once installed. Blender's own window, its live picture and Take over have been tested on Linux, but not yet on Windows. If your graphics driver is too old for that window, Blender still works without it.
 
 - A 3D page for building models by hand: shapes, drawn outlines, editing of points, edges and faces, joining, cutting, rounding, colors, patterns and pictures. It opens GLB, glTF, OBJ, STL, FBX, DAE, 3MF and PLY files, and saves GLB, OBJ, STL and 3MF.
 - Models can build in a 3D scene with the same tools while you watch. Every step shows who made it and can be undone.

@@ -1,12 +1,12 @@
 # Unsloth Desktop feature map and LocAI coverage
 
-LocAI 0.4 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It also writes down speech and does web research. It doesn't yet cover characters.
+LocAI 0.5 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It makes pictures, video, speech, music and sound effects, writes down speech and does web research. It also brings a 3D page, Blender, the Godot game engine and an Android app, which Unsloth Desktop doesn't have. It doesn't yet cover characters.
 
 This map comes from reading Unsloth's public repository at commit [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060) and its [Desktop](https://unsloth.ai/docs/desktop) and [Studio](https://unsloth.ai/docs/new/studio) documentation, on 22 December 2026. LocAI's code, screens, text and icon were written from scratch. None of Unsloth's Studio code, which is under AGPL-3.0, was copied.
 
 ## Coverage
 
-| Area | Unsloth Desktop | LocAI 0.4 | Missing in LocAI |
+| Area | Unsloth Desktop | LocAI 0.5 | Missing in LocAI |
 |---|---|---|---|
 | Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac | Other engines, NPU, manual split across cards |
 | Find and manage models | Hugging Face browser, local folders, other apps' models | Yes, with resume and checksum. Sources are Hugging Face, GitHub, the Ollama library, links and files. Also finds Ollama, LM Studio and Hugging Face cache models | Model cards, trending lists |
@@ -25,6 +25,8 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Audio | Speech to text, text to speech, voices, music | Speech to text, dictation, text to speech, voices from a description, music, sound effects | Voice cloning is left out on purpose |
 | Research and browser | Deep research, built-in browser | Research with a cited report, and a Chromium browser shared by the person and their models | |
 | Making games | No | The Godot engine on its own page, shared by the person and their models, with sealed play and export for the web and Windows | Export for phones |
+| 3D | No | A 3D page for building by hand or with a model, and the official Blender on its own page for modeling, animation, pictures and films | Blender's own window hasn't been tested on Windows |
+| Phone | No | An Android app that chats, answers questions, watches Blender and Godot, and sees and controls the computer's screen, from anywhere | iPhone |
 | Scheduled tasks | Yes | Yes, by agents that keep a memory, have access limits of their own, hand work to each other and go on while the computer is on | Starting on events other than a time |
 | Characters, translation, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |
