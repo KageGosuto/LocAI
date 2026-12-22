@@ -57,7 +57,7 @@ import java.util.concurrent.Executors
 /** Shows LocAI's pages, which are part of this app, and does for them what a page can't: hold the key, talk to the computer, scan and save. */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
-    private lateinit var top: View
+    private lateinit var strip: View
     private lateinit var gate: Button
     private var page: JavaScriptReplyProxy? = null
     private var computer: Computer? = null
@@ -85,18 +85,18 @@ class MainActivity : ComponentActivity() {
         computer = Computer.saved(this)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         web = WebView(this).apply { setBackgroundColor(getColor(R.color.page)); overScrollMode = View.OVER_SCROLL_NEVER }
-        top = View(this).apply { setBackgroundColor(getColor(R.color.side)) }
+        strip = View(this).apply { setBackgroundColor(getColor(R.color.side)) }
         gate = Button(this).apply { text = "Unlock"; visibility = View.GONE; setOnClickListener { unlock() } }
         val all = FrameLayout(this).apply {
             setBackgroundColor(getColor(R.color.page))
-            addView(web); addView(top, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0)); addView(gate, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            addView(web); addView(strip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0)); addView(gate, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
         setContentView(all)
         // The page stays clear of the status bar, a camera hole and the keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(all) { _, w ->
             val i = w.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             (web.layoutParams as FrameLayout.LayoutParams).setMargins(i.left, i.top, i.right, i.bottom); web.requestLayout()
-            top.layoutParams.height = i.top; top.requestLayout()
+            strip.layoutParams.height = i.top; strip.requestLayout()
             WindowInsetsCompat.CONSUMED
         }
 

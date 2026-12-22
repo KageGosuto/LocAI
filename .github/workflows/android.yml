@@ -25,7 +25,9 @@ jobs:
       - name: Get the signing key
         env: { KEY: "${{ secrets.ANDROID_KEYSTORE }}", PASSWORD: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
         run: |
-          [ -n "$KEY" ] || exit 0
+          [ -n "$KEY" ] || echo "::warning::There is no secret named ANDROID_KEYSTORE."
+          [ -n "$PASSWORD" ] || echo "::warning::There is no secret named ANDROID_KEYSTORE_PASSWORD."
+          [ -n "$KEY" ] && [ -n "$PASSWORD" ] || exit 0
           printf %s "$KEY" | base64 -d > "$RUNNER_TEMP/locai.jks"
           { echo "LOCAI_KEYSTORE=$RUNNER_TEMP/locai.jks"; echo "LOCAI_KEYSTORE_PASSWORD=$PASSWORD"; echo "LOCAI_KEY_PASSWORD=$PASSWORD"; echo "LOCAI_KEY_ALIAS=locai"; } >> "$GITHUB_ENV"
       - run: ./gradlew --no-daemon --console=plain assembleDebug assembleRelease lintRelease
