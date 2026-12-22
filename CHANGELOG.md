@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- FastWan 2.2 5B on the Create page. It makes clips from words or from a picture, at least two seconds long.
+- Sound effects take a bit over half as long without a graphics card, and the Create page now says how long that is.
+
 ## 0.4.0
 
 Tested with eight local models without a graphics card. Granite 4 3B was the most reliable with tools, web pages and the screen. Models of this size still make mistakes there, so keep the questions on.
