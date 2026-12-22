@@ -1,7 +1,7 @@
 import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./style.css";
-import { Bot, Boxes, ChevronDown, Columns2, FileText, FolderOpen, Globe, GraduationCap, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Sparkles, Table2, Wrench } from "lucide-react";
+import { Bot, Boxes, ChevronDown, Columns2, FileText, FolderOpen, Globe, GraduationCap, Layers, ListTree, MessageSquare, PackageOpen, Palette, Power, Settings, ShieldCheck, Sparkles, Table2, Wrench } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
@@ -11,6 +11,7 @@ import { AgentsPage } from "./agents";
 import { BrowserPage } from "./browser";
 import { ComparePage } from "./compare";
 import { ProjectsPage } from "./projects";
+import { StudyPage } from "./study";
 import { CreatePage } from "./create";
 import { ModelsPage } from "./models";
 import { DocumentsPage } from "./documents";
@@ -25,7 +26,7 @@ import { SettingsPage } from "./settings";
 
 const pages: [string, string, any, any][] = [
   ["chat", "Chat", MessageSquare, ChatPage], ["projects", "Projects", FolderOpen, ProjectsPage], ["create", "Create", Palette, CreatePage], ["agents", "Agents", Bot, AgentsPage], ["browser", "Browser", Globe, BrowserPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
-  ["documents", "Documents", FileText, DocumentsPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
+  ["documents", "Documents", FileText, DocumentsPage], ["study", "Study", Layers, StudyPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
   ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["skills", "Skills", Sparkles, SkillsPage], ["tools", "Tools", Wrench, ToolsPage], ["access", "Access", ShieldCheck, AccessPage], ["settings", "Settings", Settings, SettingsPage],
 ];
 

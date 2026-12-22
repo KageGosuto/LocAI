@@ -14,6 +14,7 @@ import { hardware } from "./hardware.ts";
 import { hf, downloadModel, downloadWeights, modelVersions, searchModels } from "./hub.ts";
 import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
+import * as cards from "./cards.ts";
 import * as docs from "./knowledge.ts";
 import * as meaning from "./meaning.ts";
 import { modelSees, parseRef } from "./llm.ts";
@@ -204,6 +205,16 @@ router
   .on("GET /api/meaning", () => meaning.about())
   .on("POST /api/meaning", () => meaning.get())
   .on("DELETE /api/meaning", () => meaning.remove())
+  // Study cards
+  .on("GET /api/decks", () => cards.decks())
+  .on("POST /api/decks", async (c) => cards.saveDeck(await c.json()))
+  .on("GET /api/decks/:id", (c) => cards.deck(c.params.id))
+  .on("DELETE /api/decks/:id", (c) => cards.deleteDeck(c.params.id))
+  .on("POST /api/decks/:id/cards", async (c) => cards.addCards(c.params.id, cards.readCards((await c.json()).cards)))
+  .on("GET /api/decks/:id/next", (c) => cards.nextCard(c.params.id))
+  .on("POST /api/cards/:id/rate", async (c) => cards.rate(c.params.id, (await c.json()).grade))
+  .on("PATCH /api/cards/:id", async (c) => cards.changeCard(c.params.id, await c.json()))
+  .on("DELETE /api/cards/:id", (c) => cards.deleteCard(c.params.id))
   // Datasets and recipes
   .on("GET /api/datasets", () => data.datasets())
   .on("POST /api/datasets", async (c) => data.uploadDataset(c.query.get("name") || "data.jsonl", await c.raw(500e6)))

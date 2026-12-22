@@ -135,6 +135,11 @@ test("other common names for a tool and its arguments are understood", () => {
   assert.deepEqual(read('{"name": "google", "founded": 1998}')[0], []);
 });
 
+test("study cards are read from the ways in which models write them", () => {
+  const want = [{ front: "Peru", back: "Lima" }, { front: "Chile", back: "Santiago" }];
+  for (const v of ["Peru | Lima\nChile | Santiago", "| Front | Back |\n|---|---|\n| Peru | Lima |\n| Chile | Santiago |", "Q: Peru\nA: Lima\n\nQ: Chile\nA: Santiago", "**Q1:** Peru\n**A1:** Lima\n\n**Q2:** Chile\n**A2:** Santiago", "question,answer\nPeru,Lima\nChile,Santiago", "Peru\tLima\nChile\tSantiago", '[{"front":"Peru","back":"Lima"},{"front":"Chile","back":"Santiago"}]', [{ question: "Peru", answer: "Lima" }, ["Chile", "Santiago"]], ["Peru | Lima", "Chile | Santiago"], { Peru: "Lima", Chile: "Santiago" }]) assert.deepEqual(t.readCards(v), want, JSON.stringify(v));
+  assert.deepEqual(t.readCards("Just a sentence."), []);
+});
 test("each computer gets a program made for it", () => {
   const names = ["sd-bin-win-cpu-x64.zip", "sd-bin-win-vulkan-x64.zip", "sd-bin-win-cuda12-x64.zip", "cudart-sd-bin-win-cu12-x64.zip", "audio-bin-windows-x64-cpu.zip", "audio-bin-windows-x64-cpu-portable.zip", "audio-bin-windows-x64-vulkan-portable.zip", "audio-lib-windows-x64-cpu-portable.zip"].map((name) => ({ name }));
   const hw = (gpus) => ({ platform: "win32", arch: "x64", cpu: "", gpus, ram: 32 * 2 ** 30 }), amd = { vendor: "amd", total: 16 * 2 ** 30, name: "A" }, none = hw([]);

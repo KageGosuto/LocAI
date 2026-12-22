@@ -1,6 +1,7 @@
 import { Aloud, Dictate, hear, isSound } from "./listen";
 import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Telescope, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DeckMade } from "./study";
 import { DataChart } from "./datachart";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
@@ -105,6 +106,7 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
     <div className="row between"><span className="row"><Wrench size={14} />{p.label}{p.online && <span className="tag">Online</span>}</span><small>{state[p.status]}</small></div>
     {p.view ? null : code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{(p.kind === "make" && k === "prompt" && "Description") || names[k] || k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
     {p.view?.chart && <DataChart c={p.view.chart} />}
+    {p.view?.deck && <DeckMade d={p.view.deck} />}
     {p.media?.length > 0 && <Shown list={p.media} />}
     {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}

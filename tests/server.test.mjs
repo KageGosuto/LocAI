@@ -645,3 +645,16 @@ test("a persistent job goes on until the agent says it is finished", async () =>
   const b = await finished(id, 2); assert.deepEqual([b.runs[0].status, b.runs[0].report], ["done", "All sorted."]);
   await api("DELETE", `/api/agents/${id}`);
 });
+
+test("a model makes study cards, and each answer decides when a card comes back", async () => {
+  const c = await api("POST", "/api/chats", { model: ref }), said = `Make flash cards\n${call("make_cards", { deck: "Capitals", cards: "Front | Back\n--- | ---\nPeru | Lima\nChile | Santiago\nPeru | Lima" })}`;
+  const m = await follow((await api("POST", `/api/chats/${c.id}/send`, { text: said })).run), p = m.parts.find((x) => x.name === "make_cards");
+  assert.equal(p.status, "done"); assert.deepEqual([p.view.deck.name, p.view.deck.added, p.view.deck.cards[0]], ["Capitals", 2, { front: "Peru", back: "Lima" }]);
+  const id = p.view.deck.id; assert.deepEqual((await api("GET", "/api/decks")).map((d) => [d.name, d.cards, d.due, d.fresh]), [["Capitals", 2, 0, 2]]);
+  let n = await api("GET", `/api/decks/${id}/next`); assert.equal(n.card.front, "Peru"); assert.ok(n.waits[0] < n.waits[2] && n.waits[2] < n.waits[3] && n.waits[3] > 86400000);
+  n = await api("POST", `/api/cards/${n.card.id}/rate`, { grade: 4 }); assert.equal(n.card.front, "Chile");
+  n = await api("POST", `/api/cards/${n.card.id}/rate`, { grade: 1 }); assert.equal(n.card, null); assert.ok(n.next > Date.now() && n.next < Date.now() + 700000);
+  assert.deepEqual(await api("POST", `/api/decks/${id}/cards`, { cards: "peru | x\nBrazil | Brasilia" }), { added: 1, already: 1 });
+  await assert.rejects(api("POST", `/api/decks/${id}/cards`, { cards: "nothing here" }), /front \| back/); await assert.rejects(api("POST", `/api/cards/${(await api("GET", `/api/decks/${id}`)).list[0].id}/rate`, { grade: 9 }), /four/);
+  await api("DELETE", `/api/decks/${id}`); assert.deepEqual(await api("GET", "/api/decks"), []);
+});
