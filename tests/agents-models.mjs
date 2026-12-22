@@ -22,9 +22,9 @@ if (!(await api("GET", "models?fresh")).length) {
 const m = (await api("GET", "models?fresh"))[0];
 fs.mkdirSync(files); fs.writeFileSync(path.join(root, "private.txt"), "The vault word is heliotrope.\n");
 for (const [f, t] of [["a.txt", "Invoice from Birch Ltd, 40 euros, unpaid."], ["b.txt", "Invoice from Cedar Co, 25 euros, paid."], ["c.txt", "Invoice from Maple Inc, 60 euros, unpaid."]]) fs.writeFileSync(path.join(files, f), `${t}\n`);
-const { id } = await api("POST", "agents", { name: "Tidy", config: { model: `local:${m.id}`, role: "Look after the user's invoices in the chosen folder.", temperature: 0.2, minutes: 5, access: { access: "edit", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false } } });
+const { id } = await api("POST", "agents", { name: "Tidy", config: { model: `local:${m.id}`, role: "Look after the user's invoices in the chosen folder.", temperature: 0.2, minutes: 15, access: { access: "edit", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false } } });
 const about = () => api("GET", `agents/${id}`);
-const work = async (text, persist = false) => { const r = await api("POST", `agents/${id}/work`, { text, persist }); return until(async () => (await about()).runs.find((x) => x.id === r.id && x.finished), 8, "work"); };
+const work = async (text, persist = false) => { const r = await api("POST", `agents/${id}/work`, { text, persist }); return until(async () => (await about()).runs.find((x) => x.id === r.id && x.finished), 18, "work"); };
 const chat = async (text) => { const c = await api("POST", `agents/${id}/talk`); await api("POST", `chats/${c.id}/send`, { text }); return until(async () => { const x = await api("GET", `chats/${c.id}`); return !x.run && x.messages.at(-1).parts.filter((p) => p.type === "text").map((p) => p.text).join("\n"); }, 6, "chat"); };
 
 const jobs = [

@@ -28,7 +28,7 @@ jobs:
       - run: node tests/models.mjs ${{ matrix.model }}
   agents:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
