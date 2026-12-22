@@ -37,7 +37,20 @@ export function mendArgs(args: any, parameters: any) {
     const other = words[k].find((w) => typeof args[w] === "string" && !(w in known));
     if (other) { args[k] = args[other]; delete args[other]; }
   }
+  if (known.code && typeof args.code === "string") args.code = realBreaks(args.code);
   return args;
+}
+/** Small models write the line breaks of a program as \\n. Outside quotes that is never valid Python, so it can only mean a break. */
+export function realBreaks(code: string) {
+  if (code.includes("\n") || !code.includes("\\n")) return code;
+  let out = "", quote = "";
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i], next = code[i + 1];
+    if (c === "\\") { out += quote || !"nrt\"'".includes(next ?? " ") ? c + (next ?? "") : next === "n" ? "\n" : next === "t" ? "\t" : next === "r" ? "" : (quote = next); i++; continue; }
+    if (quote ? c === quote : c === '"' || c === "'") quote = quote ? "" : c;
+    out += c;
+  }
+  return out;
 }
 /** Line breaks typed straight into a JSON string. */
 function escapeBreaks(s: string) {

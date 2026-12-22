@@ -35,6 +35,9 @@ test("the engine build matches the computer", () => {
 test("broken tool arguments are repaired", () => {
   for (const s of ['{"a":1}', '{"a":1,}', '```json\n{"a":1}\n```', '"{\\"a\\":1}"', '{"a":1', 'call: {"a":1} done']) assert.deepEqual(t.parseArgs(s), { a: 1 }, s);
   assert.throws(() => t.parseArgs("nonsense"));
+  assert.equal(t.realBreaks("import math\\n\\nprint('a\\nb')\\nif 1:\\n\\tprint(\"x\")"), "import math\n\nprint('a\\nb')\nif 1:\n\tprint(\"x\")");
+  assert.equal(t.realBreaks("print('a\\nb')"), "print('a\\nb')");
+  assert.equal(t.realBreaks("print('a\\nb')\nprint(1)"), "print('a\\nb')\nprint(1)");
 });
 test("private addresses are blocked", () => {
   for (const ip of ["127.0.0.1", "10.1.1.1", "172.20.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1"]) assert.ok(t.isPrivate(ip), ip);

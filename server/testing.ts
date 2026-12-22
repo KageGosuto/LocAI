@@ -4,7 +4,7 @@ export { parseCsv, detect, convert, parseRows } from "./datasets.ts";
 export { quantFromName } from "./gguf.ts";
 export { engineReleases, pickAssets, splitArgs } from "./engine.ts";
 export { leaveOut, toWire, voices } from "./chat.ts";
-export { asText, CallReader, mendArgs, parseArgs, pickTool } from "./toolcalls.ts";
+export { asText, CallReader, mendArgs, parseArgs, pickTool, realBreaks } from "./toolcalls.ts";
 export { allowedPath, policy, withPolicy } from "./access.ts";
 export { isPrivate, htmlToText, parseDuck } from "./tools.ts";
 export { checkRecipe, fill } from "./recipes.ts";
