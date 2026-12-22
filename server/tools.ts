@@ -10,8 +10,9 @@ import { runLines } from "./jobs.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { callMcp, mcpTools, type CallContext } from "./mcp.ts";
 import { scriptPython } from "./python.ts";
+import { openSkill } from "./skills.ts";
 
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp" | "find";
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp" | "find" | "skill";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
 export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; find?: (query: string) => string }
@@ -201,6 +202,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   const within = <T,>(level: Level | "web", f: (s: AbortSignal) => Promise<T>) => guarded(level, ctx.signal, f);
   switch (t.name) {
     case "find_tools": return ctx.find?.(need("query")) ?? "There are no more tools.";
+    case "use_skill": return openSkill(need("name"), args.file, allows("full"));
     case "list_folder": return clip(await within("read", () => files.listFolder(args.path)));
     case "find_files": return clip(await within("read", (s) => files.findFiles(args.name, args.text, args.path, s)));
     case "read_file": return clip(await within("read", () => files.readFile(need("path"), args.start, args.lines)), 40000);

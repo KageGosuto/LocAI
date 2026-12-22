@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
 
 mkdirSync("dist", { recursive: true });
 const shared = { bundle: true, platform: "node", target: "node22", sourcemap: false, logLevel: "warning", external: ["electron"] };
@@ -11,3 +11,4 @@ await build({ ...shared, entryPoints: ["electron/main.ts"], outfile: "dist/main.
 cpSync("python", "dist/python", { recursive: true });
 cpSync("electron/preload.cjs", "dist/preload.cjs");
 cpSync("electron/icon.png", "dist/icon.png");
+for (const d of ["dist/skills", "dist-test/skills"]) { rmSync(d, { recursive: true, force: true }); cpSync("skills", d, { recursive: true }); }

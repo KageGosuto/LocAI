@@ -249,6 +249,39 @@ test("several models answer in one chat and know who said what", async () => {
   assert.equal((await path2()).at(-1).meta.ref, ref);
   assert.equal(typeof (await api("GET", `/api/together?models=${ref},${two}`)).fits, "boolean");
 });
+test("skills are offered when they fit, picked by hand, written and imported", async () => {
+  await api("PATCH", "/api/settings", { access: "off", webAccess: false });
+  const ask = async (b) => { const c = await api("POST", "/api/chats", { model: ref }), m = await follow((await api("POST", `/api/chats/${c.id}/send`, b)).run); return { m, sent: llm.seen().at(-1) }; };
+  // Only what fits is offered, and a model that opens one gets its instructions.
+  let r = await ask({ text: "hello there" }); assert.ok(!r.sent.tools?.length);
+  r = await ask({ text: `Please review my code\n${call("use_skill", { name: "code-review" })}` });
+  assert.equal(r.m.parts[0].label, "Use a skill"); assert.match(r.m.parts[0].result, /Must fix/);
+  await api("PATCH", "/api/settings", { autoSkills: false }); assert.ok(!(await ask({ text: "review my code" })).sent.tools?.length); await api("PATCH", "/api/settings", { autoSkills: true });
+  // Picked by hand.
+  r = await ask({ text: "about cats", skills: ["story", "gone"] }); assert.match(r.sent.messages.at(-1).content, /called "Story writer"[^]*<\/instructions>[^]*about cats/);
+  // The person's own, and a changed built-in one that can go back.
+  const { id } = await api("POST", "/api/skills", { title: "Zebra Facts", about: "Lists facts: about zebras.", text: "Give three zebra facts." });
+  assert.equal(id, "zebra-facts"); await assert.rejects(api("POST", "/api/skills", { title: "zebra facts", about: "x", text: "y" }), /already/);
+  await api("POST", "/api/skills", { id: "story", title: "Story writer", about: "Mine.", text: "My way." });
+  const one = async (x) => (await api("GET", "/api/skills")).find((s) => s.id === x);
+  assert.deepEqual([(await one("story")).text, (await one("story")).edited, (await one("zebra-facts")).about], ["My way.", true, "Lists facts: about zebras."]);
+  await api("DELETE", "/api/skills/story"); assert.match((await one("story")).text, /something happening/); await assert.rejects(api("DELETE", "/api/skills/story"), /comes with LocAI/);
+  // From a zip: names can't leave the skill's folder, and other files can be read.
+  const { zipSync, strToU8 } = await import("fflate");
+  const zip = zipSync({ "pack/one/SKILL.md": strToU8("---\nname: one-thing\ndescription: Does one thing: well\n---\nDo one thing."), "pack/one/more/list.txt": strToU8("alpha"), "../../evil.txt": strToU8("bad"), "pack/two/SKILL.md": strToU8("---\nname: story\ndescription: Another\n---\nTwo.") });
+  assert.equal((await api("POST", "/api/skills-import", { name: "p.zip", data: Buffer.from(zip).toString("base64") })).added.length, 2);
+  assert.deepEqual([(await one("one-thing")).files, (await one("one-thing")).about, (await one("story-2")).text], [["more/list.txt"], "Does one thing: well", "Two."]); assert.ok(!fs.existsSync(path.join(root, "data/evil.txt")) && !fs.existsSync(path.join(root, "evil.txt")));
+  r = await ask({ text: `one thing well\n${call("use_skill", { name: "one-thing", file: "more/list.txt" })}\n${call("use_skill", { name: "one-thing", file: "../../../locai.db" })}` });
+  assert.deepEqual(r.m.parts.filter((p) => p.type === "tool").map((p) => p.status), ["done", "failed"]); assert.equal(r.m.parts[0].result, "alpha");
+  await assert.rejects(api("POST", "/api/skills-import", { folder: path.join(root, "nowhere") }), /doesn't exist/);
+  for (const x of ["zebra-facts", "one-thing", "story-2"]) await api("DELETE", `/api/skills/${x}`);
+});
+test("the right skill comes first", async () => {
+  const t = await import("../dist-test/testing.mjs");
+  const first = (x) => t.fitting(x)[0]?.id;
+  assert.deepEqual(["Translate this into Spanish: good morning", "Write me an email to my landlord", "Why does this crash with a stack trace?", "Give me a summary of this article", "Plan a week of dinner with a shopping list", "What is the capital of France", "hi"].map(first), ["translate", "email", "debug", "summarize", "meals", undefined, undefined]);
+  for (const s of t.skills()) assert.ok(s.text.length > 300 && s.text.length < 2200 && s.words.length > 3 && s.group && s.icon, s.id);
+});
 test("attached documents reach the model", async () => {
   const col = await api("POST", "/api/collections", { name: "Notes" });
   await api("POST", `/api/collections/${col.id}/documents?name=a.md`, Buffer.from("The boiler pressure should stay near 1.5 bar.\n\nThe garden gate code changes monthly."));

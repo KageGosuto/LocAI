@@ -2,6 +2,7 @@
 
 ## Next
 
+- Skills: instructions for 38 kinds of jobs, from proofreading to finding bugs. Pick one with / in the message box, or let a model open the one that fits. Write your own, change ours, or add skills from GitHub, a zip file or a folder.
 - A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
 - Online tool servers, which work only while web access is on. LocAI signs in through your own browser.
 - Tool servers can return pictures and sound, show their progress, ask you questions, offer prompts and files, and use your local model if you agree.

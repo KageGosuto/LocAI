@@ -14,3 +14,4 @@ export { checkConfig, fromYaml, toYaml } from "./training.ts";
 export { kvSet, settings } from "./core.ts";
 export { githubFiles, ollamaName, fileAddress } from "./sources.ts";
 export { powershellScript } from "./tools.ts";
+export { fitting, parseSkill, skills } from "./skills.ts";
