@@ -1,6 +1,8 @@
 // The private API behind LocAI's own window.
 import fs from "node:fs";
 import path from "node:path";
+import * as agents from "./agents.ts";
+import * as web from "./browser.ts";
 import * as chat from "./chat.ts";
 import * as create from "./create.ts";
 import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
@@ -23,6 +25,7 @@ import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
+import * as skill from "./skills.ts";
 import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
 
@@ -84,6 +87,12 @@ router
   .on("GET /api/chats/:id", (c) => chat.getChat(c.params.id))
   .on("PATCH /api/chats/:id", async (c) => chat.patchChat(c.params.id, await c.json()))
   .on("DELETE /api/chats/:id", (c) => chat.deleteChat(c.params.id))
+  // Skills
+  .on("GET /api/skills", () => skill.skillList())
+  .on("POST /api/skills", async (c) => skill.saveSkill(await c.json()))
+  .on("PATCH /api/skills/:id", async (c) => skill.setSkill(c.params.id, !!(await c.json()).on))
+  .on("DELETE /api/skills/:id", (c) => skill.deleteSkill(c.params.id))
+  .on("POST /api/skills-import", async (c) => { const b = await c.json(); return b.data ? skill.importZip(Buffer.from(b.data, "base64"), String(b.name || "")) : b.github ? skill.importGithub(String(b.github), b.choice) : skill.importFolder(String(b.folder || "")); })
   .on("GET /api/together", (c) => together((c.query.get("models") || "").split(",").filter(Boolean).map((r) => parseRef(r).id)))
   .on("POST /api/chats/:id/send", async (c) => chat.send(c.params.id, await c.json()))
   .on("GET /api/chats/:id/export", (c) => ({ text: chat.exportChat(c.params.id, c.query.get("format") || "md") }))
@@ -101,8 +110,24 @@ router
   .on("GET /api/presets", () => (db.prepare("SELECT * FROM presets ORDER BY name").all() as any[]).map((p) => ({ ...p, options: JSON.parse(p.options) })))
   .on("POST /api/presets", async (c) => { const b = await c.json(); if (!b.name?.trim()) throw new AppError("Give the preset a name."); const id = newId(); db.prepare("INSERT INTO presets VALUES(?,?,?)").run(id, b.name.trim(), JSON.stringify(b.options || {})); return { id }; })
   .on("DELETE /api/presets/:id", (c) => void db.prepare("DELETE FROM presets WHERE id=?").run(c.params.id))
+  // Agents
+  .on("GET /api/agents", () => agents.listAgents())
+  .on("POST /api/agents", async (c) => agents.saveAgent(await c.json()))
+  .on("POST /api/agents/pause", async (c) => agents.pauseAll(!!(await c.json()).paused))
+  .on("GET /api/agents/:id", (c) => agents.agentDetail(c.params.id))
+  .on("DELETE /api/agents/:id", (c) => agents.deleteAgent(c.params.id))
+  .on("POST /api/agents/:id/pause", async (c) => agents.pauseAgent(c.params.id, !!(await c.json()).paused))
+  .on("POST /api/agents/:id/seen", (c) => agents.markSeen(c.params.id))
+  .on("POST /api/agents/:id/talk", (c) => agents.talk(c.params.id))
+  .on("POST /api/agents/:id/work", async (c) => agents.giveWork(c.params.id, await c.json()))
+  .on("POST /api/agents/:id/runs/:run/stop", (c) => agents.stopRun(c.params.id, Number(c.params.run)))
+  .on("POST /api/agents/:id/notes", async (c) => agents.saveNote(c.params.id, await c.json()))
+  .on("DELETE /api/agents/:id/notes", (c) => agents.clearNotes(c.params.id))
+  .on("DELETE /api/agents/:id/notes/:note", (c) => agents.deleteNote(c.params.id, Number(c.params.note)))
+  .on("POST /api/agents/:id/tasks", async (c) => agents.saveTask(c.params.id, await c.json()))
+  .on("DELETE /api/agents/:id/tasks/:task", (c) => agents.deleteTask(c.params.id, c.params.task))
   // Access and tools
-  .on("GET /api/access/log", () => accessLog())
+  .on("GET /api/access/log", (c) => accessLog(c.query.get("agent")))
   .on("DELETE /api/access/log", () => clearAccessLog())
   .on("GET /api/tools", () => builtinTools())
   .on("GET /api/mcp", () => mcp.mcpList())
@@ -117,6 +142,24 @@ router
   .on("GET /api/mcp-offers", () => mcp.mcpOffers())
   .on("POST /api/mcp-prompt", async (c) => mcp.mcpPrompt(await c.json()))
   .on("POST /api/mcp-resource", async (c) => mcp.mcpResource(await c.json()))
+  // Browser
+  .on("GET /api/browser", () => web.browserState())
+  .on("GET /api/browser/places", (c) => web.places(c.query.get("q") || ""))
+  .on("PUT /api/browser/saved", async (c) => { const b = await c.json(); web.savePage(String(b.url || ""), b.title, !!b.on); })
+  .on("DELETE /api/browser/data", () => web.clearBrowser())
+  .on("POST /api/browser/tabs", async (c) => ({ id: web.newTab(String((await c.json()).text || "")).id }))
+  .on("DELETE /api/browser/tabs/:id", (c) => web.closeTab(c.params.id))
+  .on("POST /api/browser/tabs/:id", async (c) => {
+    const b = await c.json(), id = c.params.id;
+    if (b.do === "show") web.showTab(id);
+    else if (b.do === "go") web.goTo(id, String(b.text || ""));
+    else if (b.do === "take") web.takeOver(id);
+    else if (b.do === "give") web.handOver(id, String(b.chat || ""));
+    else if (b.do === "find") web.findIn(id, String(b.text || ""), b.next);
+    else if (b.do === "zoom") web.zoomTab(id, Number(b.by) || 0);
+    else if (["back", "forward", "reload", "stop"].includes(b.do)) web.moveTab(id, b.do);
+    else throw new AppError("The browser can't do that.");
+  })
   .on("GET /api/media/:name", (c) => {
     const m = mediaFile(`/api/media/${c.params.name}`);
     if (!m) throw new AppError("That file is gone.", 404);

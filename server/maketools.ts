@@ -15,7 +15,7 @@ const kinds: Record<string, Kind> = { make_picture: "image", make_video: "video"
 
 /** The tools that would work right now. */
 export function makeTools(): ToolSpec[] {
-  if (!settings().makeMedia || policy().makeMedia === false) return [];
+  if (!policy().makeMedia) return [];
   const has = (k: Kind) => usual(k), out: ToolSpec[] = [];
   const editing = !!usual("image", (m) => !!m.from), moving = !!usual("video", (m) => !!m.from), voice = usual("speech");
   if (has("image")) out.push(spec("make_picture", "Make a picture", "make", `Make a picture from a description${editing ? ", or change a picture" : ""}. The user sees the result in the chat.`, { prompt: str(editing ? "What the picture shows, in detail. When changing a picture, only say what should change." : "What the picture shows, in detail"), shape, ...(editing ? { picture: from } : {}) }, ["prompt"]));
@@ -43,6 +43,8 @@ export function saveCreation(id: string, to: string) {
   return `Saved ${p}.`;
 }
 
+/** Whether a call brought a picture from this computer into the chat. */
+export const startsFromFile = (args = "") => { try { const v = String(JSON.parse(args).picture ?? "").trim(); return !!v && !/^(attached|[0-9a-f]{16})$/i.test(v); } catch { return false; } };
 async function pictureFrom(v: string, ctx: ToolContext): Promise<Partial<Order>> {
   if (/^attached$/i.test(v)) {
     const m = ctx.picture?.()?.match(/^data:[^,]*;base64,(.*)$/s);
@@ -58,10 +60,10 @@ async function pictureFrom(v: string, ctx: ToolContext): Promise<Partial<Order>>
 }
 
 export async function runMake(name: string, a: any, ctx: ToolContext): Promise<string> {
-  if (!settings().makeMedia || policy().makeMedia === false) throw new AppError("The user has this turned off.");
   const kind = kinds[name], prompt = String(a.prompt ?? a.text ?? a.description ?? "");
+  if (!policy().makeMedia) throw new AppError("The user has this turned off.");
   const start = a.picture ? await pictureFrom(String(a.picture).trim(), ctx) : {};
-  const c = await make({ kind, prompt, shape: a.shape, seconds: a.seconds, voice: a.voice, style: a.voice, lyrics: a.lyrics, chat: ctx.chat, ...start }, ctx.signal, ctx.note).done;
+  const c = await guarded("make", ctx.signal, (signal) => make({ kind, prompt, shape: a.shape, seconds: a.seconds, voice: a.voice, style: a.voice, lyrics: a.lyrics, chat: ctx.chat, ...start }, signal, ctx.note).done);
   ctx.attach?.({ type: c.kind === "image" ? "image" : c.kind === "video" ? "video" : "audio", url: c.url, name: `${c.id}${path.extname(c.file)}`, mime: c.mime });
   return `Done. The ${{ image: "picture", video: "video", speech: "speech", music: "music", sound: "sound" }[c.kind]} is in the chat and the user can already see it. Its id is ${c.id}. Don't write a link or a path to it.`;
 }

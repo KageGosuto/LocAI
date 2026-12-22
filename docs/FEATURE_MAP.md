@@ -1,6 +1,6 @@
 # Unsloth Desktop feature map and LocAI coverage
 
-LocAI 0.2 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It doesn't yet cover speech to text, the built-in browser, deep research, characters or scheduled tasks.
+LocAI 0.2 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It doesn't yet cover speech to text, deep research or characters.
 
 This map comes from reading Unsloth's public repository at commit [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060) and its [Desktop](https://unsloth.ai/docs/desktop) and [Studio](https://unsloth.ai/docs/new/studio) documentation, on 22 December 2026. LocAI's code, screens, text and icon were written from scratch. None of Unsloth's Studio code, which is under AGPL-3.0, was copied.
 
@@ -10,7 +10,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 |---|---|---|---|
 | Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac | Other engines, NPU, manual split across cards |
 | Find and manage models | Hugging Face browser, local folders, other apps' models | Yes, with resume and checksum. Sources are Hugging Face, GitHub, the Ollama library, links and files. Also finds Ollama, LM Studio and Hugging Face cache models | Model cards, trending lists |
-| Chat | Branches, thinking, files, images in, presets, projects, memory | Mostly | Projects, memory, long-chat summarizing, canvas |
+| Chat | Branches, thinking, files, images in, presets, projects, memory | Mostly | Projects, memory outside agents, long-chat summarizing, canvas |
 | Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, Python, commands, web search, page reading, MCP | Skills, computer use |
 | Computer access | Operating system sandbox | Four levels the person chooses, limited to chosen folders below the last one. Asks first, and keeps a history | A sandbox for programs |
 | Compare models | Yes | Two side by side | More than two |
@@ -23,8 +23,9 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | API and cloud models | Both | Left out on purpose | |
 | Images and video | Create and edit | Create and edit pictures, short clips from words or a picture | Other models, editing part of a picture, sound in video |
 | Audio | Speech to text, text to speech, voices, music | Text to speech, voices from a description, music, sound effects | Speech to text. Voice cloning is left out on purpose |
-| Research and browser | Deep research, built-in browser | No | All of it |
-| Characters, translation, scheduled tasks, library | Yes | No | All of it |
+| Research and browser | Deep research, built-in browser | A Chromium browser shared by the person and their models | Deep research |
+| Scheduled tasks | Yes | Yes, by agents that keep a memory and have access limits of their own | Starting on events other than a time |
+| Characters, translation, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |
 
 ## How Unsloth Desktop is built
@@ -50,6 +51,7 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 | Inference | Downloads the llama.cpp build that fits the graphics card and runs one process per loaded model | `server/engine.ts` |
 | Pictures, video and sound | Downloads stable-diffusion.cpp and audio.cpp and runs one of them for each request, one at a time | `server/create.ts`, `server/makers.ts` |
 | Training and export | A private Python setup, made on first use | `python/`, `server/training.ts`, `server/exporter.ts` |
+| Agents | Instructions, memory, tasks and background work, on top of the same chat loop and access checks | `server/agents.ts` |
 | Interface | React | `ui/src` |
 
 ## What has been tested

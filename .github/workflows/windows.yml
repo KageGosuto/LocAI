@@ -19,6 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - run: npx install-electron
       - run: npm test
       - run: choco install nsis -y --no-progress
       - run: npm run dist:win

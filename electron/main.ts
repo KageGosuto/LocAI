@@ -1,20 +1,39 @@
 // The desktop window. It starts the server in this process and shows its pages.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell, Tray, nativeImage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, shell, Tray, nativeImage } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { createBrowser, shortcut } from "./browser.ts";
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let server: { port: number; url: string; close(): Promise<void> } | null = null;
 let quitting = false;
+let noticed = "";
+
+/** Says that an agent finished or needs an answer. Skipped while the person is looking at LocAI. */
+function notify(n: { title: string; text: string; agent: string }) {
+  if (win?.isFocused()) return;
+  noticed = `agents/${n.agent}`;
+  const page = noticed;
+  // Windows shows a tray balloon without needing a registered shortcut, which the zip version doesn't have.
+  if (process.platform === "win32") return void tray?.displayBalloon({ title: n.title.slice(0, 60), content: n.text || n.title, icon: icon() });
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title: n.title, body: n.text, icon: icon() });
+  note.on("click", () => open(page));
+  note.show();
+}
 
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return { width: 1280, height: 820 }; } };
 const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
 
-function open() {
-  if (win) { win.show(); win.focus(); return; }
+const dataDir = () => process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data");
+const browser = createBrowser({ window: () => win, folder: dataDir });
+
+function open(page = "") {
+  if (win) { win.show(); win.focus(); if (page) void win.loadURL(`http://127.0.0.1:${server!.port}/#/${page}`); return; }
   const s = readState();
   win = new BrowserWindow({
     ...s, minWidth: 860, minHeight: 560, show: false, icon: icon(), title: "LocAI", autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? "#17212b" : "#f3f6f8",
@@ -22,25 +41,32 @@ function open() {
   });
   if (s.maximized) win.maximize();
   win.once("ready-to-show", () => win?.show());
-  win.on("close", () => { if (win) fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); });
+  // The pages outlive the window, so a model can finish what it is doing.
+  win.on("close", () => { browser.place(null); if (win) fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); });
   win.on("closed", () => { win = null; });
   const mine = `http://127.0.0.1:${server!.port}/`;
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(mine)) { e.preventDefault(); if (/^https?:/.test(url)) void shell.openExternal(url); } });
   win.webContents.session.setPermissionRequestHandler((_w, p, done) => done(p === "clipboard-sanitized-write"));
-  void win.loadURL(server!.url);
+  win.webContents.on("before-input-event", (e, k) => {
+    if (k.type !== "keyDown" || !win?.webContents.getURL().includes("#/browser")) return;
+    const c = shortcut(k);
+    if (c) { e.preventDefault(); win.webContents.send("browser-key", c); }
+  });
+  win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) browser.place(null); });
+  void win.loadURL(server!.url + (page ? `#/${page}` : ""));
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", open);
-  app.on("window-all-closed", () => { /* Training and the API keep going. Quit from the tray. */ });
-  app.on("activate", open);
+  app.on("second-instance", () => open());
+  app.on("window-all-closed", () => { /* Training and agents keep going. Quit from the tray. */ });
+  app.on("activate", () => open());
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault();
     quitting = true;
-    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => app.quit());
+    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => { browser.shutdown(); app.quit(); });
   });
   void app.whenReady().then(async () => {
     try {
@@ -49,17 +75,23 @@ else {
       const locked = safeStorage.isEncryptionAvailable();
       server = await startServer({
         trash: (p: string) => shell.trashItem(p),
-        dataDir: process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data"),
+        notify,
+        dataDir: dataDir(),
+        browser: browser.driver,
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
       ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] }); return r.filePaths[0] || null; });
       ipcMain.handle("pick-model", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [{ name: "GGUF models", extensions: ["gguf"] }] }); return r.filePaths[0] || null; });
       ipcMain.handle("show-folder", (_e, p: string) => { if (typeof p === "string" && fs.existsSync(p) && fs.statSync(p).isDirectory()) void shell.openPath(p); });
+      const box = (r: any) => (r && ["x", "y", "width", "height"].every((k) => Number.isFinite(r[k])) ? r : undefined);
+      ipcMain.on("browser-place", (e, id, r) => { if (e.sender === win?.webContents) browser.place(typeof id === "string" ? id : null, box(r)); });
+      ipcMain.on("browser-focus", (e) => { if (e.sender === win?.webContents) browser.focus(); });
       open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
       tray.setToolTip("LocAI");
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: open }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
-      tray.on("click", open);
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: () => open() }, { label: "Agents", click: () => open("agents") }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
+      tray.on("click", () => open());
+      tray.on("balloon-click", () => open(noticed));
     } catch (e) {
       dialog.showErrorBox("LocAI couldn't start", e instanceof Error ? e.message : String(e));
       quitting = true;

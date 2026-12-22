@@ -1,8 +1,11 @@
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
+import { AgentBar } from "./agents";
+import { Browser } from "./browser";
 import { Offers } from "./tools";
+import { SkillButton, useSkillPick } from "./skills";
 import { Markdown } from "./markdown";
 import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
 
@@ -66,13 +69,13 @@ function Team({ all, answering, change }: { all: string[]; answering: string[]; 
 }
 
 type Answer = ((id: string, ok: boolean, rest?: string) => void) & { reply: (id: string, r: any) => void };
-const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", prompt: "Description", description: "Description", shape: "Shape", seconds: "Seconds", voice: "Voice", lyrics: "Lyrics", picture: "Starts from", id: "Made earlier" };
+const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", enter: "Press Enter", new_tab: "New tab", request: "Request", part: "Part", tab: "Tab", note: "Note", number: "Note number", report: "Report", title: "Name", prompt: "What to do", repeat: "Repeats", time: "Time", shape: "Shape", seconds: "Seconds", voice: "Voice", lyrics: "Lyrics", description: "Description", picture: "Starts from", id: "Made earlier" };
 /** Pictures, sound, video and links that a tool returned. */
 function Shown({ list }: { list: any[] }) {
   return <div className="shown">{list.map((m, i) => m.type === "image" ? <a key={i} href={m.url} download={m.name} title="Save a copy"><img src={m.url} alt={m.name} /></a> : m.type === "audio" ? <audio key={i} controls src={m.url} aria-label={m.name} /> : m.type === "video" ? <video key={i} controls src={m.url} aria-label={m.name} /> : <a key={i} className="chip" href={m.url} target="_blank" rel="noreferrer">{m.name}</a>)}</div>;
 }
 /** A question from a tool server: a form, a page to open, or a request to use the model. */
-function Question({ q, online, reply }: { q: any; online?: boolean; reply: (r: any) => void }) {
+export function Question({ q, online, reply }: { q: any; online?: boolean; reply: (r: any) => void }) {
   const props = Object.entries<any>(q.fields?.properties || {}), must = new Set(q.fields?.required || []);
   const [v, setV] = useState<any>(() => Object.fromEntries(props.map(([k, f]) => [k, f.default ?? (f.type === "boolean" ? false : f.type === "array" ? [] : "")])));
   const set = (k: string, x: any) => setV({ ...v, [k]: x });
@@ -91,15 +94,15 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
   let args: any = null;
   try { args = JSON.parse(p.args); } catch { /* Shown as it came. */ }
   const state: Record<string, string> = { waiting: "Waiting for you", running: "Running", done: "Done", failed: "Failed", declined: "Declined" };
-  const list = args && typeof args === "object" ? Object.entries(args) : [];
+  const list = args && typeof args === "object" ? Object.entries(args).filter(([k]) => k !== "ref") : [];
   const code = args?.code ?? args?.command;
   return <div className={`tool ${p.status}`}>
     <div className="row between"><span className="row"><Wrench size={14} />{p.label}{p.online && <span className="tag">Online</span>}</span><small>{state[p.status]}</small></div>
-    {code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{names[k] || k}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
+    {code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{(p.kind === "make" && k === "prompt" && "Description") || names[k] || k}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
     {p.media?.length > 0 && <Shown list={p.media} />}
     {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
-    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button><Button onClick={() => answer(p.id, true, p.name)} title={`Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button><Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
     {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
   </div>;
 }
@@ -122,7 +125,7 @@ const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]
   return <article className={`msg ${m.role}`}>
     {m.role === "assistant" && <div className="who">{m.meta.model}</div>}
     {m.role === "user" ? <>
-      {m.parts.some((p: any) => p.type === "image" || p.type === "file") && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
+      {m.parts.some((p: any) => ["image", "file", "skill"].includes(p.type)) && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "skill" ? <span className="chip" key={i}><Sparkles size={14} />{p.title}</span> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
       {edit === null ? plain(m) && <div className="said">{plain(m)}</div> : <form className="edit" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { on.resend(m, edit); setEdit(null); } }}><textarea autoFocus aria-label="Edit message" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} /><div className="row end"><Button onClick={() => setEdit(null)}>Cancel</Button><Button kind="main" type="submit">Send edited message</Button></div></form>}
     </> : <Parts parts={m.parts} live={live} answer={on.answer} />}
     {live && !m.parts.length && <div className="wait"><span className="spin" />{m.meta.wait || "Starting"}</div>}
@@ -145,8 +148,13 @@ export function ChatPage() {
   const [draft, setDraft] = useState({ model: localStorage.getItem("model") || "", options: {} as any });
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File2[]>([]);
+  const [picked, setPicked] = useState<any[]>([]);
+  const addSkill = (k: any) => { setPicked((x) => (x.some((y) => y.id === k.id) ? x : [...x, k].slice(-4))); setText((t) => t.replace(/^\/\S*$/, "")); };
+  const pick = useSkillPick(text.match(/^\/(\S*)$/)?.[1] ?? null, addSkill);
+  useEffect(() => { const id = sessionStorage.getItem("skill"), k = id && pick.all.find((x) => x.id === id); if (k) { sessionStorage.removeItem("skill"); addSkill(k); } }, [pick.all]);
   const [run, setRun] = useState("");
   const [panel, setPanel] = useState(false);
+  const [web, setWeb] = useState(false);
   const [sending, act] = useAction();
   const stream = useRef<EventSource | null>(null);
   const open = useRef("");
@@ -214,8 +222,8 @@ export function ChatPage() {
       setChat(c);
       go("chat", id);
     } else { clearTimeout(save.current); await patch(`chats/${id}`, { options }); }
-    await post2(id, { text, attachments: files.map(({ preview, ...f }) => f) });
-    setText(""); setFiles([]);
+    await post2(id, { text, attachments: files.map(({ preview, ...f }) => f), skills: picked.map((k) => k.id) });
+    setText(""); setFiles([]); setPicked([]);
   });
 
   const path = useMemo(() => {
@@ -232,9 +240,14 @@ export function ChatPage() {
     answer: Object.assign((call2: string, ok: boolean, rest?: string) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest }).catch((e) => toast(e.message, true)), { reply: (call2: string, r: any) => void post(`runs/${latest.current.run}/reply`, { call: call2, ...r }).catch((e) => toast(e.message, true)) }),
     retry: (m: any) => void post2(latest.current.chat.id, { retry: m.id }).catch((e) => toast(e.message, true)),
     also: (m: any, r: string) => void post2(latest.current.chat.id, { after: m.id, models: [r] }).catch((e) => toast(e.message, true)),
-    resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent }).catch((e) => toast(e.message, true)),
+    resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent, skills: m.parts.filter((p: any) => p.type === "skill").map((p: any) => p.name) }).catch((e) => toast(e.message, true)),
     show: (m: any) => { let leaf = m; for (let k; (k = latest.current.kids.get(leaf.id)); ) leaf = k.at(-1); setChat((c: any) => ({ ...c, leaf: leaf.id })); void patch(`chats/${latest.current.chat.id}`, { leaf: leaf.id }); },
   }), [post2]);
+
+  // The browser opens beside the chat when a model starts using it, and stays closed if the person closes it.
+  const shownFor = useRef("");
+  const browsing = !!run && !!window.desktop && path.at(-1)?.parts.some((p: any) => p?.kind === "browse");
+  useEffect(() => { if (browsing && shownFor.current !== run) { shownFor.current = run; setPanel(false); setWeb(true); } }, [browsing, run]);
 
   // Follow the answer unless the person has scrolled up to read.
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
@@ -243,21 +256,24 @@ export function ChatPage() {
 
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
-  return <main className={`chat ${panel ? "with-panel" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
-    <header className="top">{roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}<span className="grow" />
+  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+    <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}<span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
-      <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon></header>
+      {window.desktop && <Icon label="Browser" aria-pressed={web && !(panel && !chat?.agent)} onClick={() => { setWeb((panel && !chat?.agent) || !web); setPanel(false); }}><Globe size={17} /></Icon>}
+      {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon>}</header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
-      {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} last={!run && m.id === chat.leaf} on={on} />)}</div>
+      {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} last={!run && !chat.agent && m.id === chat.leaf} on={on} />)}</div>
         : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
     </div>
     <form className="composer" onSubmit={(e) => { e.preventDefault(); if (!run) void send(); }}>
+      {pick.menu}
+      {picked.length > 0 && <div className="files">{picked.map((k) => <span className="chip" key={k.id}><Sparkles size={14} />{k.title}<Icon label={`Don't use ${k.title}`} onClick={() => setPicked(picked.filter((x) => x !== k))}><X size={12} /></Icon></span>)}</div>}
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
-      <textarea rows={1} aria-label="Message" placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
+      <textarea rows={1} aria-label="Message" placeholder="Write a message, or / for a skill" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (pick.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
-        <Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} /><AccessButton /><span className="grow" />
+        <SkillButton all={pick.all} add={addSkill} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
-    {panel && <Options o={options} set={setOptions} close={() => setPanel(false)} />}
+    {panel && !chat?.agent ? <Options o={options} set={setOptions} close={() => setPanel(false)} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
   </main>;
 }

@@ -33,7 +33,7 @@ async function chat(text, attachments, access = {}) {
   return Object.assign(last.message.parts.filter((p) => p.type === "tool"), { asked, chat: c.id });
 }
 const call = (name, args) => `call ${name} ${JSON.stringify(args)}`;
-const offered = () => (llm.seen().at(-1).tools || []).map((x) => x.function.name).sort();
+const offered = () => (llm.seen().at(-1).tools || []).map((x) => x.function.name).filter((n) => n !== "use_skill").sort();
 
 before(async () => {
   for (const m of t.makers) for (const f of m.files) { const p = path.join(root, "hub", f.repo, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(50000, f.path.length)])); }
@@ -153,4 +153,18 @@ test("a chat model can use the picture that was sent, and only files it may read
 test("turning it off takes the tools away", async () => {
   const p = await chat(call("make_picture", { prompt: "a tree" }), undefined, { makeMedia: false });
   assert.equal(p[0].status, "failed"); assert.deepEqual(offered(), []);
+});
+test("turning it off stops what a chat is making", async () => {
+  await api("PATCH", "/api/settings", { makeMedia: true });
+  setTimeout(() => void api("PATCH", "/api/settings", { makeMedia: false }), 700);
+  const c = await api("POST", "/api/chats", { model: ref }), { run } = await api("POST", `/api/chats/${c.id}/send`, { text: call("make_picture", { prompt: "a slow one" }) }), began = Date.now();
+  const all = await (await fetch(`${base}/api/runs/${run}`, { headers: H })).text();
+  assert.match(all, /turned this access off/); assert.ok(Date.now() - began < 5000);
+});
+test("an agent with limits of its own needs its own yes", async () => {
+  await api("PATCH", "/api/settings", { makeMedia: true });
+  const own = { access: "off", accessFolders: [], accessAsk: "never", webAccess: false, browserAccess: false, mcpAsk: true };
+  t.withPolicy(() => own, () => assert.deepEqual(t.makeTools(), []));
+  t.withPolicy(() => ({ ...own, makeMedia: true }), () => assert.equal(t.makeTools().length, 5));
+  assert.deepEqual(["attached", "0123456789abcdef", "cat.png", "C:\\a\\cat.png"].map((picture) => t.startsFromFile(JSON.stringify({ picture }))), [false, false, true, true]);
 });

@@ -249,6 +249,39 @@ test("several models answer in one chat and know who said what", async () => {
   assert.equal((await path2()).at(-1).meta.ref, ref);
   assert.equal(typeof (await api("GET", `/api/together?models=${ref},${two}`)).fits, "boolean");
 });
+test("skills are offered when they fit, picked by hand, written and imported", async () => {
+  await api("PATCH", "/api/settings", { access: "off", webAccess: false });
+  const ask = async (b) => { const c = await api("POST", "/api/chats", { model: ref }), m = await follow((await api("POST", `/api/chats/${c.id}/send`, b)).run); return { m, sent: llm.seen().at(-1) }; };
+  // Only what fits is offered, and a model that opens one gets its instructions.
+  let r = await ask({ text: "hello there" }); assert.ok(!r.sent.tools?.length);
+  r = await ask({ text: `Please review my code\n${call("use_skill", { name: "code-review" })}` });
+  assert.equal(r.m.parts[0].label, "Use a skill"); assert.match(r.m.parts[0].result, /Must fix/);
+  await api("PATCH", "/api/settings", { autoSkills: false }); assert.ok(!(await ask({ text: "review my code" })).sent.tools?.length); await api("PATCH", "/api/settings", { autoSkills: true });
+  // Picked by hand.
+  r = await ask({ text: "about cats", skills: ["story", "gone"] }); assert.match(r.sent.messages.at(-1).content, /called "Story writer"[^]*<\/instructions>[^]*about cats/);
+  // The person's own, and a changed built-in one that can go back.
+  const { id } = await api("POST", "/api/skills", { title: "Zebra Facts", about: "Lists facts: about zebras.", text: "Give three zebra facts." });
+  assert.equal(id, "zebra-facts"); await assert.rejects(api("POST", "/api/skills", { title: "zebra facts", about: "x", text: "y" }), /already/);
+  await api("POST", "/api/skills", { id: "story", title: "Story writer", about: "Mine.", text: "My way." });
+  const one = async (x) => (await api("GET", "/api/skills")).find((s) => s.id === x);
+  assert.deepEqual([(await one("story")).text, (await one("story")).edited, (await one("zebra-facts")).about], ["My way.", true, "Lists facts: about zebras."]);
+  await api("DELETE", "/api/skills/story"); assert.match((await one("story")).text, /something happening/); await assert.rejects(api("DELETE", "/api/skills/story"), /comes with LocAI/);
+  // From a zip: names can't leave the skill's folder, and other files can be read.
+  const { zipSync, strToU8 } = await import("fflate");
+  const zip = zipSync({ "pack/one/SKILL.md": strToU8("---\nname: one-thing\ndescription: Does one thing: well\n---\nDo one thing."), "pack/one/more/list.txt": strToU8("alpha"), "../../evil.txt": strToU8("bad"), "pack/two/SKILL.md": strToU8("---\nname: story\ndescription: Another\n---\nTwo.") });
+  assert.equal((await api("POST", "/api/skills-import", { name: "p.zip", data: Buffer.from(zip).toString("base64") })).added.length, 2);
+  assert.deepEqual([(await one("one-thing")).files, (await one("one-thing")).about, (await one("story-2")).text], [["more/list.txt"], "Does one thing: well", "Two."]); assert.ok(!fs.existsSync(path.join(root, "data/evil.txt")) && !fs.existsSync(path.join(root, "evil.txt")));
+  r = await ask({ text: `one thing well\n${call("use_skill", { name: "one-thing", file: "more/list.txt" })}\n${call("use_skill", { name: "one-thing", file: "../../../locai.db" })}` });
+  assert.deepEqual(r.m.parts.filter((p) => p.type === "tool").map((p) => p.status), ["done", "failed"]); assert.equal(r.m.parts[0].result, "alpha");
+  await assert.rejects(api("POST", "/api/skills-import", { folder: path.join(root, "nowhere") }), /doesn't exist/);
+  for (const x of ["zebra-facts", "one-thing", "story-2"]) await api("DELETE", `/api/skills/${x}`);
+});
+test("the right skill comes first", async () => {
+  const t = await import("../dist-test/testing.mjs");
+  const first = (x) => t.fitting(x)[0]?.id;
+  assert.deepEqual(["Translate this into Spanish: good morning", "Write me an email to my landlord", "Why does this crash with a stack trace?", "Give me a summary of this article", "Plan a week of dinner with a shopping list", "What is the capital of France", "hi"].map(first), ["translate", "email", "debug", "summarize", "meals", undefined, undefined]);
+  for (const s of t.skills()) assert.ok(s.text.length > 300 && s.text.length < 2200 && s.words.length > 3 && s.group && s.icon, s.id);
+});
 test("attached documents reach the model", async () => {
   const col = await api("POST", "/api/collections", { name: "Notes" });
   await api("POST", `/api/collections/${col.id}/documents?name=a.md`, Buffer.from("The boiler pressure should stay near 1.5 bar.\n\nThe garden gate code changes monthly."));
@@ -352,4 +385,150 @@ test("servers from another app's settings can be pasted, and a broken one says w
   const b = await until(async () => { const m = (await servers()).find((x) => x.name === "Broken"); return m.state === "failed" && m; }, 30000);
   assert.match(b.error, /missing the key/);
   for (const m of await servers()) await api("DELETE", `/api/mcp/${m.id}`);
+});
+const agent = async (config = {}, name = "Tidy") => (await api("POST", "/api/agents", { name, config: { model: ref, role: "Keep things in order.", ...config } })).id;
+const own = (b) => ({ access: "off", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false, ...b });
+const about = (id) => api("GET", `/api/agents/${id}`);
+const finished = (id, n = 1) => until(async () => { const a = await about(id); return a.runs.filter((r) => r.finished).length >= n && a; });
+const steps = async (run) => (await api("GET", `/api/chats/${run.chat}`)).messages.flatMap((m) => m.parts).filter((p) => p.type === "tool");
+
+test("an agent works alone, keeps its memory and stays out of the chat list", async () => {
+  const id = await agent();
+  await api("POST", `/api/agents/${id}/work`, { text: call("remember", { note: "Ann likes blue folders" }) });
+  let a = await finished(id);
+  assert.equal(a.runs[0].status, "done", a.runs[0].report); assert.match(a.runs[0].report, /Saved/); assert.equal(a.unseen, 1);
+  assert.deepEqual(a.notes.map((n) => [n.text, n.author]), [["Ann likes blue folders", "agent"]]);
+  const c = await api("POST", `/api/agents/${id}/talk`);
+  await follow((await api("POST", `/api/chats/${c.id}/send`, { text: "hello" })).run);
+  const system = llm.seen().at(-1).messages[0].content;
+  assert.match(system, /You are Tidy/); assert.match(system, /Keep things in order/); assert.match(system, /blue folders/); assert.doesNotMatch(system, /working on a task alone/);
+  assert.ok(!(await api("GET", "/api/chats")).some((x) => x.id === c.id || x.id === a.runs[0].chat));
+  a = await about(id); assert.deepEqual(a.chats.map((x) => x.title), ["hello"]);
+  await assert.rejects(api("POST", `/api/chats/${c.id}/send`, { after: (await api("GET", `/api/chats/${c.id}`)).leaf, models: [ref] }), /Only the agent/);
+  await api("POST", `/api/agents/${id}/seen`); assert.equal((await about(id)).unseen, 0);
+  await api("DELETE", `/api/agents/${id}`);
+  await assert.rejects(about(id), /not found/); await assert.rejects(api("GET", `/api/chats/${c.id}`), /not found/);
+});
+test("an agent's access is its own and it can't raise it", async () => {
+  await api("PATCH", "/api/settings", { access: "full", accessFolders: [files], accessAsk: "never", webAccess: true });
+  const id = await agent({ access: own({ access: "read", accessFolders: [path.join(files, "sub")] }) });
+  fs.writeFileSync(path.join(files, "sub/a.txt"), "inside");
+  await api("POST", `/api/agents/${id}/work`, { text: [call("read_file", { path: "a.txt" }), call("read_file", { path: path.join(files, "notes.txt") }), call("write_file", { path: "b.txt", content: "x" }), call("run_command", { command: "echo hi" }), call("read_page", { url: "https://example.com" }), call("Pinger__ping", {})].join("\n") });
+  const a = await finished(id);
+  assert.deepEqual((await steps(a.runs[0])).map((p) => p.status), ["done", "failed", "failed", "failed", "failed", "failed"]);
+  assert.deepEqual(offered(), [...look, "forget", "remember", "suggest_task"].sort(), "no tool changes access");
+  assert.ok((await api("GET", `/api/access/log?agent=${id}`)).every((l) => l.who === "Tidy"));
+  // The other way round: chats can be off while an agent has access.
+  await api("PATCH", "/api/settings", { access: "off" });
+  await api("POST", `/api/agents/${id}/work`, { text: call("read_file", { path: "a.txt" }) });
+  assert.equal((await steps((await finished(id, 2)).runs[0]))[0].result, "inside");
+  await assert.rejects(api("POST", "/api/agents", { id, config: { access: own({ access: "read", accessFolders: [path.join(files, ".ssh")] }) } }), /passwords or keys/);
+  await assert.rejects(api("POST", "/api/agents", { id, config: { access: own({ access: "everything" }) } }), /access level/);
+  await api("DELETE", `/api/agents/${id}`);
+});
+test("lowering an agent's access stops what it is running", async () => {
+  const id = await agent({ access: own({ access: "full" }) });
+  await api("POST", `/api/agents/${id}/work`, { text: call("run_command", { command: "sleep 30" }) });
+  await until(async () => { const c = (await about(id)).runs[0].chat; return c && (await steps({ chat: c }))[0]?.status !== "failed" && (await about(id)).going.length; });
+  await new Promise((r) => setTimeout(r, 400));
+  await api("POST", "/api/agents", { id, config: { access: own({ access: "read" }) } });
+  assert.match((await steps((await finished(id)).runs[0]))[0].result, /turned this access off/);
+  await api("DELETE", `/api/agents/${id}`);
+});
+test("an agent asks, others go on meanwhile, and silence means no", async () => {
+  const asks = await agent({ access: own({ access: "edit", accessAsk: "changes" }) }), other = await agent({}, "Jot");
+  const write = (n) => call("write_file", { path: `${n}.txt`, content: "x" });
+  await api("POST", `/api/agents/${asks}/work`, { text: write("asked") });
+  const a = await until(async () => { const x = await about(asks); return x.asking.length && x; });
+  assert.equal(a.asking[0].asking.name, "write_file"); assert.ok(!fs.existsSync(path.join(files, "asked.txt")));
+  await api("POST", `/api/agents/${other}/work`, { text: "hello" });
+  assert.equal((await finished(other)).runs[0].status, "done", "waiting for a yes doesn't hold up the others");
+  await api("POST", `/api/runs/${a.asking[0].run}/approve`, { call: a.asking[0].asking.id, ok: true });
+  await finished(asks); assert.ok(fs.existsSync(path.join(files, "asked.txt")));
+  const { db } = await import("../dist-test/testing.mjs");
+  db.prepare("UPDATE agents SET config=json_set(config,'$.patience',0.003) WHERE id=?").run(asks);
+  await api("POST", `/api/agents/${asks}/work`, { text: write("late") });
+  const [p] = await steps((await finished(asks, 2)).runs[0]);
+  assert.equal(p.status, "declined"); assert.match(p.result, /wasn't there/); assert.ok(!fs.existsSync(path.join(files, "late.txt")));
+  await api("DELETE", `/api/agents/${asks}`); await api("DELETE", `/api/agents/${other}`);
+});
+test("what an agent learned from files stays private in later work", async () => {
+  const id = await agent({ access: own({ access: "read", accessAsk: "commands", webAccess: true }) }), page = call("read_page", { url: "http://127.0.0.1/?q=x" });
+  await api("POST", `/api/agents/${id}/work`, { text: page });
+  assert.equal((await steps((await finished(id)).runs[0]))[0].status, "failed", "nothing private yet, so it doesn't ask");
+  await api("POST", `/api/agents/${id}/work`, { text: call("read_file", { path: "notes.txt" }) }); await finished(id, 2);
+  await api("POST", `/api/agents/${id}/work`, { text: page });
+  const a = await until(async () => { const x = await about(id); return x.asking.length && x; });
+  await api("POST", `/api/agents/${id}/runs/${a.runs[0].id}/stop`); assert.equal((await finished(id, 3)).runs[0].status, "stopped");
+  await api("DELETE", `/api/agents/${id}/notes`);
+  await api("POST", `/api/agents/${id}/work`, { text: page });
+  assert.equal((await steps((await finished(id, 4)).runs[0]))[0].status, "failed");
+  await api("DELETE", `/api/agents/${id}`);
+});
+test("an agent uses tool servers within its own limits, and their questions reach the Agents page", async () => {
+  const target = `"${process.execPath}" "${path.resolve("tests/mcp-server.mjs")}"`, access = (b) => own({ mcp: true, mcpAsk: false, ...b });
+  await api("PATCH", "/api/settings", { access: "full", accessFolders: [files], accessAsk: "never" });
+  const { id: server } = await api("POST", "/api/mcp", { name: "Helper", type: "command", target }); await ready("Helper");
+  const id = await agent({ access: access() }), work = (n) => api("POST", `/api/agents/${id}/work`, { text: call(`Helper__${n}`, {}) });
+  await work("ping");
+  assert.equal((await steps((await finished(id)).runs[0]))[0].status, "failed", "a program needs whole computer access, whatever chats have"); assert.ok(!offered().some((n) => n.startsWith("Helper")));
+  await api("POST", "/api/agents", { id, config: { access: access({ access: "full" }) } });
+  await work("ping");
+  assert.match((await steps((await finished(id, 2)).runs[0]))[0].result, /pong/); assert.equal((await about(id)).private, true, "a program here may have shown it private things");
+  await work("book");
+  const a = await until(async () => { const x = await about(id); return x.asking.length && x; });
+  assert.equal(a.asking[0].asking.ask.message, "Whose name?");
+  await api("POST", `/api/runs/${a.asking[0].run}/reply`, { call: a.asking[0].asking.id, action: "accept", values: { name: "Ann" } });
+  const b = await finished(id, 3); assert.match((await steps(b.runs[0]))[0].result, /booked for Ann/); assert.equal(b.asking.length, 0);
+  const { db } = await import("../dist-test/testing.mjs");
+  db.prepare("UPDATE agents SET config=json_set(config,'$.patience',0.003) WHERE id=?").run(id);
+  await work("book"); assert.match((await steps((await finished(id, 4)).runs[0]))[0].result, /not booked: cancel/);
+  await api("DELETE", `/api/agents/${id}`); await api("DELETE", `/api/mcp/${server}`);
+});
+test("pausing stops an agent at once and holds its work", async () => {
+  const id = await agent();
+  await api("POST", `/api/agents/${id}/work`, { text: "slow please" }); await api("POST", `/api/agents/${id}/work`, { text: "second" });
+  await until(async () => (await about(id)).going.length);
+  await api("POST", `/api/agents/${id}/pause`, { paused: true });
+  const a = await finished(id, 2);
+  assert.deepEqual(a.runs.map((r) => r.status), ["stopped", "stopped"]); assert.match(a.runs[1].report, /you paused/);
+  await assert.rejects(api("POST", `/api/agents/${id}/work`, { text: "x" }), /paused/);
+  const c = await api("POST", `/api/agents/${id}/talk`); await assert.rejects(api("POST", `/api/chats/${c.id}/send`, { text: "x" }), /paused/);
+  await api("POST", `/api/agents/${id}/pause`, { paused: false });
+  await api("POST", "/api/agents/pause", { paused: true }); await assert.rejects(api("POST", `/api/agents/${id}/work`, { text: "x" }), /paused/);
+  await api("POST", "/api/agents/pause", { paused: false });
+  await api("POST", `/api/agents/${id}/work`, { text: "hello" }); assert.equal((await finished(id, 3)).runs[0].status, "done");
+  await api("DELETE", `/api/agents/${id}`);
+});
+test("tasks run when due, catch up or count as missed", async () => {
+  const id = await agent(), { db } = await import("../dist-test/testing.mjs");
+  const make = (b) => api("POST", `/api/agents/${id}/tasks`, { title: "Check", prompt: "Look around", schedule: { kind: "every", minutes: 5 }, ...b });
+  const due = (t, ago) => db.prepare("UPDATE agent_tasks SET next=? WHERE id=?").run(Date.now() - ago, t.id);
+  const one = await make({}); due(one, 1000);
+  let a = await finished(id, 1); assert.equal(a.runs[0].status, "done"); assert.ok(a.tasks[0].next > Date.now() + 200000);
+  due(one, 3600000); a = await finished(id, 2); assert.equal(a.runs[0].status, "done", "caught up");
+  assert.match(llm.seen().at(-1).messages.at(-1).content, /Your report from last time[\s\S]*quick comparison/);
+  await make({ id: one.id, late: false }); due(one, 3600000); a = await finished(id, 3); assert.equal(a.runs[0].status, "missed");
+  await make({ id: one.id, active: false }); assert.equal((await about(id)).tasks[0].next, null);
+  const soon = await make({ title: "Soon", schedule: { kind: "once", at: Date.now() + 60000 } }); db.prepare("UPDATE agent_tasks SET next=?1, schedule=json_set(schedule,'$.at',?1) WHERE id=?2").run(Date.now() - 1000, soon.id);
+  a = await finished(id, 4); assert.equal(a.tasks.find((t) => t.id === soon.id).active, false);
+  await assert.rejects(make({ schedule: { kind: "every", minutes: 1 } }), /5 minutes/); await assert.rejects(make({ schedule: { kind: "once", at: 5 } }), /still to come/);
+  await api("DELETE", `/api/agents/${id}`);
+});
+test("a suggested task waits for the person", async () => {
+  const id = await agent();
+  await api("POST", `/api/agents/${id}/work`, { text: call("suggest_task", { title: "Morning check", prompt: "Look again", repeat: "weekdays", time: "7:30" }) });
+  const [t] = (await finished(id)).tasks;
+  assert.deepEqual([t.active, t.suggested, t.next, t.schedule.time], [false, true, null, "07:30"]);
+  await api("POST", `/api/agents/${id}/tasks`, { id: t.id, active: true });
+  const [on] = (await about(id)).tasks; assert.ok(on.active && !on.suggested && on.next > Date.now());
+  await api("DELETE", `/api/agents/${id}`);
+});
+test("a persistent job goes on until the agent says it is finished", async () => {
+  const id = await agent();
+  await api("POST", `/api/agents/${id}/work`, { text: "hello", persist: true });
+  const a = await finished(id); assert.equal(a.runs[0].status, "failed"); assert.match(a.runs[0].report, /ten turns/);
+  await api("POST", `/api/agents/${id}/work`, { text: call("finish_task", { report: "All sorted." }), persist: true });
+  const b = await finished(id, 2); assert.deepEqual([b.runs[0].status, b.runs[0].report], ["done", "All sorted."]);
+  await api("DELETE", `/api/agents/${id}`);
 });

@@ -1,6 +1,6 @@
 import { ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { call, patch, useData, when } from "./api";
+import { call, del, patch, useData, when } from "./api";
 import { Button, Confirm, Empty, Field, Icon, Page, Popover, Switch, useAction, useApp } from "./ui";
 
 export const levels: [string, string, string][] = [
@@ -33,19 +33,21 @@ export function useLevel() {
   return { pick, ask, save, busy };
 }
 
-const Levels = ({ now, pick, busy, name }: { now: string; pick: (l: string) => void; busy: boolean; name: string }) => <fieldset className="choices"><legend className="hide">Access level</legend>{levels.map(([k, l, h]) => <label key={k}><input type="radio" name={name} checked={now === k} disabled={busy} onChange={() => pick(k)} /><span><b>{l}</b><small>{h}</small></span></label>)}</fieldset>;
+export const Levels = ({ now, pick, busy, name }: { now: string; pick: (l: string) => void; busy: boolean; name: string }) => <fieldset className="choices"><legend className="hide">Access level</legend>{levels.map(([k, l, h]) => <label key={k}><input type="radio" name={name} checked={now === k} disabled={busy} onChange={() => pick(k)} /><span><b>{l}</b><small>{h}</small></span></label>)}</fieldset>;
 
+const browserHelp = "Models can use tabs they open and tabs you hand over, including sites you are signed in to. You can take a tab back at any moment.";
 /** The switch beside the message box. */
 export function AccessButton() {
   const { status, go } = useApp();
   const { pick, ask, save, busy } = useLevel();
   if (!status) return null;
   const s = status.settings, folders = s.accessFolders.length;
-  return <><Popover className="up" button={(open, is) => <button type="button" className={`btn access lv-${s.access}`} aria-expanded={is} onClick={open}><ShieldCheck size={15} />{levelName(s.access)}{s.webAccess ? ", web" : ""}</button>}>
+  return <><Popover className="up" button={(open, is) => <button type="button" className={`btn access lv-${s.access}`} aria-expanded={is} onClick={open}><ShieldCheck size={15} />{levelName(s.access)}{s.webAccess ? ", web" : ""}{s.browserAccess && window.desktop ? ", browser" : ""}</button>}>
     {(close) => <><h3>What models can do on this computer</h3>
       <Levels name="quick-level" now={s.access} busy={busy} pick={(l) => void pick(l)} />
       {(s.access === "read" || s.access === "edit") && <p className={folders ? "help" : "fair"}>{folders ? `${folders === 1 ? "Folder" : "Folders"}: ${s.accessFolders.join(", ")}` : "Choose a folder first. Until then models can't open anything."}</p>}
       <Switch label="Let models use the web" on={s.webAccess} set={(webAccess) => void save({ webAccess })} />
+      {window.desktop && <Switch label="Let models use the browser" help={browserHelp} on={s.browserAccess} set={(browserAccess) => void save({ browserAccess })} />}
       <Button kind="quiet" onClick={() => { close(); go("access"); }}>Folders, questions and history</Button></>}
   </Popover>{ask}</>;
 }
@@ -56,10 +58,11 @@ export function AccessPage() {
   const log = useData<any[]>("access/log", ["access"]);
   const [folder, setFolder] = useState(""), [url, setUrl] = useState(status?.settings.searchUrl || "");
   const [, act] = useAction();
+  const [wipe, setWipe] = useState(false);
   if (!status) return null;
   const s = status.settings;
   const add = (f: string) => f && void save({ accessFolders: [...s.accessFolders, f] }, "Folder added").then(() => setFolder(""));
-  return <Page title="Computer access" about="Choose how much of this computer your local models may use. It applies to every chat, and lowering it stops work in progress.">
+  return <Page title="Computer access" about="Choose how much of this computer your local models may use. It applies to every chat and to agents without limits of their own, and lowering it stops work in progress.">
     <section className="card"><Levels name="level" now={s.access} busy={busy} pick={(l) => void pick(l)} /></section>
     <section className="card"><h2>Folders</h2><p className="help">{s.access === "full" ? "With whole computer access, models look here first." : "Models can open these folders and everything inside them, and no others."}</p>
       {s.accessFolders.length ? <ul className="rows tight">{s.accessFolders.map((f: string) => <li key={f}><code className="grow">{f}</code><Icon label={`Remove ${f}`} onClick={() => void save({ accessFolders: s.accessFolders.filter((x: string) => x !== f) }, "Models can't open that folder any more")}><Trash2 size={15} /></Icon></li>)}</ul> : (s.access === "read" || s.access === "edit") && <p className="fair">No folder is chosen, so models can't open anything yet.</p>}
@@ -68,9 +71,13 @@ export function AccessPage() {
     <section className="card"><Switch label="Let models use the web" help="Models can search and read public pages. What they search for leaves this computer. Once a chat has used your files, LocAI asks before each web request." on={s.webAccess} set={(webAccess) => void save({ webAccess })} />
       {s.webAccess && <Field label="Your own search server" help="The address of a SearXNG server. Leave empty to use DuckDuckGo."><input value={url} placeholder="http://127.0.0.1:8888" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== s.searchUrl && void save({ searchUrl: url }, "Search server saved")} /></Field>}</section>
     <section className="card"><Switch label="Let models make pictures, video and sound" help="They use the models from the Create page, on this computer. What they make appears in the chat and on that page. Saving it to a folder needs access to change files." on={s.makeMedia} set={(makeMedia) => void save({ makeMedia })} /></section>
+    {window.desktop && <section className="card"><h2>Browser</h2><Switch label="Let models use the browser" help={browserHelp} on={s.browserAccess} set={(browserAccess) => void save({ browserAccess })} />
+      <p className="help">LocAI always asks before a model buys, sends, posts or deletes something, or fills in a password or card number, even if you chose never above. Sites differ, so watch anything that matters. Models can't save or upload files, or open addresses on your own network unless you hand that page over.</p>
+      <Button onClick={() => setWipe(true)}>Clear browsing data</Button></section>}
+    {wipe && <Confirm title="Clear browsing data?" keep="Cancel" action="Clear data" close={() => setWipe(false)} run={() => del("browser/data")} text="This removes the browser's history, cookies and stored site data, so you'll be signed out everywhere. Saved pages stay." />}
     <section className="card"><h2>Tool servers</h2><p className="help">Programs and online services that add more tools. They have their own page.</p><Button onClick={() => go("tools")}>Open Tools</Button></section>
     <section className="card"><div className="row between"><h2>What models did</h2>{!!log.data?.length && <Button onClick={() => act(() => call("DELETE", "access/log"), "History cleared")}>Clear history</Button>}</div>
-      {log.data?.length ? <ul className="rows tight">{log.data.map((l) => <li key={l.id}><div className="grow"><b>{l.label}</b><small className="clip">{l.detail}</small></div><small className="outcome">{l.outcome}<br />{when(l.at)}</small></li>)}</ul> : <Empty title="Nothing yet"><p>Every file a model opens and every command it runs is listed here.</p></Empty>}</section>
+      {log.data?.length ? <ul className="rows tight">{log.data.map((l) => <li key={l.id}><div className="grow"><b>{l.label}</b>{l.who && <span className="tag">{l.who}</span>}<small className="clip">{l.detail}</small></div><small className="outcome">{l.outcome}<br />{when(l.at)}</small></li>)}</ul> : <Empty title="Nothing yet"><p>Every file a model opens and every command it runs is listed here.</p></Empty>}</section>
     {ask}
   </Page>;
 }

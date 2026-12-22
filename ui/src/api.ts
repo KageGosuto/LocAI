@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-declare global { interface Window { desktop?: { pickFolder(): Promise<string | null>; pickModel(): Promise<string | null>; showFolder(p: string): Promise<void> } } }
+declare global { interface Window { desktop?: { pickFolder(): Promise<string | null>; pickModel(): Promise<string | null>; showFolder(p: string): Promise<void>; placeBrowser(id: string | null, box?: { x: number; y: number; width: number; height: number }): void; focusBrowser(): void; onBrowserKey(f: (key: string) => void): () => void } } }
 
 export async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const raw = body instanceof Blob;

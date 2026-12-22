@@ -132,6 +132,7 @@ export interface Loaded {
   options: LoadOptions; child: ChildProcess; log: string[]; ready: Promise<void>;
 }
 const loaded = new Map<string, Loaded>();
+export const contextOf = (id: string) => loaded.get(id)?.context || 0;
 export const publicLoaded = () => [...loaded.values()].map(({ child, key, ready, log, ...rest }) => ({ ...rest, pid: child.pid, log: log.slice(-60) }));
 
 export const freePort = () => new Promise<number>((ok, bad) => {
@@ -157,7 +158,8 @@ export async function loadModel(id: string, options: LoadOptions = {}): Promise<
   if (pending) return pending;
   const cur = loaded.get(id);
   const changed = cur && Object.keys(options).some((k) => (options as any)[k] !== undefined && (options as any)[k] !== (cur.options as any)[k]);
-  if (cur && !changed) { await cur.ready; cur.lastUsed = Date.now(); return cur; }
+  // Reloading with other options would cut off whoever is using it, such as an agent at work.
+  if (cur && (!changed || cur.busy)) { await cur.ready; cur.lastUsed = Date.now(); return cur; }
   const p = (async () => {
     if (cur) await unloadModel(id);
     return start(findModel(id), options);

@@ -18,13 +18,18 @@ const ask = async (url: string, init: RequestInit, who: string) => {
 };
 
 // GitHub
-async function github<T = any>(route: string): Promise<T> {
+export async function github<T = any>(route: string): Promise<T> {
   const res = await ask(GITHUB + route, { headers: { accept: "application/vnd.github+json", "user-agent": "LocAI" } }, "GitHub");
   if (res.status === 403 && res.headers.get("x-ratelimit-remaining") !== "0" && !res.headers.has("retry-after")) throw new AppError("GitHub, or a filter on your network, refused this lookup.", 403);
   if (res.status === 403 || res.status === 429) throw new AppError("GitHub allows a limited number of lookups each hour, and they are used up. Try again later.", 429);
   if (res.status === 404 || res.status === 422) throw new AppError("GitHub has no public repository with that name.", 404);
   if (!res.ok) throw new AppError(`GitHub answered with error ${res.status}. Try again shortly.`, 502);
   return res.json() as T;
+}
+export async function githubRaw(repo: string, branch: string, file: string) {
+  const res = await ask(`${GITHUB_RAW}/${repo}/${encodeURIComponent(branch)}/${file.split("/").map(encodeURIComponent).join("/")}`, {}, "GitHub");
+  if (!res.ok) throw new AppError(`GitHub answered with error ${res.status} for ${file}.`, 502);
+  return Buffer.from(await res.arrayBuffer());
 }
 export function repoFrom(input: string) {
   const m = input.trim().match(/^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/);
