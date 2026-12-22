@@ -49,6 +49,8 @@ export interface Settings {
   browserAccess: boolean;
   /** Seeing the screen and using the mouse and keyboard. It only counts with access to the whole computer. */
   screenAccess: boolean;
+  /** Whether models may work in the programs that ship with LocAI: off, ask or always. One that isn't named here asks. */
+  programs: Record<string, string>;
   mcpAsk: boolean;
   makeMedia: boolean;
   searchUrl: string;
@@ -78,6 +80,7 @@ const defaults: Settings = {
   webAccess: false,
   browserAccess: false,
   screenAccess: false,
+  programs: {},
   mcpAsk: true,
   makeMedia: true,
   searchUrl: "",

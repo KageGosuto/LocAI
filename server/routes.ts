@@ -25,7 +25,9 @@ import * as mcp from "./mcp.ts";
 import { mediaFile } from "./media.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
 import { deleteModel, forgetModels, localModels } from "./models.ts";
-import { accessLog, applySettings, clearAccessLog } from "./access.ts";
+import * as godot from "./godot.ts";
+import { getProgram } from "./programs.ts";
+import { accessLog, applySettings, clearAccessLog, programAccess } from "./access.ts";
 import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
@@ -38,6 +40,8 @@ import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
 
 export const router = new Router();
+/** Opening another game or closing Godot would pull it out from under a model that is working. */
+const notBusy = () => { if (godot.program.state.run) throw new AppError("A model is working in Godot. Stop it first."); };
 
 const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: unknown[]) => {
   const s = sse(c.res);
@@ -52,7 +56,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
     version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(),
+    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: godot.godotReady() ? ["godot"] : [],
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();
@@ -124,7 +128,7 @@ router
     r.bus.once("end", s.end);
   })
   .on("POST /api/runs/:id/stop", (c) => chat.getRun(c.params.id).ctl.abort())
-  .on("POST /api/runs/:id/approve", async (c) => { const b = await c.json(); chat.approve(c.params.id, b.call, !!b.ok, b.rest); })
+  .on("POST /api/runs/:id/approve", async (c) => { const b = await c.json(); chat.approve(c.params.id, b.call, !!b.ok, b.rest, b.always === true); })
   .on("POST /api/runs/:id/reply", async (c) => { const b = await c.json(); chat.reply(c.params.id, b.call, b); })
   .on("GET /api/presets", () => (db.prepare("SELECT * FROM presets ORDER BY name").all() as any[]).map((p) => ({ ...p, options: JSON.parse(p.options) })))
   .on("POST /api/presets", async (c) => { const b = await c.json(); if (!b.name?.trim()) throw new AppError("Give the preset a name."); const id = newId(); db.prepare("INSERT INTO presets VALUES(?,?,?)").run(id, b.name.trim(), JSON.stringify(b.options || {})); return { id }; })
@@ -173,6 +177,19 @@ router
   .on("GET /api/mcp-offers", () => mcp.mcpOffers())
   .on("POST /api/mcp-prompt", async (c) => mcp.mcpPrompt(await c.json()))
   .on("POST /api/mcp-resource", async (c) => mcp.mcpResource(await c.json()))
+  // Programs that ship with LocAI
+  .on("GET /api/programs/:id/live", (c) => void getProgram(c.params.id).stream(c.res))
+  .on("POST /api/programs/:id/take", (c) => getProgram(c.params.id).take())
+  .on("POST /api/programs/:id/give", (c) => getProgram(c.params.id).give())
+  .on("GET /api/godot", () => ({ ...godot.godotState(), access: programAccess("godot"), jobs: listJobs("godot").slice(0, 8) }))
+  .on("POST /api/godot/games", async (c) => godot.createGame(await c.json()))
+  .on("POST /api/godot/folder", async (c) => godot.addFolder(String((await c.json()).folder || "")))
+  .on("DELETE /api/godot/games/:id", (c) => godot.removeGame(c.params.id))
+  .on("POST /api/godot/games/:id/open", (c) => { notBusy(); return godot.startGodot(c.params.id); })
+  .on("POST /api/godot/games/:id/play", (c) => godot.playGame(c.params.id))
+  .on("POST /api/godot/games/:id/export", async (c) => ({ job: godot.exportGame(c.params.id, (await c.json()).to).job }))
+  .on("POST /api/godot/games/:id/files", async (c) => godot.addToGame(c.params.id, c.query.get("name") || "", await c.raw(500e6)))
+  .on("POST /api/godot/close", () => { notBusy(); return godot.closeGodot(); })
   // Browser
   .on("GET /api/browser", () => web.browserState())
   .on("GET /api/browser/places", (c) => web.places(c.query.get("q") || ""))
@@ -260,6 +277,7 @@ router
     if (j.kind === "train") return train.stopTraining(j.id, !!b.keep);
     if (j.kind === "recipe") return rec.stopRecipe(j.id);
     if (j.kind === "create") return create.stopCreation(j.id);
+    if (j.kind === "godot") return godot.stopExport(j.id);
     cancelJob(j.id);
   })
   .on("DELETE /api/jobs/:id", (c) => {

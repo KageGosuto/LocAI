@@ -8,6 +8,7 @@ import { base64, call, del, get, patch, post, onPhone, saveFile, useData } from 
 import { AccessButton } from "./access";
 import { AgentBar } from "./agents";
 import { Browser } from "./browser";
+import { ProgramSide, programs } from "./program";
 import { Canvas, type Piece } from "./canvas";
 import { Offers } from "./tools";
 import { SkillButton, useSkillPick } from "./skills";
@@ -75,7 +76,7 @@ function Team({ all, answering, change }: { all: string[]; answering: string[]; 
     {answering.length > 1 && <p className="help">Ticked models answer in this order.{mem && !mem.fits && ` ${mem.need > mem.have ? `Together they need about ${gb(mem.need)} and there is room for ${gb(mem.have)}` : `Settings allow ${mem.most} loaded at once`}, so LocAI swaps them between answers. That makes each answer slower to start.`}</p>}</div>;
 }
 
-type Answer = ((id: string, ok: boolean, rest?: string) => void) & { reply: (id: string, r: any) => void };
+type Answer = ((id: string, ok: boolean, rest?: string, always?: boolean) => void) & { reply: (id: string, r: any) => void };
 const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", sheet: "Sheet", cells: "Cells", rows: "New rows", enter: "Press Enter", new_tab: "New tab", request: "Request", part: "Part", tab: "Tab", note: "Note", number: "Note number", report: "Report", title: "Name", prompt: "What to do", repeat: "Repeats", time: "Time", shape: "Shape", seconds: "Seconds", voice: "Voice", lyrics: "Lyrics", description: "Description", picture: "Starts from", id: "Made earlier" };
 /** Pictures, sound, video and links that a tool returned. */
 function Shown({ list }: { list: any[] }) {
@@ -112,7 +113,7 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
     {p.media?.length > 0 && <Shown list={p.media} />}
     {p.ask && <Question q={p.ask} online={p.online} reply={(r) => reply(p.id, r)} />}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
-    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.kind === "screen" ? "Doesn't ask again for ordinary clicks and typing until this answer ends" : p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {p.status === "waiting" && !p.ask && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{p.kind === "program" ? <>{p.program && !onPhone && <Button onClick={() => answer(p.id, true, p.rest, true)} title={`Models can use ${programs[p.program]?.name} from now on without asking. You can change this on the Access page.`}>Always allow</Button>}<Button kind="main" onClick={() => answer(p.id, true, p.rest)}>Allow for this answer</Button></> : <>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.kind === "screen" ? "Doesn't ask again for ordinary clicks and typing until this answer ends" : p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></>}</div>}
     {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
   </div>;
 }
@@ -166,7 +167,7 @@ export function ChatPage() {
   useEffect(() => { const id = sessionStorage.getItem("skill"), k = id && pick.all.find((x) => x.id === id); if (k) { sessionStorage.removeItem("skill"); addSkill(k); } }, [pick.all]);
   const [run, setRun] = useState(""), [study, setStudy] = useState(false);
   const [panel, setPanel] = useState(false);
-  const [web, setWeb] = useState(false);
+  const [web, setWeb] = useState(false), [beside, setBeside] = useState("");
   const [piece, setPiece] = useState<Piece | null>(null), writing = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { const show = (e: Event) => { setPiece((e as CustomEvent).detail); setPanel(false); setWeb(false); }; window.addEventListener("open-piece", show); return () => window.removeEventListener("open-piece", show); }, []);
   const [sending, act] = useAction();
@@ -176,6 +177,7 @@ export function ChatPage() {
 
   useEffect(() => { const x = sessionStorage.getItem("attach"); if (!x || arg) return; sessionStorage.removeItem("attach"); const { name, text: t } = JSON.parse(x); void base64(new Blob([t])).then((data) => setFiles((l) => [...l, { name, type: "text/plain", data }])); }, [arg]);
   // A project page opens a new chat that belongs to it.
+  useEffect(() => { const t = sessionStorage.getItem("write"); if (!t || arg) return; sessionStorage.removeItem("write"); setText(t); writing.current?.focus(); }, [arg]);
   useEffect(() => { const project = sessionStorage.getItem("project"); if (project && !arg) { sessionStorage.removeItem("project"); setDraft((d) => ({ ...d, project })); } }, [arg]);
   const project: string = (chat ? chat.project : draft.project) || "", home = useData<any[]>(project ? "projects" : null, ["projects"]).data?.find((p) => p.id === project);
   const move = (id: string) => { if (!chat) return setDraft((d) => ({ ...d, project: id })); setChat({ ...chat, project: id }); void patch(`chats/${chat.id}`, { project: id || null }).catch((e) => toast(e.message, true)); };
@@ -258,7 +260,7 @@ export function ChatPage() {
   const latest = useRef<any>(null);
   latest.current = { chat, run, kids };
   const on = useMemo(() => ({
-    answer: Object.assign((call2: string, ok: boolean, rest?: string) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest }).catch((e) => toast(e.message, true)), { reply: (call2: string, r: any) => void post(`runs/${latest.current.run}/reply`, { call: call2, ...r }).catch((e) => toast(e.message, true)) }),
+    answer: Object.assign((call2: string, ok: boolean, rest?: string, always?: boolean) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest, always }).catch((e) => toast(e.message, true)), { reply: (call2: string, r: any) => void post(`runs/${latest.current.run}/reply`, { call: call2, ...r }).catch((e) => toast(e.message, true)) }),
     retry: (m: any) => void post2(latest.current.chat.id, { retry: m.id }).catch((e) => toast(e.message, true)),
     also: (m: any, r: string) => void post2(latest.current.chat.id, { after: m.id, models: [r] }).catch((e) => toast(e.message, true)),
     resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent, skills: m.parts.filter((p: any) => p.type === "skill").map((p: any) => p.name) }).catch((e) => toast(e.message, true)),
@@ -268,7 +270,10 @@ export function ChatPage() {
   // The browser opens beside the chat when a model starts using it, and stays closed if the person closes it.
   const shownFor = useRef("");
   const browsing = !!run && !!window.desktop && path.at(-1)?.parts.some((p: any) => p?.kind === "browse");
-  useEffect(() => { if (browsing && shownFor.current !== run) { shownFor.current = run; setPanel(false); setPiece(null); setWeb(true); } }, [browsing, run]);
+  useEffect(() => { if (browsing && shownFor.current !== run) { shownFor.current = run; setPanel(false); setPiece(null); setBeside(""); setWeb(true); } }, [browsing, run]);
+
+  const using = (!!run && !onPhone && [...(path.at(-1)?.parts || [])].reverse().find((p: any) => p?.name?.startsWith("game_") && p.status !== "declined") && "godot") || "";
+  useEffect(() => { if (using && shownFor.current !== run + using) { shownFor.current = run + using; setPanel(false); setPiece(null); setBeside(using); } }, [using, run]);
 
   // Follow the answer unless the person has scrolled up to read.
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
@@ -277,10 +282,10 @@ export function ChatPage() {
 
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (isSound(f)) { await act(async () => { toast(`Writing down what is said in ${f.name}`); const t = await hear(f); if (!t) throw new Error(`No words were heard in ${f.name}.`); const data = await base64(new Blob([t])); setFiles((x) => [...x, { name: `${f.name}.txt`, type: "text/plain", data }]); }); continue; } if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
-  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web || piece ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+  return <main className={`chat ${panel && !chat?.agent ? "with-panel" : web || piece || beside ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
     <header className="top">{chat?.agent ? <AgentBar id={chat.agent} /> : roster.length > 1 ? <Team all={roster} answering={answering} change={setTeam} /> : <><ModelPicker value={model} set={setModel} />{model && <ModelPicker value="" skip={[model]} set={(r) => setTeam([model, r], [])} add={(o) => <Icon label="Add a model to this chat" onClick={o}><UserPlus size={17} /></Icon>} />}</>}{home && <a className="home" href={`#/projects/${home.id}`} title="Open this chat's project"><FolderOpen size={14} /><span>{home.name}</span></a>}<span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
-      {window.desktop && <Icon label="Browser" aria-pressed={web && !(panel && !chat?.agent)} onClick={() => { setWeb((panel && !chat?.agent) || !web); setPanel(false); setPiece(null); }}><Globe size={17} /></Icon>}
+      {window.desktop && <Icon label="Browser" aria-pressed={web && !beside && !(panel && !chat?.agent)} onClick={() => { setWeb((panel && !chat?.agent) || !!beside || !web); setBeside(""); setPanel(false); setPiece(null); }}><Globe size={17} /></Icon>}
       {!chat?.agent && <Icon label="Chat options" aria-pressed={panel} onClick={() => { setPanel(!panel); setPiece(null); }}><SlidersHorizontal size={17} /></Icon>}</header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
       {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} last={!run && !chat.agent && m.id === chat.leaf} on={on} />)}</div>
@@ -295,6 +300,6 @@ export function ChatPage() {
         <SkillButton all={pick.all} add={addSkill} /><Dictate write={(t) => { setText((x) => (x.trim() ? `${x.trimEnd()} ${t}` : t)); writing.current?.focus(); }} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}{!chat?.agent && <button type="button" className={`btn study ${study ? "on" : ""}`} aria-pressed={study} title="Searches, reads several pages and writes a report with its sources. This takes minutes." onClick={() => { if (!study && !status?.settings.webAccess) return toast("Research reads the web. Turn on web access first, with the button next to this one."); setStudy(!study); }}><Telescope size={15} />Research</button>}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
-    {panel && !chat?.agent ? <Options o={options} set={setOptions} project={project} move={move} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
+    {panel && !chat?.agent ? <Options o={options} set={setOptions} project={project} move={move} close={() => setPanel(false)} /> : piece ? <Canvas piece={piece} close={() => setPiece(null)} attach={(name, t) => { void base64(new Blob([t])).then((data) => setFiles((x) => [...x.filter((f) => f.name !== name), { name, type: "text/plain", data }])); writing.current?.focus(); toast("Attached. Say what should change."); }} /> : beside ? <ProgramSide id={beside} chat={chat?.id || ""} close={() => setBeside("")} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
   </main>;
 }

@@ -32,3 +32,7 @@ export { searchWeb } from "./search.ts";
 export { addresses, isNear, open as phoneMay, pairCode } from "./link.ts";
 export { makeCert } from "./cert.ts";
 export { Gestures, typed } from "../phone/src/gestures.ts";
+export * as godot from "./godot.ts";
+export { checkScript, gamePath, godotReady } from "./godot.ts";
+export { godotTools, readSteps, runGame, tidy } from "./godot-tools.ts";
+export { programAccess } from "./access.ts";

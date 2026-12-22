@@ -1,6 +1,7 @@
 import { ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { call, del, patch, useData, when, onPhone } from "./api";
+import { ProgramAccess } from "./program";
 import { Button, Confirm, Empty, Field, Icon, Page, Popover, Switch, useAction, useApp } from "./ui";
 
 export const levels: [string, string, string][] = [
@@ -63,6 +64,7 @@ export function AccessButton() {
       <Switch label="Let models use the web" on={s.webAccess} set={(webAccess) => void save({ webAccess })} />
       {window.desktop && <Switch label="Let models use the browser" help={browserHelp} on={s.browserAccess} set={(browserAccess) => void save({ browserAccess })} />}
       {status.screenReady && s.access === "full" && <Switch label="Let models use the screen, mouse and keyboard" help={screenHelp} on={s.screenAccess} set={(screenAccess) => void save({ screenAccess })} />}
+      {status.programs?.map((id: string) => <ProgramAccess key={id} id={id} now={s.programs?.[id] || "ask"} set={(l) => void save({ programs: { ...s.programs, [id]: l } })} />)}
       <Button kind="quiet" onClick={() => { close(); go("access"); }}>Folders, questions and history</Button></>}
   </Popover>{ask}</>;
 }
@@ -92,6 +94,8 @@ export function AccessPage() {
       <p className="help">LocAI always asks before a model buys, sends, posts or deletes something, or fills in a password or card number, even if you chose never above. Sites differ, so watch anything that matters. Models can't save or upload files, or open addresses on your own network unless you hand that page over.</p>
       <Button onClick={() => setWipe(true)}>Clear browsing data</Button></section>}
     {wipe && <Confirm title="Clear browsing data?" keep="Cancel" action="Clear data" close={() => setWipe(false)} run={() => del("browser/data")} text="This removes the browser's history, cookies and stored site data, so you'll be signed out everywhere. Saved pages stay." />}
+    {status.programs?.length > 0 && <section className="card"><h2>Programs inside LocAI</h2>{status.programs.map((id: string) => <ProgramAccess key={id} id={id} now={s.programs?.[id] || "ask"} set={(l) => void save({ programs: { ...s.programs, [id]: l } })} />)}
+      <p className="help">Models work in the projects that LocAI keeps. Running their own code inside a program, and working in projects from elsewhere, also needs access to the whole computer.</p></section>}
     <section className="card"><h2>Tool servers</h2><p className="help">Programs and online services that add more tools. They have their own page.</p><Button onClick={() => go("tools")}>Open Tools</Button></section>
     <section className="card"><div className="row between"><h2>What models did</h2>{!!log.data?.length && <Button onClick={() => act(() => call("DELETE", "access/log"), "History cleared")}>Clear history</Button>}</div>
       {log.data?.length ? <ul className="rows tight">{log.data.map((l) => <li key={l.id}><div className="grow"><b>{l.label}</b>{l.who && <span className="tag">{l.who}</span>}<small className="clip">{l.detail}</small></div><small className="outcome">{l.outcome}<br />{when(l.at)}</small></li>)}</ul> : <Empty title="Nothing yet"><p>Every file a model opens and every command it runs is listed here.</p></Empty>}</section>

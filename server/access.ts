@@ -9,13 +9,20 @@ export const levels = ["off", "read", "edit", "full"] as const;
 export type Level = (typeof levels)[number];
 const rank = (l: Level) => levels.indexOf(l);
 
+/** Programs that ship with LocAI and that models can work in. */
+export const programIds = ["godot", "blender"] as const;
+export const programLevels = ["off", "ask", "always"] as const;
+export type ProgramLevel = (typeof programLevels)[number];
+
 /** The part of the settings that limits a model. mcp says whether tool servers may be used, and chats always may. */
-export type Policy = Pick<Settings, "access" | "accessFolders" | "accessAsk" | "webAccess" | "browserAccess" | "mcpAsk"> & { screenAccess?: boolean; mcp?: boolean; makeMedia?: boolean };
+export type Policy = Pick<Settings, "access" | "accessFolders" | "accessAsk" | "webAccess" | "browserAccess" | "mcpAsk"> & { screenAccess?: boolean; programs?: Record<string, string>; mcp?: boolean; makeMedia?: boolean };
 // An agent can have limits of its own. They are read again at every check, so a change applies to work in progress.
 const scope = new AsyncLocalStorage<(() => Policy) | undefined>();
 export const withPolicy = <T,>(read: (() => Policy) | undefined, f: () => T) => scope.run(read, f);
 /** The limits for the work going on now. Everything that decides what a model may do must read them from here. */
 export const policy = (): Policy => scope.getStore()?.() ?? settings();
+/** What models may do with one of the programs. Asking is the usual, and an agent with limits of its own needs a yes of its own. */
+export const programAccess = (id: string, p: Policy = policy()): ProgramLevel => { const l = p.programs ? p.programs[id] ?? "ask" : "off"; return (programLevels as readonly string[]).includes(l) ? (l as ProgramLevel) : "off"; };
 export const allows = (need: Level) => rank(policy().access) >= rank(need);
 
 const tooLow: Record<Level, string> = {
@@ -28,15 +35,17 @@ export function demand(need: Level) {
   throw new AppError(tooLow[need]);
 }
 
-type Need = Level | "web" | "browser" | "make" | "screen";
+type Need = Level | "web" | "browser" | "make" | "screen" | `program:${string}`;
+const isProgram = (n: Need): n is `program:${string}` => n.startsWith("program:");
 // Work in progress, so that lowering access stops what is already running.
 const active = new Set<{ need: Need; ctl: AbortController; read?: () => Policy; folders: string }>();
-const permitted = (need: Need) => (need === "web" ? policy().webAccess : need === "browser" ? policy().browserAccess : need === "make" ? !!policy().makeMedia : need === "screen" ? !!policy().screenAccess && allows("full") : allows(need));
+const permitted = (need: Need) => (isProgram(need) ? programAccess(need.slice(8)) !== "off" : need === "web" ? policy().webAccess : need === "browser" ? policy().browserAccess : need === "make" ? !!policy().makeMedia : need === "screen" ? !!policy().screenAccess && allows("full") : allows(need));
 const folderKey = () => JSON.stringify(policy().accessFolders);
 export async function guarded<T>(need: Need, signal: AbortSignal, f: (s: AbortSignal) => Promise<T>): Promise<T> {
   if (need === "web") { if (!policy().webAccess) throw new AppError("The user has web access turned off."); }
   else if (need === "browser") { if (!policy().browserAccess) throw new AppError("The user has the browser turned off for models."); }
   else if (need === "screen") { if (!permitted(need)) throw new AppError("The user hasn't let models use the screen, mouse and keyboard."); }
+  else if (isProgram(need)) { if (!permitted(need)) throw new AppError("The user has this program turned off for models."); }
   else if (need === "make") { if (!policy().makeMedia) throw new AppError("The user has making pictures, video and sound turned off."); } else demand(need);
   const job = { need, ctl: new AbortController(), read: scope.getStore(), folders: folderKey() };
   active.add(job);
@@ -57,7 +66,9 @@ export function both(a: Policy, b: Policy): Policy {
   const ask = ["changes", "commands", "never"] as const, x = real(a.accessFolders), y = real(b.accessFolders);
   // With the whole computer allowed, the chosen folders are only where it starts looking.
   const folders = a.access === "full" ? b.accessFolders : b.access === "full" ? a.accessFolders : [...x.filter((i) => y.some((j) => under(i.r, j.r))), ...y.filter((j) => x.some((i) => under(j.r, i.r)))].map((i) => i.f);
+  const less = (id: string) => programLevels[Math.min(programLevels.indexOf(programAccess(id, a)), programLevels.indexOf(programAccess(id, b)))];
   return {
+    programs: Object.fromEntries(programIds.map((id) => [id, less(id)])),
     access: levels[Math.min(rank(a.access), rank(b.access))], accessFolders: [...new Set(folders)], accessAsk: ask[Math.min(ask.indexOf(a.accessAsk), ask.indexOf(b.accessAsk))],
     webAccess: a.webAccess && b.webAccess, browserAccess: a.browserAccess && b.browserAccess, screenAccess: !!a.screenAccess && !!b.screenAccess, mcpAsk: a.mcpAsk || b.mcpAsk, mcp: a.mcp !== false && b.mcp !== false, makeMedia: !!a.makeMedia && !!b.makeMedia,
   };
@@ -135,6 +146,7 @@ export const mayOpen = (p: string) => { try { allowedPath(p); return true; } cat
 export function checkAccess(b: Partial<Policy>, before = settings().accessFolders) {
   if (b.access !== undefined && !levels.includes(b.access)) throw new AppError("Choose an access level.");
   if (b.accessAsk !== undefined && !["changes", "commands", "never"].includes(b.accessAsk)) throw new AppError("Choose when LocAI should ask.");
+  if (b.programs !== undefined && (!b.programs || typeof b.programs !== "object" || Object.entries(b.programs).some(([k, v]) => !(programIds as readonly string[]).includes(k) || !(programLevels as readonly string[]).includes(v)))) throw new AppError("Choose off, ask or always for each program.");
   if (b.accessFolders !== undefined) {
     if (!Array.isArray(b.accessFolders)) throw new AppError("Send the folders as a list.");
     b.accessFolders = [...new Set(b.accessFolders.map(String))];
@@ -157,7 +169,7 @@ export function applySettings(b: Partial<Settings>) {
 }
 /** Stops every tool whose access was taken away, for chats and agents alike. */
 export function recheck() {
-  for (const j of active) withPolicy(j.read, () => { if (!permitted(j.need) || (j.need !== "web" && j.need !== "browser" && j.need !== "make" && j.need !== "screen" && j.need !== "full" && folderKey() !== j.folders)) j.ctl.abort(); });
+  for (const j of active) withPolicy(j.read, () => { if (!permitted(j.need) || (!isProgram(j.need) && j.need !== "web" && j.need !== "browser" && j.need !== "make" && j.need !== "screen" && j.need !== "full" && folderKey() !== j.folders)) j.ctl.abort(); });
 }
 
 /** Tells the model what it may do, so that it doesn't guess. */

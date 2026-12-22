@@ -4,6 +4,7 @@ import { del, post, span, useData, when } from "./api";
 import { Levels, levelName } from "./access";
 import { Question } from "./chat";
 import { Markdown } from "./markdown";
+import { ProgramAccess, programs } from "./program";
 import { Button, Confirm, Dialog, Empty, Field, Icon, ModelPicker, Num, Page, Problem, Switch, Tabs, toast, useAction, useApp } from "./ui";
 
 // Every agent has a face: a block with a window for its eyes. The eyes close while it is paused and light up while it works.
@@ -89,6 +90,7 @@ function AgentForm({ start, done }: { start: any; done: (id: string) => void }) 
         <Switch label="Let it use the web" help="Once it has used your files, LocAI asks before each web request, unless you chose never." on={p.webAccess} set={(webAccess) => limit({ webAccess })} />
         {window.desktop && <Switch label="Let it use the browser" help="It can use sites you are signed in to. LocAI still asks before it buys, sends, posts or deletes something." on={!!p.browserAccess} set={(browserAccess) => limit({ browserAccess })} />}
         {status.screenReady && p.access === "full" && <Switch label="Let it use the screen, mouse and keyboard" help="It takes over the mouse while it works, also when you are at the computer. A bar with a stop button shows." on={!!p.screenAccess} set={(screenAccess) => limit({ screenAccess })} />}
+        {status.programs?.map((id: string) => <ProgramAccess key={id} id={id} label={`Let it use ${programs[id].name}`} now={p.programs?.[id] || "off"} set={(l) => limit({ programs: { ...p.programs, [id]: l } })} />)}
         <Switch label="Let it make pictures, video and sound" help="It uses the models from the Create page, on this computer." on={!!p.makeMedia} set={(makeMedia) => limit({ makeMedia })} />
         <Switch label="Let it use tool servers (MCP)" help="Online ones also need web access. Programs on this computer need whole computer access, unless you allowed one at every level on the Tools page." on={!!p.mcp} set={(mcp) => limit({ mcp })} />
         {p.mcp && <Switch label="Ask me before each call to a tool server" on={p.mcpAsk} set={(mcpAsk) => limit({ mcpAsk })} />}</>}</section>

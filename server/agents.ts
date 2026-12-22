@@ -1,6 +1,6 @@
 // Agents the person creates. Each keeps its own instructions, model, access, memory and tasks, works while LocAI runs, and can hand work to the others.
 import { once } from "node:events";
-import { both, checkAccess, levels, recheck, type Policy } from "./access.ts";
+import { both, checkAccess, levels, programAccess, programIds, recheck, type Policy } from "./access.ts";
 import { takeAllBack } from "./browser.ts";
 import { createChat, deleteChat, getRun, runOf, send, setHosts, type ChatOptions, type Host, type Run } from "./chat.ts";
 import { AppError, announce, bus, db, errText, kvGet, kvSet, newId, notFound, settings } from "./core.ts";
@@ -473,7 +473,7 @@ export function saveAgent(b: { id?: string; name?: string; config?: Partial<Agen
     const p = c.access;
     if (!levels.includes(p.access) || !Array.isArray(p.accessFolders)) throw new AppError("Choose an access level.");
     checkAccess(p, old?.config.access?.accessFolders || []);
-    c.access = { access: p.access, accessFolders: p.accessFolders, accessAsk: p.accessAsk ?? "changes", webAccess: p.webAccess === true, browserAccess: p.browserAccess === true, screenAccess: p.screenAccess === true, mcpAsk: p.mcpAsk !== false, mcp: p.mcp === true, makeMedia: p.makeMedia === true };
+    c.access = { access: p.access, accessFolders: p.accessFolders, accessAsk: p.accessAsk ?? "changes", webAccess: p.webAccess === true, browserAccess: p.browserAccess === true, screenAccess: p.screenAccess === true, programs: Object.fromEntries(programIds.map((id) => [id, p.programs ? programAccess(id, p) : "off"])), mcpAsk: p.mcpAsk !== false, mcp: p.mcp === true, makeMedia: p.makeMedia === true };
   }
   const config: AgentConfig = {
     role: String(c.role).slice(0, 8000), model: String(c.model), face: Math.abs(Math.floor(Number(c.face))) || 0, tone: Math.abs(Math.floor(Number(c.tone))) || 0, thinking: c.thinking === false ? false : undefined,

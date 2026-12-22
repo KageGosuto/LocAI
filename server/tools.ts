@@ -21,13 +21,16 @@ import { callMcp, mcpTools, type CallContext } from "./mcp.ts";
 import { officePreview, officeTools, runOffice } from "./office-tools.ts";
 import { scriptPython } from "./python.ts";
 import { canRunSafely, runSafely, safeTool } from "./sandbox.ts";
+import { godotOffers, godotTools, gameSeesComputer, runGame } from "./godot-tools.ts";
 import { runScreen, screenReady, screenTools } from "./screen-tools.ts";
 import { openSkill } from "./skills.ts";
 
 /** Something the chat draws itself. */
 export type View = { chart?: Chart; deck?: DeckView; solid?: SolidView };
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "screen" | "mcp" | "find" | "agent" | "skill" | "file" | "make" | "show" | "note";
-export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean;
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "screen" | "mcp" | "find" | "agent" | "skill" | "file" | "make" | "show" | "note" | "program";
+export interface ToolSpec {
+  /** The program beside LocAI that this works in. */
+  program?: string; name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean;
   /** The tool is offered only once the chat mentions something like this. */
   hint?: RegExp }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
@@ -57,6 +60,7 @@ const builtin: ToolSpec[] = [
   saveTool,
   ...browseTools,
   ...screenTools,
+  ...godotTools,
 ];
 const needs: Partial<Record<Kind, Level>> = { look: "read", change: "edit", delete: "edit", run: "full", screen: "full" };
 /** These only make something new for the chat, so every access level has them. */
@@ -65,13 +69,13 @@ const byName = new Map(builtin.map((t) => [t.name, t]));
 
 export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
   const makes = makeTools();
-  const list = builtin.filter((t) => (t !== saveTool || makes.length) && (t !== safeTool || canRunSafely())).filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : always(t.kind) ? true : t.kind === "browse" ? policy().browserAccess && browserReady() : t.kind === "screen" ? !!policy().screenAccess && allows("full") && screenReady() : allows(needs[t.kind]!)));
+  const list = builtin.filter((t) => (t !== saveTool || makes.length) && (t !== safeTool || canRunSafely())).filter((t) => (t.program ? godotOffers(t) : t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : always(t.kind) ? true : t.kind === "browse" ? policy().browserAccess && browserReady() : t.kind === "screen" ? !!policy().screenAccess && allows("full") && screenReady() : allows(needs[t.kind]!)));
   return [...list, ...makes, ...(policy().mcp === false ? [] : await mcpTools())];
 }
 /** Every built-in tool, with whether models can use it now, for the Tools page. */
-export const builtinTools = () => [...builtin.filter((t) => t !== safeTool || canRunSafely()).map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web" || kind === "browse", on: kind === "docs" || always(kind) || (kind === "browse" ? settings().browserAccess && browserReady() : kind === "screen" ? settings().screenAccess && allows("full") && screenReady() : kind === "web" ? settings().webAccess : allows(needs[kind]!)) })), ...makeList()];
+export const builtinTools = () => [...builtin.filter((t) => t !== safeTool || canRunSafely()).map(({ name, label, kind, description, ...t }) => ({ name, label, kind, about: description, online: kind === "web" || kind === "browse", on: t.program ? godotOffers(byName.get(name)!) : kind === "docs" || always(kind) || (kind === "browse" ? settings().browserAccess && browserReady() : kind === "screen" ? settings().screenAccess && allows("full") && screenReady() : kind === "web" ? settings().webAccess : allows(needs[kind]!)) })), ...makeList()];
 /** Whether this tool brings the computer's own files or programs into the chat. */
-export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
+export const touchesComputer = (name: string, args?: string) => { const t = byName.get(name); return t?.program ? gameSeesComputer(name, args) : !!(t && needs[t.kind]); };
 
 const many = 20;
 /** Small models lose their way among many tools. Past a limit, tools from servers wait behind a search until the model asks for them. */
@@ -210,6 +214,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   if (t.name === "create_3d_model") { const { solid, text } = await makeSolid(args); ctx.view?.({ solid }); return text; }
   if (t.name === "run_code") return runSafely(args, ctx);
   if (t.kind === "make") return runMake(t.name, args, ctx);
+  if (t.program) return clip(await runGame(t, args || {}, ctx));
   if (t.kind === "browse") return guarded("browser", ctx.signal, (s) => runBrowse(t.name, args, { ...ctx, signal: s }, ctx.plan!));
   if (t.kind === "screen") return guarded("screen", ctx.signal, (s) => runScreen(t.name, args, { ...ctx, signal: s }, ctx.plan!));
   if (t.kind === "file" || t.name === "edit_spreadsheet") return t.kind === "file" && !allows("edit") ? runOffice(t.name, args, ctx) : guarded("edit", ctx.signal, (s) => runOffice(t.name, args, { ...ctx, signal: s }));
