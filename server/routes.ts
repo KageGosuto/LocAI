@@ -1,6 +1,7 @@
 // The private API behind LocAI's own window.
 import fs from "node:fs";
 import path from "node:path";
+import * as web from "./browser.ts";
 import * as chat from "./chat.ts";
 import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
 import * as data from "./datasets.ts";
@@ -98,6 +99,24 @@ router
   .on("GET /api/mcp", () => mcpList())
   .on("POST /api/mcp", async (c) => saveMcp(await c.json()))
   .on("DELETE /api/mcp/:id", (c) => deleteMcp(c.params.id))
+  // Browser
+  .on("GET /api/browser", () => web.browserState())
+  .on("GET /api/browser/places", (c) => web.places(c.query.get("q") || ""))
+  .on("PUT /api/browser/saved", async (c) => { const b = await c.json(); web.savePage(String(b.url || ""), b.title, !!b.on); })
+  .on("DELETE /api/browser/data", () => web.clearBrowser())
+  .on("POST /api/browser/tabs", async (c) => ({ id: web.newTab(String((await c.json()).text || "")).id }))
+  .on("DELETE /api/browser/tabs/:id", (c) => web.closeTab(c.params.id))
+  .on("POST /api/browser/tabs/:id", async (c) => {
+    const b = await c.json(), id = c.params.id;
+    if (b.do === "show") web.showTab(id);
+    else if (b.do === "go") web.goTo(id, String(b.text || ""));
+    else if (b.do === "take") web.takeOver(id);
+    else if (b.do === "give") web.handOver(id, String(b.chat || ""));
+    else if (b.do === "find") web.findIn(id, String(b.text || ""), b.next);
+    else if (b.do === "zoom") web.zoomTab(id, Number(b.by) || 0);
+    else if (["back", "forward", "reload", "stop"].includes(b.do)) web.moveTab(id, b.do);
+    else throw new AppError("The browser can't do that.");
+  })
   // Documents
   .on("GET /api/collections", () => docs.collections())
   .on("POST /api/collections", async (c) => docs.createCollection((await c.json()).name))

@@ -24,7 +24,7 @@ Training sets up its own Python the first time, which is a download of several g
 - **A link** to a `.gguf` file or to a model's page
 - **Files you already have**, including those from LM Studio, Ollama and the Hugging Face cache
 
-LocAI goes online for models and the parts it needs to run them. Web search and page reading are off until you turn them on.
+LocAI goes online for models and the parts it needs to run them. Web search, page reading and the browser for models are off until you turn them on.
 
 ## What a model may do on your computer
 
@@ -39,6 +39,20 @@ You choose the level beside the message box. It applies to every chat, and lower
 
 LocAI asks before every change, deletion and command unless you choose otherwise, and the **Access** page lists everything models did. Password and key folders stay closed to the file tools at every level. Commands and Python run with your own permissions and can't be fenced in, so they exist only at the last level. Tool servers (MCP) that you add do their own work outside these levels.
 
+## The browser
+
+**Browser** is a web browser inside LocAI that you and your models share. It is Chromium, with tabs, saved pages, history and find on page, and its sign-ins stay separate from your other browsers. You can use it without any model.
+
+Models can't touch it until you turn on **Let models use the browser**, beside the message box or under **Access**. Then a model can open pages, read them, press things and fill in forms, in tabs it opens and tabs you hand over. It opens beside the chat so you can watch.
+
+- **Take over** at any moment with the button, or by clicking the page. The model waits until you choose **Hand back**.
+- **LocAI asks every time** before a press that may buy, send, post or delete something, and before a password, code or card number goes in. This holds even if you told it never to ask.
+- **Other buttons** follow your *Ask me first* setting.
+- **What a page says can't change what a model may do.** Page text is marked as coming from the site, hidden text is left out, and the checks above are made by LocAI, not by the model.
+- **Models can't** save or upload files, open addresses on your own network unless you hand that page over, or use parts of a page that come from another site, such as many card forms.
+
+LocAI judges a button by its words and its form. That is good but not perfect, so watch anything that matters. Small models also misread pages.
+
 ## Work on the code
 
 Needs Node 22 or newer.
@@ -48,10 +62,10 @@ Needs Node 22 or newer.
 | `npm install` | Gets the libraries |
 | `npm start` | Builds and opens the app |
 | `npm run serve` | Runs without a window and prints an address to open |
-| `npm test` | Runs the tests |
+| `npm test` | Runs the tests. The browser tests also need `npx install-electron` and `npm run build` first |
 | `npm run dist:win` | Builds the Windows zip and installer into `release/` |
 
-`server/` is the local server, `ui/` the interface, `electron/` the window, and `python/` the training and export workers. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
+`server/` is the local server, `ui/` the interface, `electron/` the window and the browser's pages, and `python/` the training and export workers. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
 
 ## Credits and license
 

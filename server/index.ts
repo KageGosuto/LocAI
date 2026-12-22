@@ -3,6 +3,7 @@ import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { closeBrowser, openBrowser, type Driver } from "./browser.ts";
 import { stopAllRuns } from "./chat.ts";
 import { type Cipher, db, openCore } from "./core.ts";
 import { restoreDownloads } from "./downloads.ts";
@@ -14,10 +15,11 @@ import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void> }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; browser?: Driver }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   restoreDownloads();
+  openBrowser(o.browser);
   const token = o.token || randomBytes(24).toString("hex");
   const cookie = (h = "") => h.match(/(?:^|;\s*)locai=([\w-]+)/)?.[1] || "";
   const same = (a: string) => a.length === token.length && timingSafeEqual(Buffer.from(a), Buffer.from(token));
@@ -47,6 +49,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
     port, url: `http://127.0.0.1:${port}/open?token=${token}`,
     async close() {
       stopAllRuns();
+      closeBrowser();
       await Promise.race([closeMcp(), new Promise((r) => setTimeout(r, 1500))]);
       killAll();
       server.closeAllConnections();

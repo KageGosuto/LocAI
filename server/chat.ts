@@ -3,8 +3,10 @@ import { EventEmitter } from "node:events";
 import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { modelSees, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
-import { describeAccess, logAccess } from "./access.ts";
-import { availableTools, needsApproval, preview, runTool, touchesComputer, type ToolSpec } from "./tools.ts";
+import { describeAccess, guarded, logAccess } from "./access.ts";
+import { chatRests, chatTabs, update } from "./browser.ts";
+import { describeBrowser, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
+import { availableTools, needsApproval, preview, runTool, touchesComputer, type ToolContext, type ToolSpec } from "./tools.ts";
 
 export type Part =
   | { type: "text"; text: string }
@@ -12,7 +14,7 @@ export type Part =
   | { type: "image"; url: string; name: string }
   | { type: "file"; name: string; text: string }
   | { type: "sources"; items: { name: string; text: string }[] }
-  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string };
+  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; once?: boolean; rest?: string };
 export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
 export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; collections?: string[]; contextSize?: number; gpuLayers?: number }
 
@@ -67,6 +69,8 @@ export function exportChat(id: string, format: string) {
 /** Turns stored messages into the format models expect, including past tool calls. */
 export function toWire(msgs: Message[], vision: boolean) {
   const out: any[] = [];
+  const views = msgs.flatMap((m) => m.parts.filter((p) => p.type === "tool" && p.name.startsWith("browse_") && p.result?.includes("<web_page ")));
+  const old = new Set(views.slice(0, -2));
   for (const m of msgs) {
     if (m.role === "user") {
       const text = m.parts.map((p) => {
@@ -84,7 +88,7 @@ export function toWire(msgs: Message[], vision: boolean) {
     const flush = () => {
       if (!text && !calls.length) return;
       out.push({ role: "assistant", content: text, ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } })) } : {}) });
-      for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result ?? "This call was stopped before it finished." });
+      for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result !== undefined ? old.has(c) ? shortenPage(c.result) : c.result : "This call was stopped before it finished." });
       text = ""; calls = [];
     };
     for (const p of m.parts) {
@@ -179,11 +183,14 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   try {
     const vision = modelSees(model);
     const sawFiles = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && touchesComputer(p.name)));
-    for (let round = 0; round < 25; round++) {
+    const sawPages = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
+    // Web tasks take many small steps, so they get more rounds.
+    const most = () => (answer.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")) ? 80 : 25);
+    for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
       const specs = await availableTools(!!o.collections?.length);
       const tools = specs.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [o.system ?? settings().systemPrompt, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess()].filter(Boolean).join("\n\n");
+      const system = [o.system ?? settings().systemPrompt, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeBrowser(run.chat)].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {
@@ -204,9 +211,9 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
       if (!res.calls.length) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles());
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles()));
       store();
-      if (round === 24) answer.meta.error = "The model reached the limit of 25 rounds of tool use.";
+      if (round === most() - 1) answer.meta.error = `The model reached the limit of ${most()} rounds of tool use.`;
     }
   } catch (e) {
     if (run.ctl.signal.aborted) answer.meta.stopped = true;
@@ -214,6 +221,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     for (const p of answer.parts) if (p.type === "tool" && (p.status === "running" || p.status === "waiting")) { p.status = "failed"; p.result ??= "Stopped."; }
   } finally {
     clearInterval(autosave);
+    chatRests(run.chat, run.id);
     store();
     emit(run, { type: "end", message: answer });
     finish(run);
@@ -221,7 +229,14 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   }
 }
 
-async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, sawFiles: boolean) {
+/** What the chat has read so far, for deciding whether an address or a form could carry something private away. */
+function whatIsKnown(msgs: Message[], files: boolean): Known {
+  const results = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.result ? [p.result] : [])));
+  const said = msgs.flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) : []));
+  return { files, hosts: [...new Set(results.flatMap(pageHosts))], text: [...said, ...results].join("\n") };
+}
+
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, known: () => Known) {
   const t = specs.find((s) => s.name === c.name);
   const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind };
   const index = answer.parts.push(p) - 1;
@@ -230,22 +245,28 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     if (!t) throw new AppError(`There is no tool called ${c.name}. Available: ${specs.map((s) => s.name).join(", ")}.`);
     const args = parseArgs(c.args);
     p.args = JSON.stringify(args);
-    const detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
-    p.note = preview(t, args);
-    if (needsApproval(t, sawFiles) && !run.allowed.has(t.name)) {
+    let detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
+    const ctx: ToolContext = { chat: run.chat, work: run.chat, run: run.id, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); } };
+    let note = "";
+    const plan = t.kind === "browse" ? await guarded("browser", run.ctl.signal, (signal) => planBrowse(t.name, args, { ...ctx, signal }, known())) : null;
+    p.note = note = plan ? plan.note : preview(t, args);
+    if (plan) { ctx.plan = plan; p.label = plan.label; p.once = plan.once; p.rest = plan.key; detail = plan.log; }
+    if (plan ? plan.ask && (plan.once || !run.allowed.has(plan.key)) : needsApproval(t, private_) && !run.allowed.has(t.name)) {
       p.status = "waiting";
       show();
+      // The browser shows the same question, because the person may be watching there.
+      const tab = plan && (plan.tab || chatTabs(run.chat)[0]);
+      if (tab) update(tab, { ask: { run: run.id, call: c.id, label: p.label, text: p.note, once: plan.once, rest: plan.key } });
       const ok = await new Promise<boolean>((yes, no) => {
         run.waiting.set(c.id, yes);
         run.ctl.signal.addEventListener("abort", () => no(new Error("Stopped.")), { once: true });
-      }).finally(() => run.waiting.delete(c.id));
+      }).finally(() => { run.waiting.delete(c.id); if (tab) update(tab, { ask: null }); });
       if (!ok) { logAccess(run.chat, t.label, detail, "Declined"); p.status = "declined"; p.result = "The user declined this call. Don't repeat it. Continue without it or ask what they prefer."; return; }
       p.status = "running";
     }
     show();
-    const note = p.note;
     try {
-      p.result = await runTool(t, args, { chat: run.chat, work: run.chat, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); } });
+      p.result = await runTool(t, args, ctx);
       logAccess(run.chat, t.label, detail, "Done");
     } catch (e) { logAccess(run.chat, t.label, detail, errText(e)); throw e; } finally { p.note = note; }
     p.status = "done";

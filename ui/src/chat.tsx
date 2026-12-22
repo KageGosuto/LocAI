@@ -1,7 +1,8 @@
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, Wrench, X } from "lucide-react";
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
+import { Browser } from "./browser";
 import { Markdown } from "./markdown";
 import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
 
@@ -50,18 +51,18 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
 }
 
 type Answer = (id: string, ok: boolean, rest?: string) => void;
-const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match" };
+const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", enter: "Press Enter", new_tab: "New tab", request: "Request", part: "Part", tab: "Tab" };
 function Tool({ p, answer }: { p: any; answer: Answer }) {
   let args: any = null;
   try { args = JSON.parse(p.args); } catch { /* Shown as it came. */ }
   const state: Record<string, string> = { waiting: "Waiting for you", running: "Running", done: "Done", failed: "Failed", declined: "Declined" };
-  const list = args && typeof args === "object" ? Object.entries(args) : [];
+  const list = args && typeof args === "object" ? Object.entries(args).filter(([k]) => k !== "ref") : [];
   const code = args?.code ?? args?.command;
   return <div className={`tool ${p.status}`}>
     <div className="row between"><span className="row"><Wrench size={14} />{p.label}</span><small>{state[p.status]}</small></div>
     {code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{names[k] || k}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
     {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
-    {p.status === "waiting" && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button><Button onClick={() => answer(p.id, true, p.name)} title={`Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button><Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {p.status === "waiting" && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button>{!p.once && <Button onClick={() => answer(p.id, true, p.rest || p.name)} title={p.rest ? "Doesn't ask again for ordinary steps like this on this site until this answer ends" : `Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button>}<Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
     {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
   </div>;
 }
@@ -108,6 +109,7 @@ export function ChatPage() {
   const [files, setFiles] = useState<File2[]>([]);
   const [run, setRun] = useState("");
   const [panel, setPanel] = useState(false);
+  const [web, setWeb] = useState(false);
   const [sending, act] = useAction();
   const stream = useRef<EventSource | null>(null);
   const open = useRef("");
@@ -188,6 +190,11 @@ export function ChatPage() {
     show: (m: any) => { let leaf = m; for (let k; (k = latest.current.kids.get(leaf.id)); ) leaf = k.at(-1); setChat((c: any) => ({ ...c, leaf: leaf.id })); void patch(`chats/${latest.current.chat.id}`, { leaf: leaf.id }); },
   }), [loading, post2]);
 
+  // The browser opens beside the chat when a model starts using it, and stays closed if the person closes it.
+  const shownFor = useRef("");
+  const browsing = !!run && !!window.desktop && path.at(-1)?.parts.some((p: any) => p?.kind === "browse");
+  useEffect(() => { if (browsing && shownFor.current !== run) { shownFor.current = run; setPanel(false); setWeb(true); } }, [browsing, run]);
+
   // Follow the answer unless the person has scrolled up to read.
   const box = useRef<HTMLDivElement>(null), stick = useRef(true);
   useLayoutEffect(() => { const b = box.current; if (b && stick.current) b.scrollTop = b.scrollHeight; }, [path]);
@@ -195,9 +202,10 @@ export function ChatPage() {
 
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
   const noEngine = status && !status.engine;
-  return <main className={`chat ${panel ? "with-panel" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+  return <main className={`chat ${panel ? "with-panel" : web ? "with-browser" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
     <header className="top"><ModelPicker value={model} set={setModel} /><span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
+      {window.desktop && <Icon label="Browser" aria-pressed={web && !panel} onClick={() => { setWeb(panel || !web); setPanel(false); }}><Globe size={17} /></Icon>}
       <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon></header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
       {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} on={on} />)}</div>
@@ -210,6 +218,6 @@ export function ChatPage() {
         <AccessButton /><span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
-    {panel && <Options o={options} set={setOptions} close={() => setPanel(false)} />}
+    {panel ? <Options o={options} set={setOptions} close={() => setPanel(false)} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
   </main>;
 }
