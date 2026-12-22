@@ -26,8 +26,8 @@ export interface ScreenSource {
 }
 
 const PORT = Number(process.env.LOCAI_PHONE_PORT) || 8790, PAIR_TIME = 3 * 60_000;
-interface Saved { on: boolean; port: number; phones: Phone[] }
-const saved = (): Saved => ({ on: false, port: PORT, phones: [], ...kvGet<Partial<Saved>>("link", {}) });
+interface Saved { on: boolean; awake: boolean; port: number; phones: Phone[] }
+const saved = (): Saved => ({ on: false, awake: true, port: PORT, phones: [], ...kvGet<Partial<Saved>>("link", {}) });
 const tell = () => { announce("phone"); source?.connected?.(saved().phones.filter((p) => lines.get(p.id)?.size).map((p) => p.name)); };
 const save = (b: Partial<Saved>) => { kvSet("link", { ...saved(), ...b }); tell(); };
 
@@ -201,10 +201,14 @@ export function openLink(at: { port: number; token: string }, screen?: ScreenSou
 export const closeLink = stop;
 
 export const linkState = () => ({
-  on: saved().on, running: !!server, problem, port: saved().port, addresses: addresses(), away: addresses().some((a) => a.startsWith("100.")), screenProblem: source ? source.problem() : "LocAI runs without a window here, so phones can only chat.",
+  on: saved().on, awake: saved().awake, running: !!server, problem, port: saved().port, addresses: addresses(), away: addresses().some((a) => a.startsWith("100.")), screenProblem: source ? source.problem() : "LocAI runs without a window here, so phones can only chat.",
   phones: saved().phones.map((p) => ({ ...p, online: !!lines.get(p.id)?.size, watching: view?.phone === p.id })),
   pairing: pairing ? { until: pairing.until } : null, asking: asking && { name: asking.name, code: asking.code },
 });
+/** Whether a paired phone may connect at any time, so that LocAI and the computer should be up for it. */
+export const expected = () => saved().on && saved().phones.length > 0;
+export const wakeful = () => expected() && saved().awake;
+export const setWakeful = (awake: boolean) => save({ awake });
 export async function setLink(on: boolean) {
   if (on === saved().on && !!server === on) return;
   save({ on });

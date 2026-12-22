@@ -146,8 +146,8 @@ router
   .on("POST /api/agents/:id/tasks", async (c) => agents.saveTask(c.params.id, await c.json()))
   .on("DELETE /api/agents/:id/tasks/:task", (c) => agents.deleteTask(c.params.id, c.params.task))
   // Phones. None of these can be reached from a phone.
-  .on("GET /api/phone", () => link.linkState())
-  .on("PUT /api/phone", async (c) => link.setLink(!!(await c.json()).on))
+  .on("GET /api/phone", () => ({ ...link.linkState(), background: agents.background() }))
+  .on("PUT /api/phone", async (c) => { const b = await c.json(); if (typeof b.awake === "boolean") link.setWakeful(b.awake); if (typeof b.on === "boolean") await link.setLink(b.on); })
   .on("POST /api/phone/pair", () => link.startPairing())
   .on("DELETE /api/phone/pair", () => link.cancelPairing())
   .on("POST /api/phone/answer", async (c) => { const b = await c.json(); link.answerPairing(!!b.ok, !!b.screen, String(b.code)); })

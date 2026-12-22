@@ -216,7 +216,7 @@ export function KeepGoing() {
   const save = (x: any) => void act(async () => { await post("agents/background", x); reload(); });
   return <section className="card"><h2>Keep working while the computer is on</h2>
     <p className="help">Agents go on when you close the window. Only Quit in the menu of the icon near the clock stops them, and unfinished work goes on at the next start.</p>
-    {b.start && <Switch label="Start LocAI when I sign in to Windows" help={b.start.blocked ? "Turned off in Windows' own list of startup apps. Turning it on here allows it there too." : data.agents.length ? "It starts without a window, as an icon near the clock." : "This takes effect once you have an agent."} on={b.start.on} set={(start) => save({ start })} />}
+    {b.start && <Switch label="Start LocAI when I sign in to Windows" help={b.start.blocked ? "Turned off in Windows' own list of startup apps. Turning it on here allows it there too." : "It starts without a window, as an icon near the clock, once you have an agent or a paired phone."} on={b.start.on} set={(start) => save({ start })} />}
     <Switch label="Keep the computer awake while agents work" help="The screen can still turn off. A laptop that runs on battery sleeps as usual." on={b.awake} set={(awake) => save({ awake })} />
     <p className="help">Nothing runs while the computer sleeps, is off or you are signed out. Tasks that were due then run afterwards, unless you turned that off for a task. Locking the screen is fine.</p></section>;
 }

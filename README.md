@@ -99,7 +99,7 @@ An agent is a model with a job that lasts. You name it, write its instructions a
 
 Agents go on for as long as the computer is on:
 
-- LocAI starts when you sign in to Windows, as an icon near the clock and without a window. This begins once you have an agent, needs no administrator rights, and can be turned off on the Agents page or in Settings.
+- LocAI starts when you sign in to Windows, as an icon near the clock and without a window. This begins once you have an agent or a paired phone, needs no administrator rights, and can be turned off on the Agents page or in Settings.
 - Work that was cut off by a restart or a crash goes on where it was, and tasks that came due meanwhile run afterwards.
 - The computer doesn't go to sleep while an agent works, unless it runs on battery. This can be turned off too.
 - Nothing runs while the computer sleeps, is off or you are signed out. Locking the screen is fine.
@@ -120,7 +120,9 @@ Chat with your computer's models from your phone, answer when a model asks befor
 
 **Away from home.** Install [Tailscale](https://tailscale.com/download) on the computer and the phone and sign in to the same account. It is free for personal use and joins both in a private network. Connect once at home afterwards, so that the phone learns the new address. Don't open a port on your router. LocAI turns away connections from the internet.
 
-**Limits.** The computer has to be on, awake and running LocAI. Windows doesn't let other programs show or control its sign-in screen, its questions about administrator rights, or programs that run as administrator. There is no sound from the computer yet.
+**Staying reachable.** While the link is on and a phone is paired, LocAI starts when you sign in to Windows and keeps the computer from going to sleep, unless it runs on battery. Both have a switch on the Phone page.
+
+**Limits.** The computer has to be on, signed in and running LocAI. Windows doesn't let other programs show or control its sign-in screen, its questions about administrator rights, or programs that run as administrator. There is no sound from the computer yet.
 
 ## Work on the code
 

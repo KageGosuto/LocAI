@@ -65,7 +65,7 @@ export const goodbye = () => setGuard(false);
 /** Only the installed or unpacked app starts at sign-in, not one that is run from its source. */
 export const desk = {
   start: process.platform === "win32" && app.isPackaged ? start : undefined,
-  awake: (on: boolean) => awake(on),
+  awake,
   guard: setGuard,
   children: (list: number[]) => { pids = list; say(JSON.stringify(pids)); },
 };
