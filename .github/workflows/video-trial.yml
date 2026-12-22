@@ -1,0 +1,42 @@
+# Temporary: compares sizes for the video models. Removed before this branch is merged.
+name: Video trial
+on:
+  push:
+    paths: [".github/workflows/video-trial.yml"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { m: fast, w: 480, h: 288, f: 17 }
+          - { m: fast, w: 832, h: 480, f: 17 }
+          - { m: fast, w: 832, h: 480, f: 33 }
+          - { m: fast, w: 1280, h: 704, f: 17 }
+          - { m: wan, w: 480, h: 288, f: 17 }
+          - { m: wan, w: 832, h: 480, f: 17 }
+    steps:
+      - name: Make a clip
+        env: { GH_TOKEN: "${{ github.token }}", W: "${{ matrix.w }}", H: "${{ matrix.h }}", F: "${{ matrix.f }}", M: "${{ matrix.m }}" }
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libgomp1 > /dev/null
+          mkdir -p t && cd t
+          gh release download -R leejet/stable-diffusion.cpp -p '*-bin-Linux-Ubuntu-*-x86_64.zip' -D z
+          unzip -q z/*.zip -d sd; B=$(find sd -name sd-cli); chmod +x $B; export LD_LIBRARY_PATH=$(dirname $B)
+          hf() { curl -sSfL -o "$1" "https://huggingface.co/$2"; }
+          hf t5.gguf city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q5_K_M.gguf
+          if [ $M = fast ]; then
+            hf m Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF/resolve/main/FastWan2.2-TI2V-5B-q6_k.gguf; T=taew2_2
+            S="--sampling-method lcm --steps 3 --cfg-scale 1 --sigmas 1,0.757,0.522,0"
+          else
+            hf m Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors; T=taew2_1
+            S="--sampling-method euler --steps 20 --cfg-scale 6.0 --flow-shift 3.0"
+          fi
+          curl -sSfL -o tae.safetensors https://github.com/madebyollin/taehv/raw/main/safetensors/$T.safetensors
+          time $B --diffusion-model m --t5xxl t5.gguf --tae tae.safetensors -M vid_gen -p "Waves roll onto an empty beach" -W $W -H $H --video-frames $F --fps 16 -s 7 --flash-attn off,diffusion=on $S -o out.avi 2>&1 | tr '\r' '\n' | grep -E "INFO|WARN|ERROR" | tail -60
+          ls -la out*
+          for at in 0 8 16; do ffmpeg -v error -i out.avi -vf "select=eq(n\,$at),scale=320:-1" -frames:v 1 -q:v 5 f$at.jpg; echo "LOOK $at $(base64 -w0 f$at.jpg)"; done
