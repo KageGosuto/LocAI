@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- Research works with models that can't be held to a fixed answer form, such as Gemma 3.
+- A hole in a 3D model goes all the way through when the model gives no height for it.
+
 ## 0.3.0
 
 - A Create page that makes pictures, video, speech, music and sound effects on your computer. You see each model's license, size and needs before you download it.

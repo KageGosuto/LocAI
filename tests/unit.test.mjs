@@ -175,3 +175,7 @@ test("long work keeps the task, the latest message and whole steps when old ones
   assert.deepEqual(short.map((m) => m.tool_calls?.[0].id || m.content), ["task", short[1].content, "go on", "c4", "r4", "c5", "r5"]); assert.match(short[1].content, /left out/);
   assert.deepEqual(t.leaveOut(list.slice(0, 3), 4), list.slice(0, 3));
 });
+test("a list is read from any kind of answer", () => {
+  for (const x of ['{"queries":["a b","c"]}', '```json\n{"queries": ["a b", "c"]}\n```', '1. "a b"\n2. **c**', "Sure:\n- a b\n- c"]) assert.deepEqual(t.readList(x, "queries"), ["a b", "c"], x);
+  assert.deepEqual(t.readList("I can't", "queries"), []);
+});

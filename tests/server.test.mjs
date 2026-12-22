@@ -697,6 +697,7 @@ test("a model builds a 3D object, and mistakes in it are explained", async () =>
   assert.equal(p.status, "done"); assert.deepEqual([p.view.solid.size, p.view.solid.volume, p.view.solid.name], [[60, 40, 5], 11.7, "Name plate.stl"]);
   const r = await fetch(`${base}${p.view.solid.url}`, { headers: H }), b = Buffer.from(await r.arrayBuffer()); assert.equal(b.length, 84 + b.readUInt32LE(80) * 50); assert.match(r.headers.get("content-disposition") || "", /attachment/);
   assert.match((await make('[{"shape":"cube","size":10},{"shape":"ball","radius":5,"position":{"x":50}},]')).result, /2 separate pieces/);
+  const { height, ...deep } = hole, q = await make([{ shape: "box", width: 60, depth: 40, height: 5, at: [0, 0, 3] }, { ...deep, at: [20, 0, 0] }]); assert.equal(q.view.solid.volume, p.view.solid.volume, "a hole without a height goes all the way through");
   assert.match((await make([hole])).result, /nothing to cut/); assert.match((await make([{ shape: "box", width: 5 }])).result, /depth is missing|height is missing/);
   assert.match((await make([{ shape: "outline", height: 4, points: [[0, 0], [0, 10], [20, 0]] }])).result, /20 x 10 x 4/);
 });
