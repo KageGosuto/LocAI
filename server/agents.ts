@@ -3,7 +3,8 @@ import { once } from "node:events";
 import { both, checkAccess, levels, recheck, type Policy } from "./access.ts";
 import { takeAllBack } from "./browser.ts";
 import { createChat, deleteChat, getRun, runOf, send, setHosts, type ChatOptions, type Host, type Run } from "./chat.ts";
-import { AppError, announce, db, errText, kvGet, kvSet, newId, notFound, settings } from "./core.ts";
+import { AppError, announce, bus, db, errText, kvGet, kvSet, newId, notFound, settings } from "./core.ts";
+import { expected, wakeful } from "./link.ts";
 import type { ToolSpec } from "./tools.ts";
 
 export interface AgentConfig {
@@ -354,29 +355,30 @@ export interface Desk {
   /** Starting at sign-in. blocked means that the person turned it off in the system's own settings. Missing where it isn't supported. */
   start?: { get(): { on: boolean; blocked: boolean }; set(on: boolean): void };
   /** Keeps the computer from going to sleep. */
-  awake(on: boolean): void;
+  awake(on: boolean, why?: string): void;
   /** Brings LocAI back after a crash. */
   guard(on: boolean): void;
 }
 let desk: Desk | undefined;
-const anyAgents = () => !!db.prepare("SELECT 1 FROM agents").get();
-/** Matches the system to what the person chose. LocAI starts by itself only while there are agents. */
+const needed = () => !!db.prepare("SELECT 1 FROM agents").get() || expected();
+/** Matches the system to what the person chose. LocAI starts by itself only while there are agents or paired phones that may connect. */
 function keepUp() {
   if (!desk) return;
-  desk.guard(anyAgents());
-  const want = anyAgents() && kvGet("startAtSignIn", true), now = desk.start?.get();
+  desk.guard(needed());
+  desk.awake(wakeful(), "phone");
+  const want = needed() && kvGet("startAtSignIn", true), now = desk.start?.get();
   if (now && !now.blocked && now.on !== want) desk.start!.set(want);
 }
 export function background() {
   const s = desk?.start?.get();
-  return desk ? { start: s ? { on: anyAgents() ? s.on && !s.blocked : kvGet("startAtSignIn", true), blocked: s.blocked } : null, awake: kvGet("keepAwake", true) } : null;
+  return desk ? { start: s ? { on: needed() ? s.on && !s.blocked : kvGet("startAtSignIn", true), blocked: s.blocked } : null, awake: kvGet("keepAwake", true) } : null;
 }
 export function setBackground(b: { start?: boolean; awake?: boolean }) {
   if (typeof b.awake === "boolean") kvSet("keepAwake", b.awake);
   if (typeof b.start === "boolean" && desk?.start) {
     kvSet("startAtSignIn", b.start);
     // Asking for it here also undoes a block in the system's settings, because the person just chose it.
-    desk.start.set(b.start && anyAgents());
+    desk.start.set(b.start && needed());
   }
   changed(); pump();
   return background();
@@ -396,6 +398,8 @@ function tick() {
     addWork(getAgent(t.agent), { task: t, title: t.title, prompt: t.prompt, persist: t.persist }, {}, missed ? "missed" : "queued", missed ? `LocAI wasn't running at ${new Date(t.next!).toLocaleString("en")}.` : null);
   }
 }
+let phones = "";
+const onPhone = (e: { topic: string }) => { const now = `${expected()} ${wakeful()}`; if (e.topic === "phone" && now !== phones) { phones = now; keepUp(); } };
 export function startAgents(tellUser?: (n: Notice) => void, desktop?: Desk) {
   closing = false;
   notify = tellUser || (() => {});
@@ -409,6 +413,7 @@ export function startAgents(tellUser?: (n: Notice) => void, desktop?: Desk) {
     else db.prepare("UPDATE agent_runs SET status='queued', tries=tries+1 WHERE id=?").run(w.id);
   }
   keepUp();
+  bus.on("event", onPhone);
   tick();
   timer = setInterval(tick, 5000);
 }
@@ -421,7 +426,8 @@ export function stopAgents() {
     l.why ??= "LocAI was closed.";
     l.go?.();
   }
-  desk?.awake(false);
+  bus.off("event", onPhone);
+  desk?.awake(false); desk?.awake(false, "phone");
 }
 
 // ---- What the Agents page uses.

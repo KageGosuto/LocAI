@@ -30,7 +30,7 @@ function AddPhone({ asking, pairing, close }: { asking: { name: string; code: st
 
 export function PhonePage() {
   const { status, go } = useApp();
-  const { data: s, reload } = useData<any>("phone", ["phone"]);
+  const { data: s, reload } = useData<any>("phone", ["phone", "agents"]);
   const [busy, act] = useAction(), [adding, setAdding] = useState(false), [gone, setGone] = useState<any>(null);
   if (!s) return <Page title="Phone"><p className="muted">Loading</p></Page>;
   return <Page title="Phone" about="Use LocAI from an Android phone: chat with the models on this computer, and see and control its screen. The models and your files stay here."
@@ -38,6 +38,9 @@ export function PhonePage() {
     <section className="card"><Switch label="Let paired phones connect" help="Off means no phone can reach LocAI. The connection is encrypted, and only phones you let in can use it." on={s.on} set={(on) => { if (!busy) void act(async () => { await call("PUT", "phone", { on }); await reload(); }); }} />
       <Problem text={s.problem} />
       {s.running && <p className="help">When Windows asks, allow LocAI on private networks. LocAI has to be running and the computer awake.</p>}</section>
+    {s.running && s.phones.length > 0 && s.background && <section className="card"><h2>Stay reachable</h2>
+      {s.background.start && <Switch label="Start LocAI when I sign in to Windows" help={s.background.start.blocked ? "Turned off in Windows' own list of startup apps. Turning it on here allows it there too." : "It starts without a window, as an icon near the clock. Agents use this switch too."} on={s.background.start.on} set={(start) => void act(async () => { await post("agents/background", { start }); await reload(); })} />}
+      <Switch label="Keep the computer awake for paired phones" help="The screen can still turn off. A laptop that runs on battery sleeps as usual." on={s.awake} set={(awake) => void act(async () => { await call("PUT", "phone", { awake }); await reload(); })} /></section>}
     {s.running && (s.phones.length ? <section className="card"><h2>Paired phones</h2><ul className="rows">{s.phones.map((p: any) => <li key={p.id}><Smartphone size={18} /><div className="grow"><b>{p.name}</b><small>{p.watching ? "Using the screen now" : p.online ? "Connected" : `Last connected ${when(p.seen)}`}</small>
       <Switch label="See and control the screen" on={p.screen} set={(screen) => void act(() => patch(`phone/${p.id}`, { screen }))} /></div>
       <Icon label={`Remove ${p.name}`} onClick={() => setGone(p)}><Trash2 size={15} /></Icon></li>)}</ul></section>

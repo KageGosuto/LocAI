@@ -4,6 +4,7 @@
 
 - An Android app. Pair it with a code, then chat with your computer's models from the phone, answer when they ask first, and see and control the computer's screen. It works on your home network, or from anywhere through Tailscale.
 - A Phone page that turns the link on, lists paired phones and decides which of them may use the screen. It is off until you turn it on.
+- With a paired phone, LocAI starts when you sign in to Windows and keeps the computer awake, unless it runs on battery. You can turn both off on the Phone page.
 - Agents can hand work to each other. The one that asked gets the report and goes on with it. Handed-over work may only do what both agents may do, never goes in circles, and shows who asked whom. One button stops the whole job.
 - Agents keep working while the computer is on. LocAI starts when you sign in to Windows, without a window, as soon as you have an agent. You can turn that off on the Agents page or in Settings.
 - Work that was cut off by a restart, a crash or quitting LocAI goes on where it was. After a crash LocAI starts again by itself.

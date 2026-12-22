@@ -16,13 +16,16 @@ const { addresses, Gestures, isNear, makeCert, phoneMay, startServer, typed } = 
 let s, cookie;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "locai-phone-")), views = [];
 const screen = { problem: () => "", open: (o) => { const v = { ...o, got: [], closed: false }; views.push(v); o.send(JSON.stringify({ t: "screens", list: [] })); return { message: (m) => v.got.push(m), close: () => { v.closed = true; } }; } };
+// What LocAI asks of the desktop app: to start at sign-in, to come back after a crash, and to keep the computer awake for a phone.
+const asks = { start: false, guard: false, awake: false };
+const desk = { start: { get: () => ({ on: asks.start, blocked: false }), set: (v) => { asks.start = v; } }, guard: (v) => { asks.guard = v; }, awake: (v, why) => { if (why === "phone") asks.awake = v; } };
 const wait = async (f) => { for (let i = 0; i < 200; i++) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); } throw new Error("Timed out"); };
 const api = async (m, p, b) => { const r = await fetch(`http://127.0.0.1:${s.port}/api/${p}`, { method: m, headers: { cookie, ...(b ? { "content-type": "application/json" } : {}) }, body: b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
 const newPhone = async () => fakePhone(makeCert(), readLink((await api("POST", "phone/pair")).link));
 const letIn = async (p, screen = false) => { const asked = p.pair(); const { asking } = await wait(async () => { const x = await api("GET", "phone"); return x.asking && x; }); assert.equal(asking.code, p.code); await api("POST", "phone/answer", { ok: true, screen, code: asking.code }); return asked; };
 
 before(async () => {
-  s = await startServer({ dataDir: dir, port: 0, screen });
+  s = await startServer({ dataDir: dir, port: 0, screen, desk });
   cookie = `locai=${new URL(s.url).searchParams.get("token")}`;
 });
 after(async () => { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -51,7 +54,14 @@ test("pairing, chatting, the screen and removal", async (t) => {
   assert.equal((await p.request("GET", "/hello")).status, 401);
   assert.equal((await p.request("GET", "/api/chats")).status, 401);
   await t.test("a wrong secret is refused and doesn't use up the code", async () => { assert.equal((await p.pair("x", Buffer.alloc(16).toString("base64url"))).status, 403); });
+  assert.deepEqual(asks, { start: false, guard: false, awake: false }, "nobody is paired yet");
   assert.equal((await letIn(p)).status, 200);
+  await t.test("LocAI stays reachable for a paired phone, as far as the person wants", async () => {
+    assert.deepEqual(asks, { start: true, guard: true, awake: true });
+    await api("PUT", "phone", { awake: false }); assert.equal((await api("GET", "phone")).awake, false);
+    await api("POST", "agents/background", { start: false }); assert.deepEqual(asks, { start: false, guard: true, awake: false });
+    await api("POST", "agents/background", { start: true }); await api("PUT", "phone", { awake: true }); assert.deepEqual(asks, { start: true, guard: true, awake: true });
+  });
   await t.test("a code works once", async () => { const q = await newPhone(); const other = fakePhone(makeCert(), { ...readLink((await api("POST", "phone/pair")).link) }); assert.equal((await q.pair()).status, 403); other.close(); q.close(); await api("DELETE", "phone/pair"); });
   await t.test("declining keeps the phone out", async () => { const q = await newPhone(), asked = q.pair("Nosy"); const { asking } = await wait(async () => { const x = await api("GET", "phone"); return x.asking && x; }); await assert.rejects(api("POST", "phone/answer", { ok: true, code: "000000x" })); await api("POST", "phone/answer", { ok: false, code: asking.code }); assert.equal((await asked).status, 403); assert.equal((await q.request("GET", "/hello")).status, 401); q.close(); });
 
@@ -101,6 +111,7 @@ test("pairing, chatting, the screen and removal", async (t) => {
   p.close();
   await api("PUT", "phone", { on: false });
   await assert.rejects(p.request("GET", "/hello"));
+  assert.deepEqual(asks, { start: false, guard: false, awake: false }, "no phone may connect any more");
 });
 
 test("touches become mouse actions", async () => {
