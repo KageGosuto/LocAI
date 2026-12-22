@@ -39,8 +39,8 @@ function candidates(hw: Hardware, wanted: string): { variant: string; main: RegE
   return hw.gpus.length ? [vulkan, cpu] : [cpu];
 }
 
-export function pickAssets(assets: { name: string }[], hw: Hardware, wanted: string) {
-  for (const c of candidates(hw, wanted)) {
+export function pickAssets(assets: { name: string }[], hw: Hardware, wanted: string, list = candidates(hw, wanted)) {
+  for (const c of list) {
     let mains = assets.filter((a) => c.main.test(a.name) && !a.name.startsWith("cudart"));
     let extra: { name: string } | undefined;
     if (c.extra) {
@@ -58,6 +58,7 @@ export function pickAssets(assets: { name: string }[], hw: Hardware, wanted: str
 
 export async function unpack(archive: string, folder: string) {
   fs.mkdirSync(folder, { recursive: true });
+  if (process.platform === "linux" && archive.endsWith(".zip")) return runLines("unzip", ["-oq", archive, "-d", folder], {});
   // Windows ships bsdtar, which opens zip files too. Name it fully, because Git puts another tar first.
   const tar = isWin ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe") : "tar";
   await runLines(tar, ["-xf", archive, "-C", folder], {});
@@ -119,7 +120,7 @@ export function installEngine() {
   })();
   return getJob(job.id);
 }
-function findUp(root: string, name: string): string | null {
+export function findUp(root: string, name: string): string | null {
   if (fs.existsSync(path.join(root, name))) return root;
   for (const e of fs.readdirSync(root, { withFileTypes: true })) if (e.isDirectory()) { const r = findUp(path.join(root, e.name), name); if (r) return r; }
   return null;

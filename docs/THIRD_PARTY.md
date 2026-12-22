@@ -2,7 +2,7 @@
 
 LocAI is built on the open-source libraries below. Electron and Chromium carry their own notices next to LocAI's program file.
 
-These are not included. LocAI downloads them only when you use the feature that needs them: llama.cpp (MIT), uv (Apache-2.0 or MIT), and the Python packages for training, including unsloth (Apache-2.0), Transformers, PEFT and PyTorch.
+These are not included. LocAI downloads them only when you use the feature that needs them: llama.cpp (MIT), stable-diffusion.cpp (MIT), audio.cpp (Apache-2.0), eSpeak NG (GPL-3.0, a separate library that audio.cpp loads for speech), uv (Apache-2.0 or MIT), and the Python packages for training, including unsloth (Apache-2.0), Transformers, PEFT and PyTorch.
 
 ## @fontsource-variable/jetbrains-mono 5.3.1
 

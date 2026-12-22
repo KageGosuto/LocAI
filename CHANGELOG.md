@@ -2,6 +2,10 @@
 
 ## Next
 
+- A Create page that makes pictures, video, speech, music and sound effects on your computer. You see each model's license, size and needs before you download it.
+- Change a picture by describing the change, or turn a picture into a short clip.
+- Chat models can make all of these too, and can save them to a folder if they may change files there. A switch on the Access page turns it off.
+- Main buttons stay readable when you point at them.
 - A web browser inside LocAI, built on Chromium, that you and your models share. You can take over a page at any moment and hand it back. Models can't use it until you turn it on.
 - LocAI asks before a model buys, sends, posts or deletes something on a website, or fills in a password or card number, whatever else you allowed.
 - Agents: give a local model a name, instructions, memory and its own access limits. It can chat, work alone, repeat tasks on a schedule and report back, and you can pause or stop it at any time.

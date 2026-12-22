@@ -63,7 +63,7 @@ function AgentForm({ start, done }: { start: any; done: (id: string) => void }) 
   const set = (b: any) => setC((x: any) => ({ ...x, ...b }));
   const s = status?.settings, p = c.access;
   const limit = (b: any) => set({ access: { ...p, ...b } });
-  const separate = (on: boolean) => set({ access: on ? { access: "off", accessFolders: [], accessAsk: s.accessAsk === "never" ? "commands" : s.accessAsk, webAccess: false, browserAccess: false, mcpAsk: true, mcp: false } : null });
+  const separate = (on: boolean) => set({ access: on ? { access: "off", accessFolders: [], accessAsk: s.accessAsk === "never" ? "commands" : s.accessAsk, webAccess: false, browserAccess: false, mcpAsk: true, mcp: false, makeMedia: false } : null });
   const add = (f: string | null) => { if (f && !p.accessFolders.includes(f)) limit({ accessFolders: [...p.accessFolders, f] }); setFolder(""); };
   const save = async () => { const r = await post("agents", { id: start.id, name, config: c }); done(r.id); };
   const risky = p?.access === "full" && start.config.access?.access !== "full";
@@ -87,6 +87,7 @@ function AgentForm({ start, done }: { start: any; done: (id: string) => void }) 
         {(p.access === "edit" || p.access === "full") && <Field label="Ask me first" help={p.accessAsk === "never" ? "Nothing will check with you, even deletions and commands." : undefined}><select value={p.accessAsk} onChange={(e) => limit({ accessAsk: e.target.value })}><option value="changes">Before every change, deletion and command</option><option value="commands">Only before deletions and commands</option><option value="never">Never</option></select></Field>}
         <Switch label="Let it use the web" help="Once it has used your files, LocAI asks before each web request, unless you chose never." on={p.webAccess} set={(webAccess) => limit({ webAccess })} />
         {window.desktop && <Switch label="Let it use the browser" help="It can use sites you are signed in to. LocAI still asks before it buys, sends, posts or deletes something." on={!!p.browserAccess} set={(browserAccess) => limit({ browserAccess })} />}
+        <Switch label="Let it make pictures, video and sound" help="It uses the models from the Create page, on this computer." on={!!p.makeMedia} set={(makeMedia) => limit({ makeMedia })} />
         <Switch label="Let it use tool servers (MCP)" help="Online ones also need web access. Programs on this computer need whole computer access, unless you allowed one at every level on the Tools page." on={!!p.mcp} set={(mcp) => limit({ mcp })} />
         {p.mcp && <Switch label="Ask me before each call to a tool server" on={p.mcpAsk} set={(mcpAsk) => limit({ mcpAsk })} />}</>}</section>
     <section className="card"><h2>Working alone</h2><div className="grid3">

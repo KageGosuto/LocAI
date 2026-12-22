@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AppError, dir, newId } from "./core.ts";
+import { creationFile, mimes } from "./create.ts";
 
 export interface Media { type: "image" | "audio" | "video" | "link" | "file"; url: string; name: string; mime?: string }
 const kinds: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/flac": "flac", "audio/mp4": "m4a", "video/mp4": "mp4", "video/webm": "webm" };
@@ -25,8 +26,14 @@ export function mediaFile(url: string) {
   const file = path.join(folder(), f[1]);
   return fs.existsSync(file) ? { file, mime: Object.entries({ ...kinds, ...papers }).find(([, e]) => e === f[2])![0], save: Object.values(papers).includes(f[2]) } : null;
 }
+/** The same for something made on the Create page or by a chat tool. It may have been deleted since. */
+function madeFile(url: string) {
+  const id = url.match(/^\/api\/creations\/([a-f0-9]+)\/file$/)?.[1];
+  if (!id) return null;
+  try { const file = creationFile(id); return fs.existsSync(file) ? { file, mime: mimes[path.extname(file)] } : null; } catch { return null; }
+}
 export function asDataUrl(url: string) {
-  const m = mediaFile(url);
+  const m = mediaFile(url) || madeFile(url);
   return m && fs.statSync(m.file).size < 20e6 ? `data:${m.mime};base64,${fs.readFileSync(m.file).toString("base64")}` : "";
 }
 /** Removes the files that a deleted chat was using. */

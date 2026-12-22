@@ -12,7 +12,7 @@ export function mockHub(root, port = 0) {
     if (m) {
       const d = path.join(root, m[1]);
       if (!fs.existsSync(d)) { r.statusCode = 404; return r.end(); }
-      return json(fs.readdirSync(d).map((f) => { const b = fs.readFileSync(path.join(d, f)); return { type: "file", path: f, size: b.length, lfs: { oid: createHash("sha256").update(b).digest("hex"), size: b.length } }; }));
+      return json(fs.readdirSync(d, { recursive: true }).map((f) => f.replaceAll("\\", "/")).filter((f) => fs.statSync(path.join(d, f)).isFile()).map((f) => { const b = fs.readFileSync(path.join(d, f)); return { type: "file", path: f, size: b.length, lfs: { oid: createHash("sha256").update(b).digest("hex"), size: b.length } }; }));
     }
     m = u.pathname.match(/^\/([^/]+\/[^/]+)\/resolve\/main\/(.+)$/);
     if (m) {

@@ -46,6 +46,7 @@ export interface Settings {
   webAccess: boolean;
   browserAccess: boolean;
   mcpAsk: boolean;
+  makeMedia: boolean;
   searchUrl: string;
   systemPrompt: string;
   theme: "system" | "light" | "dark";
@@ -70,6 +71,7 @@ const defaults: Settings = {
   webAccess: false,
   browserAccess: false,
   mcpAsk: true,
+  makeMedia: true,
   searchUrl: "",
   systemPrompt: "",
   theme: "system",
@@ -125,6 +127,10 @@ export function openCore(folder: string, c?: Cipher) {
     CREATE TABLE IF NOT EXISTS metrics(job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, step INTEGER NOT NULL, data TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS metrics_job ON metrics(job, step);
     CREATE TABLE IF NOT EXISTS downloads(id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS creations(
+      id TEXT PRIMARY KEY, kind TEXT NOT NULL, maker TEXT NOT NULL, prompt TEXT NOT NULL, options TEXT NOT NULL, file TEXT NOT NULL,
+      ms INTEGER NOT NULL, chat TEXT, created INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS creations_created ON creations(created);
     CREATE TABLE IF NOT EXISTS gguf_cache(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, info TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS access_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, chat TEXT NOT NULL, label TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, private INTEGER NOT NULL DEFAULT 0, fresh INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);

@@ -1,6 +1,6 @@
 # LocAI
 
-Run, compare and fine-tune language models on your own computer. Everything stays there: LocAI has no cloud models, no accounts and no paid features.
+Run, compare and fine-tune language models on your own computer, and make pictures, video, speech, music and sound effects there too. Everything stays there: LocAI has no cloud models, no accounts and no paid features.
 
 Created by **Shaun Rustage**. Free and open source under the [MIT license](LICENSE).
 
@@ -25,6 +25,20 @@ Training sets up its own Python the first time, which is a download of several g
 - **Files you already have**, including those from LM Studio, Ollama and the Hugging Face cache
 
 LocAI goes online for models and the parts it needs to run them. Web search, page reading and the browser for models are off until you turn them on.
+
+## Make pictures, video and sound
+
+Open **Create**, choose a kind and get a model. Every model shows its license, its size and what it needs before you download it, and how it would do on your computer.
+
+| Kind | Models | Without a graphics card |
+|---|---|---|
+| Pictures | FLUX.2 klein 4B (also changes pictures), Z-Image Turbo | Minutes for a small picture |
+| Video | FastWan 2.2 5B (also starts from a picture), Wan 2.1 1.3B | Can take hours. Use a card with 8 GB or more |
+| Speech | Kokoro 82M (seven languages), Qwen3 TTS VoiceDesign (describe a voice) | Kokoro takes seconds |
+| Music | ACE-Step 1.5 Turbo, with or without singing | Minutes for a short piece |
+| Sound effects | MOSS-SoundEffect v2 | Minutes |
+
+Clips are silent and up to five seconds long. LocAI can't copy a real person's voice. Chat models can make all of these as well, and you can turn that off on the **Access** page.
 
 ## What a model may do on your computer
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import * as agents from "./agents.ts";
 import * as web from "./browser.ts";
 import * as chat from "./chat.ts";
+import * as create from "./create.ts";
 import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
 import * as data from "./datasets.ts";
 import * as dl from "./downloads.ts";
@@ -165,6 +166,15 @@ router
     if (m.save) c.res.setHeader("content-disposition", "attachment");
     sendFile(c.req, c.res, m.file, m.mime);
   })
+  // Pictures, video and sound
+  .on("GET /api/create", () => create.overview())
+  .on("POST /api/create", async (c) => { const b = await c.json(); return create.start({ ...b, picture: b.picture ? Buffer.from(String(b.picture), "base64") : undefined, chat: undefined }); })
+  .on("POST /api/create/programs/:id", (c) => create.installProgram(c.params.id as any))
+  .on("POST /api/create/makers/:id", (c) => create.getMakerFiles(c.params.id))
+  .on("DELETE /api/create/makers/:id", (c) => create.removeMaker(c.params.id))
+  .on("GET /api/creations", (c) => create.creations(c.query.get("kind") || "", Number(c.query.get("before")) || undefined))
+  .on("GET /api/creations/:id/file", (c) => { const f = create.creationFile(c.params.id); sendFile(c.req, c.res, f, create.mimes[path.extname(f)]); })
+  .on("DELETE /api/creations/:id", (c) => create.deleteCreation(c.params.id))
   // Documents
   .on("GET /api/collections", () => docs.collections())
   .on("POST /api/collections", async (c) => docs.createCollection((await c.json()).name))
@@ -201,6 +211,7 @@ router
     const j = getJob(c.params.id), b = await c.json();
     if (j.kind === "train") return train.stopTraining(j.id, !!b.keep);
     if (j.kind === "recipe") return rec.stopRecipe(j.id);
+    if (j.kind === "create") return create.stopCreation(j.id);
     cancelJob(j.id);
   })
   .on("DELETE /api/jobs/:id", (c) => {

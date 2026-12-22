@@ -10,7 +10,7 @@ export type Level = (typeof levels)[number];
 const rank = (l: Level) => levels.indexOf(l);
 
 /** The part of the settings that limits a model. mcp says whether tool servers may be used, and chats always may. */
-export type Policy = Pick<Settings, "access" | "accessFolders" | "accessAsk" | "webAccess" | "browserAccess" | "mcpAsk"> & { mcp?: boolean };
+export type Policy = Pick<Settings, "access" | "accessFolders" | "accessAsk" | "webAccess" | "browserAccess" | "mcpAsk"> & { mcp?: boolean; makeMedia?: boolean };
 // An agent can have limits of its own. They are read again at every check, so a change applies to work in progress.
 const scope = new AsyncLocalStorage<(() => Policy) | undefined>();
 export const withPolicy = <T,>(read: (() => Policy) | undefined, f: () => T) => scope.run(read, f);
@@ -28,14 +28,15 @@ export function demand(need: Level) {
   throw new AppError(tooLow[need]);
 }
 
-type Need = Level | "web" | "browser";
+type Need = Level | "web" | "browser" | "make";
 // Work in progress, so that lowering access stops what is already running.
 const active = new Set<{ need: Need; ctl: AbortController; read?: () => Policy; folders: string }>();
-const permitted = (need: Need) => (need === "web" ? policy().webAccess : need === "browser" ? policy().browserAccess : allows(need));
+const permitted = (need: Need) => (need === "web" ? policy().webAccess : need === "browser" ? policy().browserAccess : need === "make" ? !!policy().makeMedia : allows(need));
 const folderKey = () => JSON.stringify(policy().accessFolders);
 export async function guarded<T>(need: Need, signal: AbortSignal, f: (s: AbortSignal) => Promise<T>): Promise<T> {
   if (need === "web") { if (!policy().webAccess) throw new AppError("The user has web access turned off."); }
-  else if (need === "browser") { if (!policy().browserAccess) throw new AppError("The user has the browser turned off for models."); } else demand(need);
+  else if (need === "browser") { if (!policy().browserAccess) throw new AppError("The user has the browser turned off for models."); }
+  else if (need === "make") { if (!policy().makeMedia) throw new AppError("The user has making pictures, video and sound turned off."); } else demand(need);
   const job = { need, ctl: new AbortController(), read: scope.getStore(), folders: folderKey() };
   active.add(job);
   try {
@@ -143,7 +144,7 @@ export function applySettings(b: Partial<Settings>) {
 }
 /** Stops every tool whose access was taken away, for chats and agents alike. */
 export function recheck() {
-  for (const j of active) withPolicy(j.read, () => { if (!permitted(j.need) || (j.need !== "web" && j.need !== "browser" && j.need !== "full" && folderKey() !== j.folders)) j.ctl.abort(); });
+  for (const j of active) withPolicy(j.read, () => { if (!permitted(j.need) || (j.need !== "web" && j.need !== "browser" && j.need !== "make" && j.need !== "full" && folderKey() !== j.folders)) j.ctl.abort(); });
 }
 
 /** Tells the model what it may do, so that it doesn't guess. */

@@ -111,6 +111,7 @@ export function serveStatic(root: string, pathname: string, res: ServerResponse)
 
 /** Sends a picture, sound or video. Players ask for a piece at a time, so ranges matter. */
 export function sendFile(req: IncomingMessage, res: ServerResponse, file: string, mime: string) {
+  if (!fs.existsSync(file)) throw new AppError("That file is gone.", 404);
   const size = fs.statSync(file).size, want = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/), head = { "content-type": mime, "accept-ranges": "bytes", "x-content-type-options": "nosniff", "cache-control": "private, max-age=86400" };
   if (!want || (!want[1] && !want[2])) { res.writeHead(200, { ...head, "content-length": size }); return void fs.createReadStream(file).pipe(res); }
   const start = want[1] ? Number(want[1]) : Math.max(0, size - Number(want[2])), end = want[1] && want[2] ? Math.min(Number(want[2]), size - 1) : size - 1;

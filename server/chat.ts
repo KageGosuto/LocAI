@@ -6,6 +6,7 @@ import { extractText, searchDocuments } from "./knowledge.ts";
 import { findModel } from "./models.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
 import { parseArgs, pickTool } from "./toolcalls.ts";
+import { startsFromFile } from "./maketools.ts";
 import { asDataUrl, dropMedia, type Media } from "./media.ts";
 import { fitting, skillParts, skillTool } from "./skills.ts";
 import type { Question, Reply } from "./mcp.ts";
@@ -350,7 +351,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       else if (last && !res.text.trim()) answer.meta.error = "The model kept repeating the same steps and gave no answer. Try a larger model, or ask for one thing at a time.";
       if (!res.calls.length || last) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, host);
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, host);
       store();
     }
   } catch (e) {
@@ -385,9 +386,9 @@ function circles(answer: Message) {
 }
 
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
-const seesComputer = (t: { name: string; kind?: string; online?: boolean }) => touchesComputer(t.name) || (t.kind === "mcp" && !t.online);
+const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name) || (t.kind === "make" && startsFromFile(t.args)) || (t.kind === "mcp" && !t.online);
 
-async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, known: () => Known, model: string, host?: Host) {
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, known: () => Known, model: string, picture: () => string | undefined, host?: Host) {
   const usable = [...specs, ...narrow(specs, run.opened).filter((s) => s.kind === "find")], name = pickTool(c.name, usable.map((s) => s.name)), t = usable.find((s) => s.name === name);
   const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: name || c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind, online: t?.online };
   const index = answer.parts.push(p) - 1;
@@ -409,7 +410,7 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
       if (on && host?.patience) (wait = setTimeout(() => gone.abort(new AppError("The user didn't hand the browser back in time. Leave this step and say in your report what still needs them.")), host.patience * 60000)).unref();
       if (host) announce("agents");
     };
-    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, note: (text) => { p.note = text || note; show(); },
+    const ctx: ToolContext = { chat: run.chat, work: host ? `agent${host.id}` : run.chat, run: run.id, hold, collections: o.collections || [], signal: alive, picture, note: (text) => { p.note = text || note; show(); },
       attach: (m) => { (p.media ??= []).push(m); show(); },
       find: (q) => searchTools(specs, q, run.opened),
       ask: (q) => new Promise<Reply>((yes, no) => {

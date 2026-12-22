@@ -36,8 +36,8 @@ export async function searchModels(q: string, kind: "gguf" | "train", sort: stri
 }
 
 interface TreeEntry { type: string; path: string; size: number; lfs?: { oid: string; size: number } }
-const tree = async (repo: string) => (await hf<TreeEntry[]>(`/api/models/${repoOk(repo)}/tree/main?recursive=true`)).filter((f) => f.type === "file");
-const asFile = (repo: string, f: TreeEntry): DownloadFile => ({
+export const tree = async (repo: string) => (await hf<TreeEntry[]>(`/api/models/${repoOk(repo)}/tree/main?recursive=true`)).filter((f) => f.type === "file");
+export const asFile = (repo: string, f: TreeEntry): DownloadFile => ({
   url: `${settings().hfEndpoint}/${repo}/resolve/main/${f.path.split("/").map(encodeURIComponent).join("/")}`, name: path.basename(f.path), size: f.lfs?.size ?? f.size, sha256: f.lfs?.oid,
 });
 

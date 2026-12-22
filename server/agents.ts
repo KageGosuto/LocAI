@@ -98,7 +98,7 @@ const live = new Map<string, Live>();
 const policyOf = (id: string) => (): Policy => {
   const a = findAgent(id);
   // Once an agent is gone, whatever it was still doing has no access left.
-  if (!a) return { access: "off", accessFolders: [], accessAsk: "changes", webAccess: false, browserAccess: false, mcpAsk: true, mcp: false };
+  if (!a) return { access: "off", accessFolders: [], accessAsk: "changes", webAccess: false, browserAccess: false, mcpAsk: true, mcp: false, makeMedia: false };
   return a.config.access ?? settings();
 };
 function host(chat: any): Host | undefined {
@@ -272,7 +272,7 @@ export function saveAgent(b: { id?: string; name?: string; config?: Partial<Agen
     const p = c.access;
     if (!levels.includes(p.access) || !Array.isArray(p.accessFolders)) throw new AppError("Choose an access level.");
     checkAccess(p, old?.config.access?.accessFolders || []);
-    c.access = { access: p.access, accessFolders: p.accessFolders, accessAsk: p.accessAsk ?? "changes", webAccess: p.webAccess === true, browserAccess: p.browserAccess === true, mcpAsk: p.mcpAsk !== false, mcp: p.mcp === true };
+    c.access = { access: p.access, accessFolders: p.accessFolders, accessAsk: p.accessAsk ?? "changes", webAccess: p.webAccess === true, browserAccess: p.browserAccess === true, mcpAsk: p.mcpAsk !== false, mcp: p.mcp === true, makeMedia: p.makeMedia === true };
   }
   const config: AgentConfig = {
     role: String(c.role).slice(0, 8000), model: String(c.model), face: Math.abs(Math.floor(Number(c.face))) || 0, tone: Math.abs(Math.floor(Number(c.tone))) || 0, thinking: c.thinking === false ? false : undefined,

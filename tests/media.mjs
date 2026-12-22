@@ -1,0 +1,86 @@
+// Makes something real with one of the Create page's models, the way the app does: it installs the programs, downloads
+// the model, makes a small result and checks it in a browser. Usage: node tests/media.mjs flux2-klein
+// It prints a small copy of each picture, so a person can look at the result from the log.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright-core";
+import { makers, startServer } from "../dist-test/testing.mjs";
+
+const id = process.argv[2], m = makers.find((x) => x.id === id), root = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "locai-media-"));
+if (!m) throw new Error(`Choose one of: ${makers.map((x) => x.id).join(", ")}`);
+const s = await startServer({ dataDir: root, port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`;
+const api = async (method, p, b) => { const r = await fetch(base + p, { method, headers: { cookie: "locai=tok", "content-type": "application/json" }, body: b && JSON.stringify(b) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), say = (t) => console.log(`${new Date().toISOString().slice(11, 19)} ${t}`);
+
+await api("PATCH", "/api/settings", { searchOtherApps: false });
+await api("POST", `/api/create/makers/${id}`);
+for (;;) {
+  const o = await api("GET", "/api/create"), now = o.makers.find((x) => x.id === id), p = o.programs[m.program], d = (await api("GET", "/api/downloads"))[0];
+  if (p.job?.error || d?.error) throw new Error(p.job?.error || d.error);
+  if (now.ready) { say(`Ready with ${m.program} ${p.installed.tag} ${p.installed.variant}. ${now.suits.text}`); break; }
+  await wait(2000);
+}
+async function make(order) {
+  const j = await api("POST", "/api/create", { kind: m.kind, maker: id, seed: 7, ...order });
+  for (let last = ""; ; ) {
+    const x = (await api("GET", "/api/jobs?kind=create")).find((y) => y.id === j.id);
+    if (!x) break;
+    if (x.status === "failed") { console.log((await api("GET", `/api/jobs/${j.id}`)).log.slice(-40).join("\n")); throw new Error(x.error); }
+    const t = `${x.state.phase} ${x.state.at ? `${x.state.at} of ${x.state.of}` : ""}`; if (t !== last) say((last = t));
+    await wait(1000);
+  }
+  const c = (await api("GET", "/api/creations"))[0];
+  say(`Made "${c.prompt}" in ${Math.round(c.ms / 1000)} s, ${fs.statSync(path.join(root, "create/made", c.file)).size} bytes, ${JSON.stringify(c.options)}`);
+  return c;
+}
+
+const list = [];
+if (m.kind === "image") {
+  list.push(await make({ prompt: id === "z-image-turbo" ? "A bakery window with a hand painted sign that says OPEN" : "A red bicycle leaning on a stone wall in morning light", detail: "low" }));
+  if (m.from) list.push(await make({ prompt: "Make the bicycle blue", source: list[0].id, detail: "low" }));
+} else if (m.kind === "video") list.push(await make({ prompt: "Waves roll onto an empty beach", detail: "low", seconds: 1 }));
+else if (m.kind === "speech") {
+  const text = "The train to the coast leaves at nine in the morning.";
+  for (const o of m.describe ? [{ style: "A calm older man with a deep voice" }] : [{ voice: "af_heart" }, { voice: "bm_george", speed: 1.2 }]) list.push({ ...(await make({ prompt: text, ...o })), text });
+} else list.push(await make(m.kind === "music" ? { prompt: "Slow warm piano with soft strings", seconds: 10 } : { prompt: "Heavy rain on a tin roof", seconds: 3 }));
+
+// The browser that LocAI's window is built on has to be able to play what was made.
+const files = http.createServer((q, r) => { if (q.url === "/") return r.end("<!doctype html>"); if (!list.some((c) => q.url === `/${c.file}`)) { r.statusCode = 404; return r.end(); } r.setHeader("content-type", { ".png": "image/png", ".webm": "video/webm", ".wav": "audio/wav" }[path.extname(q.url)] || "text/plain"); r.end(fs.readFileSync(path.join(root, "create/made", path.basename(q.url)))); });
+await new Promise((ok) => files.listen(0, "127.0.0.1", ok));
+const browser = await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : {}), page = await browser.newPage();
+await page.goto(`http://127.0.0.1:${files.address().port}/`);
+for (const c of list) {
+  const r = await page.evaluate(async ([kind, url]) => {
+    const small = (x, w, h) => { const k = Math.min(1, 320 / Math.max(w, h)), v = document.createElement("canvas"); v.width = w * k; v.height = h * k; const g = v.getContext("2d"); g.drawImage(x, 0, 0, v.width, v.height); const d = g.getImageData(0, 0, v.width, v.height).data; let sum = 0, sq = 0, n = 0; for (let i = 0; i < d.length; i += 4) { sum += d[i + 1]; sq += d[i + 1] ** 2; n++; } return { jpg: v.toDataURL("image/jpeg", 0.6).split(",")[1], spread: Math.sqrt(sq / n - (sum / n) ** 2) }; };
+    if (kind === "image") { const i = new Image(); i.src = url; await i.decode(); return { width: i.width, height: i.height, frames: [small(i, i.width, i.height)] }; }
+    if (kind === "video") {
+      const v = document.createElement("video"); v.muted = true; v.src = url; v.preload = "auto";
+      await new Promise((ok, bad) => { v.onloadeddata = ok; v.onerror = () => bad(new Error(v.error?.message || "can't play")); });
+      const frames = [];
+      for (const at of [0, 0.9]) { v.currentTime = Math.max(0.01, (Number.isFinite(v.duration) ? v.duration : 1) * at); await new Promise((ok) => { v.onseeked = ok; }); frames.push(small(v, v.videoWidth, v.videoHeight)); }
+      return { width: v.videoWidth, height: v.videoHeight, seconds: v.duration, frames };
+    }
+    const a = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await (await fetch(url)).arrayBuffer()), d = a.getChannelData(0);
+    let sq = 0, top = 0, quiet = 0; for (let i = 0; i < d.length; i++) { sq += d[i] ** 2; top = Math.max(top, Math.abs(d[i])); if (Math.abs(d[i]) < 0.002) quiet++; }
+    return { seconds: a.duration, channels: a.numberOfChannels, level: Math.sqrt(sq / d.length), top, quiet: quiet / d.length };
+  }, [c.kind, `/${c.file}`]);
+  const { frames, ...rest } = r;
+  say(`Plays: ${JSON.stringify(rest)}`);
+  for (const f of frames || []) { console.log(`LOOK ${c.kind} ${f.jpg}`); assert.ok(f.spread > 8, "the picture isn't one flat color"); }
+  if (!frames) { assert.ok(r.level > 0.003 && r.top > 0.03, "it isn't silent"); assert.ok(r.quiet < 0.8); }
+  // Speech is checked by listening with a speech recognition model.
+  if (c.text && process.env.WHISPER) {
+    const heard = execFileSync(process.env.WHISPER, ["-m", process.env.WHISPER_MODEL, "-f", path.join(root, "create/made", c.file), "-nt", "-np"], { encoding: "utf8" }).trim();
+    say(`Heard: ${heard}`);
+    const words = heard.toLowerCase().replace(/\b9\b(:00)?/, "nine").match(/[a-z]+/g) || [], want = c.text.toLowerCase().match(/[a-z]+/g);
+    assert.ok(want.filter((w) => words.includes(w)).length >= want.length * 0.8, "the words can be understood");
+  }
+}
+await browser.close(); files.close(); await s.close();
+fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+say("Everything passed.");
+process.exit(0);

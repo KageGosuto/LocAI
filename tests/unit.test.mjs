@@ -124,3 +124,23 @@ test("a tool is found when the model leaves out part of its name", () => {
   assert.deepEqual(["ping", "functions.read_file", "Read-File", "list", "", "nothing"].map((n) => t.pickTool(n, all)), ["Pinger__ping", "read_file", "read_file", undefined, undefined, undefined]);
   assert.deepEqual(t.parseArgs('{"code":"print(7919 * 123457)}")'), { code: "print(7919 * 123457)" });
 });
+
+test("each computer gets a program made for it", () => {
+  const names = ["sd-bin-win-cpu-x64.zip", "sd-bin-win-vulkan-x64.zip", "sd-bin-win-cuda12-x64.zip", "cudart-sd-bin-win-cu12-x64.zip", "audio-bin-windows-x64-cpu.zip", "audio-bin-windows-x64-cpu-portable.zip", "audio-bin-windows-x64-vulkan-portable.zip", "audio-lib-windows-x64-cpu-portable.zip"].map((name) => ({ name }));
+  const hw = (gpus) => ({ platform: "win32", arch: "x64", cpu: "", gpus, ram: 32 * 2 ** 30 }), amd = { vendor: "amd", total: 16 * 2 ** 30, name: "A" }, none = hw([]);
+  const pick = (p, h, want = "") => t.pickAssets(names, h, "", t.programBuilds(p, h, want))?.assets.map((a) => a.name);
+  assert.deepEqual(pick("pictures", none), ["sd-bin-win-cpu-x64.zip"]); assert.deepEqual(pick("pictures", hw([amd])), ["sd-bin-win-vulkan-x64.zip"]);
+  assert.deepEqual(pick("audio", none), ["audio-bin-windows-x64-cpu-portable.zip"], "never the plain build, which stops on many processors"); assert.deepEqual(pick("audio", hw([amd]), "cpu"), ["audio-bin-windows-x64-cpu-portable.zip"]);
+  const wan = t.makers.find((m) => m.id === "fastwan-5b");
+  assert.equal(t.suits(wan, hw([amd])).level, "good"); assert.equal(t.suits(wan, none).level, "poor"); assert.equal(t.suits(wan, { ...none, ram: 8 * 2 ** 30 }).level, "poor");
+});
+test("picture sizes, progress and failures are read correctly", () => {
+  assert.deepEqual(t.frame("image", "square", "normal"), { width: 1024, height: 1024 });
+  const v = t.frame("video", "wide", "normal"); assert.ok(v.width > v.height && v.width % 32 === 0 && v.height % 32 === 0);
+  assert.deepEqual(t.progress("  |===>   | 3/8 -  24.89s/it - ETA 02:06"), { at: 3, of: 8 }); assert.equal(t.progress("  |=> | 111/386 -   2.58GB/s"), null);
+  assert.throws(() => t.pictureInfo(Buffer.from("GIF89a and more bytes to look at")), /PNG or JPEG/);
+  assert.match(t.whyFailed("vk::Device::allocateMemory: ErrorOutOfDeviceMemory", t.makers[0]), /Choose less detail/);
+});
+test("every model says its license and size, and only free licenses are listed", () => {
+  for (const m of t.makers) { assert.match(m.license, /^(MIT|Apache-2\.0)$/, m.id); assert.ok(m.files.every((f) => f.size > 0) && m.page.startsWith("https://huggingface.co/"), m.id); }
+});
