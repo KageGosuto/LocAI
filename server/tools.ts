@@ -11,11 +11,14 @@ import * as files from "./files.ts";
 import { runLines } from "./jobs.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { callMcp, mcpTools, type CallContext } from "./mcp.ts";
+import { officePreview, officeTools, runOffice } from "./office-tools.ts";
 import { scriptPython } from "./python.ts";
 import { openSkill } from "./skills.ts";
 
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "mcp" | "find" | "agent" | "skill";
-export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean }
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "browse" | "mcp" | "find" | "agent" | "skill" | "file";
+export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean;
+  /** The tool is offered only once the chat mentions something like this. */
+  hint?: RegExp }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
 export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; find?: (query: string) => string; run?: string; plan?: Plan }
 
@@ -24,9 +27,9 @@ const tool = (name: string, label: string, kind: Kind, description: string, prop
 const builtin: ToolSpec[] = [
   tool("list_folder", "Look in a folder", "look", "List the files and folders in a folder. Leave the path out to see the folders you can use.", { path: str("Folder name, or its full path") }, []),
   tool("find_files", "Find files", "look", "Search a folder and everything in it by file name, by text inside the files, or both.", { name: str("Part of a file name, or a pattern such as *.txt"), text: str("Text to look for inside files"), path: str("Folder to search. Leave out to search everywhere allowed.") }, []),
-  tool("read_file", "Read a file", "look", "Read a text file, PDF or Word document. Returns 400 lines unless you ask for others.", { path: str("File name, or its full path"), start: { type: "integer", description: "First line, counted from 1" }, lines: { type: "integer", description: "How many lines" } }, ["path"]),
+  tool("read_file", "Read a file", "look", "Read a text file, PDF, Word, Excel or PowerPoint file, or e-book. Returns 400 lines unless you ask for others.", { path: str("File name, or its full path"), start: { type: "integer", description: "First line, counted from 1" }, lines: { type: "integer", description: "How many lines" } }, ["path"]),
   tool("write_file", "Write a file", "change", "Create a text file, or replace one completely.", { path: str("File name such as notes.txt, or a full path"), content: str("The whole text of the file") }),
-  tool("edit_file", "Edit a file", "change", "Replace a piece of text in a file. Read the file first and copy the text exactly.", { path: str("File name, or its full path"), find: str("Exact text that is there now"), replace: str("Text to put in its place"), all: { type: "boolean", description: "Replace every match" } }, ["path", "find", "replace"]),
+  tool("edit_file", "Edit a file", "change", "Replace a piece of text in a text, Word or PowerPoint file. Read the file first and copy the text exactly.", { path: str("File name, or its full path"), find: str("Exact text that is there now"), replace: str("Text to put in its place"), all: { type: "boolean", description: "Replace every match" } }, ["path", "find", "replace"]),
   tool("create_folder", "Create a folder", "change", "Create a folder.", { path: str("Name of the new folder, or a full path to put it somewhere else") }),
   tool("move_file", "Move or rename", "change", "Move or rename a file or folder.", { from: str("Name or path now"), to: str("New name or path") }),
   tool("delete_file", "Delete", "delete", "Move a file or folder to the recycle bin.", { path: str("Name or path to delete") }),
@@ -35,17 +38,18 @@ const builtin: ToolSpec[] = [
   tool("web_search", "Search the web", "web", "Search the web. Returns titles, links and short extracts. Follow up with read_page for details.", { query: str("What to search for") }),
   tool("read_page", "Read a web page", "web", "Fetch a web page and return its text.", { url: str("Full http or https address") }),
   tool("search_documents", "Search documents", "docs", "Search the documents the user attached to this chat.", { query: str("Keywords to look for") }),
+  ...officeTools,
   ...browseTools,
 ];
 const needs: Partial<Record<Kind, Level>> = { look: "read", change: "edit", delete: "edit", run: "full" };
 const byName = new Map(builtin.map((t) => [t.name, t]));
 
 export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
-  const list = builtin.filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : t.kind === "browse" ? policy().browserAccess && browserReady() : allows(needs[t.kind]!)));
+  const list = builtin.filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : t.kind === "file" ? true : t.kind === "browse" ? policy().browserAccess && browserReady() : allows(needs[t.kind]!)));
   return [...list, ...(policy().mcp === false ? [] : await mcpTools())];
 }
 /** Every built-in tool, with whether models can use it now, for the Tools page. */
-export const builtinTools = () => builtin.map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web" || kind === "browse", on: kind === "docs" || (kind === "browse" ? settings().browserAccess && browserReady() : kind === "web" ? settings().webAccess : allows(needs[kind]!)) }));
+export const builtinTools = () => builtin.map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web" || kind === "browse", on: kind === "docs" || kind === "file" || (kind === "browse" ? settings().browserAccess && browserReady() : kind === "web" ? settings().webAccess : allows(needs[kind]!)) }));
 /** Whether this tool brings the computer's own files or programs into the chat. */
 export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
 
@@ -69,7 +73,7 @@ export function needsApproval(t: ToolSpec, private_: boolean) {
   const s = policy();
   // What a server says about its own tools can add a question but never remove one.
   if (t.kind === "mcp") return s.mcpAsk || (s.accessAsk !== "never" && (t.destructive || (!!t.online && private_)));
-  if (t.kind === "change") return s.accessAsk === "changes";
+  if (t.kind === "change" || (t.kind === "file" && allows("edit"))) return s.accessAsk === "changes";
   if (t.kind === "delete" || t.kind === "run") return s.accessAsk !== "never";
   if (t.kind === "web") return private_ && s.accessAsk !== "never";
   return false;
@@ -78,6 +82,7 @@ export function needsApproval(t: ToolSpec, private_: boolean) {
 /** Checks a call before anyone is asked about it, and says what it would do. */
 export function preview(t: ToolSpec, a: any): string {
   if (t.server) return t.online ? "This sends the details below to an online service." : "";
+  if (officeTools.includes(t)) return officePreview(t.name, a);
   switch (t.name) {
     case "write_file": { const p = allowedPath(a.path, true); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
     case "edit_file": { const e = files.planEdit(a.path, a.find, a.replace, a.all === true); return `Changes ${e.p}`; }
@@ -203,6 +208,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
   if (t.server && policy().mcp === false) throw new AppError("The user has tool servers turned off for this agent.");
   if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx));
   if (t.kind === "browse") return guarded("browser", ctx.signal, (s) => runBrowse(t.name, args, { ...ctx, signal: s }, ctx.plan!));
+  if (t.kind === "file" || t.name === "edit_spreadsheet") return t.kind === "file" && !allows("edit") ? runOffice(t.name, args, ctx) : guarded("edit", ctx.signal, (s) => runOffice(t.name, args, { ...ctx, signal: s }));
   const within = <T,>(level: Level | "web", f: (s: AbortSignal) => Promise<T>) => guarded(level, ctx.signal, f);
   switch (t.name) {
     case "find_tools": return ctx.find?.(need("query")) ?? "There are no more tools.";

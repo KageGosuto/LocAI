@@ -162,6 +162,7 @@ router
   .on("GET /api/media/:name", (c) => {
     const m = mediaFile(`/api/media/${c.params.name}`);
     if (!m) throw new AppError("That file is gone.", 404);
+    if (m.save) c.res.setHeader("content-disposition", "attachment");
     sendFile(c.req, c.res, m.file, m.mime);
   })
   // Documents

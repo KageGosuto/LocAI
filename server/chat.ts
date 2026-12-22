@@ -35,6 +35,8 @@ export interface Host {
   /** Minutes to wait for a yes before going on without it. 0 waits as long as it takes. */
   patience: number;
   policy(): Policy;
+  /** The words the person wrote for it. */
+  about: string;
   system(): string;
   use(name: string, args: any): string;
   /** Whether it has ever used this computer's files. What it learned there can outlive one chat. */
@@ -302,13 +304,16 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const known = new Set(history.flatMap((m) => m.parts).flatMap((p) => (p.type === "skill" ? [p.name] : p.type === "tool" && p.name === "use_skill" ? [String(readArgs(p.args).name)] : [])));
     const wish = history.findLast((m) => m.role === "user")?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ") || "";
     const skill = settings().autoSkills ? skillTool(fitting(wish).filter((s) => !known.has(s.id))) : [];
+    // What the person wrote and attached, and the skills in use, decide which of the rarer tools are offered.
+    const said = () => [...history, answer].flatMap((m) => m.parts.map((p) => (m.role === "user" ? (p.type === "file" ? p.name : "text" in p ? p.text : "") : p.type === "tool" ? (p.name === "use_skill" ? p.result || "" : p.args) : ""))).join("\n");
     const sawFiles = () => !!host?.private() || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p)));
     const sawPages = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds. An agent keeps to the limit it was given.
     const most = () => (answer.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")) && !host ? 80 : limit);
     for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
-      const specs = [...(host?.tools || []), ...(await availableTools(!!o.collections?.length)), ...skill];
+      const about = `${host?.about ?? ""}\n${said()}`;
+      const specs = [...(host?.tools || []), ...(await availableTools(!!o.collections?.length)).filter((t) => !t.hint || t.hint.test(about)), ...skill];
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
       const tools = narrow(specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));

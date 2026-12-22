@@ -1,5 +1,6 @@
 // The desktop window. It starts the server in this process and shows its pages.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, shell, Tray, nativeImage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, shell, Tray, nativeImage, session } from "electron";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,6 +29,19 @@ function notify(n: { title: string; text: string; agent: string }) {
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return { width: 1280, height: 820 }; } };
 const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
+
+/** Turns a page that LocAI wrote into a PDF. It loads without scripts, and nothing in it can reach the internet or other files. */
+async function print(html: string) {
+  const file = path.join(app.getPath("temp"), `locai-${randomUUID()}.html`), only = session.fromPartition(`print-${randomUUID()}`);
+  fs.writeFileSync(file, html);
+  const page = pathToFileURL(file).href, w = new BrowserWindow({ show: false, webPreferences: { session: only, javascript: false, sandbox: true } });
+  only.webRequest.onBeforeRequest((r, done) => done({ cancel: r.url !== page && !r.url.startsWith("data:") }));
+  try {
+    await w.loadFile(file);
+    const small = "font-size:8px;width:100%;text-align:center;color:#66747f";
+    return await w.webContents.printToPDF({ printBackground: true, pageSize: ["US", "CA", "MX", "PH", "CL", "CO"].includes(app.getLocaleCountryCode()) ? "Letter" : "A4", displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: `<div style="${small}"><span class="pageNumber"></span></div>`, margins: { top: 0.8, bottom: 0.8, left: 0.8, right: 0.8 } });
+  } finally { w.destroy(); fs.rmSync(file, { force: true }); }
+}
 
 const dataDir = () => process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data");
 const browser = createBrowser({ window: () => win, folder: dataDir });
@@ -76,6 +90,7 @@ else {
       server = await startServer({
         trash: (p: string) => shell.trashItem(p),
         notify,
+        print,
         dataDir: dataDir(),
         browser: browser.driver,
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,

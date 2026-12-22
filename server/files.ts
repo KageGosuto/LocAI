@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { allowedPath, mayOpen, policy } from "./access.ts";
 import { AppError, dir, home } from "./core.ts";
+import { editOffice, officeFile, readOffice } from "./office.ts";
 import { extractText } from "./knowledge.ts";
 
 const fsp = fs.promises;
@@ -96,8 +97,9 @@ async function scan(name: string | undefined, text: string | undefined, input: s
       const st = await fsp.stat(f).catch(() => null);
       if (!st || st.size > 2e6) continue;
       const data = await fsp.readFile(f).catch(() => null);
-      if (!data || data.subarray(0, 4000).includes(0)) continue;
-      const lines = data.toString("utf8").split(/\r?\n/);
+      let words = "";
+      if (data && officeFile(f)) { try { words = readOffice(e.name, data); } catch { continue; } } else if (!data || data.subarray(0, 4000).includes(0)) continue;
+      const lines = (words || data.toString("utf8")).split(/\r?\n/);
       const i = lines.findIndex((l) => l.toLowerCase().includes(want));
       if (i >= 0) out.push(`${f}, line ${i + 1}: ${lines[i].trim().slice(0, 160)}`);
     }
@@ -109,6 +111,7 @@ export async function writeFile(input: string, content: unknown) {
   if (typeof content !== "string") throw new AppError("The call is missing \"content\".");
   if (content.length > 5e6) throw new AppError("That is too much text for one file.");
   const p = allowedPath(input, true), st = fs.statSync(p, { throwIfNoEntry: false });
+  if (/\.(docx|xlsx|pptx|pdf)$/i.test(p)) throw new AppError(`This tool writes plain text only. Use ${/xlsx$/i.test(p) ? "create_spreadsheet" : /pptx$/i.test(p) ? "create_slides" : "create_document"} for this kind of file.`);
   if (st && !st.isFile()) throw new AppError(`${p} is a folder.`);
   await fsp.mkdir(path.dirname(p), { recursive: true });
   await fsp.writeFile(p, content);
@@ -118,8 +121,11 @@ export async function writeFile(input: string, content: unknown) {
 export function planEdit(input: string, find: unknown, replace: unknown, all = false) {
   if (typeof find !== "string" || !find || typeof replace !== "string") throw new AppError("Give the exact text to find and what to replace it with.");
   const p = allowedPath(input, true), st = stat(p);
-  if (!st.isFile() || st.size > 5e6) throw new AppError("Only text files under 5 MB can be edited.");
+  const office = /\.(docx|pptx)$/i.test(p);
+  if (!st.isFile() || st.size > (office ? 5e7 : 5e6)) throw new AppError("Only text files under 5 MB can be edited.");
   const data = fs.readFileSync(p);
+  if (office) { const e = editOffice(path.basename(p), data, find, replace, all); return { p, n: e.n, text: e.data }; }
+  if (/\.xls[xm]$/i.test(p)) throw new AppError("Use edit_spreadsheet for Excel files.");
   if (data.includes(0) || !Buffer.from(data.toString("utf8")).equals(data)) throw new AppError("That isn't a plain UTF-8 text file.");
   const old = data.toString("utf8"), crlf = old.includes("\r\n") && !find.includes("\r\n");
   const a = crlf ? find.replace(/\n/g, "\r\n") : find, b = crlf ? replace.replace(/\r?\n/g, "\r\n") : replace;

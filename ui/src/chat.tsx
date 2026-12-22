@@ -69,10 +69,10 @@ function Team({ all, answering, change }: { all: string[]; answering: string[]; 
 }
 
 type Answer = ((id: string, ok: boolean, rest?: string) => void) & { reply: (id: string, r: any) => void };
-const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", enter: "Press Enter", new_tab: "New tab", request: "Request", part: "Part", tab: "Tab", note: "Note", number: "Note number", report: "Report", title: "Name", prompt: "What to do", repeat: "Repeats", time: "Time" };
+const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match", sheet: "Sheet", cells: "Cells", rows: "New rows", enter: "Press Enter", new_tab: "New tab", request: "Request", part: "Part", tab: "Tab", note: "Note", number: "Note number", report: "Report", title: "Name", prompt: "What to do", repeat: "Repeats", time: "Time" };
 /** Pictures, sound, video and links that a tool returned. */
 function Shown({ list }: { list: any[] }) {
-  return <div className="shown">{list.map((m, i) => m.type === "image" ? <a key={i} href={m.url} target="_blank" rel="noreferrer"><img src={m.url} alt={m.name} /></a> : m.type === "audio" ? <audio key={i} controls src={m.url} aria-label={m.name} /> : m.type === "video" ? <video key={i} controls src={m.url} aria-label={m.name} /> : <a key={i} className="chip" href={m.url} target="_blank" rel="noreferrer">{m.name}</a>)}</div>;
+  return <div className="shown">{list.map((m, i) => m.type === "image" ? <a key={i} href={m.url} target="_blank" rel="noreferrer"><img src={m.url} alt={m.name} /></a> : m.type === "audio" ? <audio key={i} controls src={m.url} aria-label={m.name} /> : m.type === "video" ? <video key={i} controls src={m.url} aria-label={m.name} /> : m.type === "file" ? <a key={i} className="chip" href={m.url} download={m.name} title="Save a copy"><FileText size={14} />{m.name}<Download size={14} /></a> : <a key={i} className="chip" href={m.url} target="_blank" rel="noreferrer">{m.name}</a>)}</div>;
 }
 /** A question from a tool server: a form, a page to open, or a request to use the model. */
 export function Question({ q, online, reply }: { q: any; online?: boolean; reply: (r: any) => void }) {

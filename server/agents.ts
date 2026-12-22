@@ -113,6 +113,7 @@ function host(chat: any): Host | undefined {
     use: (name, args) => use(a.id, name, args, now),
     private: () => !!findAgent(a.id)?.private,
     touched: () => void db.prepare("UPDATE agents SET private=1 WHERE id=?").run(a.id),
+    about: c.role,
     system: () => {
       const kept = notes(a.id);
       return [

@@ -114,6 +114,23 @@ test("a declined change doesn't happen", async () => {
   assert.equal(p[0].status, "declined"); assert.match(p.message.parts.at(-1).text, /declined/);
   assert.match(fs.readFileSync(path.join(files, "notes.txt"), "utf8"), /first line/);
 });
+test("Office files are made, read, changed and offered only when they fit", async () => {
+  const doc = "# Garden\n\nWe plant **beans** in May.\n\n1. Dig\n2. Water\n\n| Item | Cost |\n|---|---|\n| Soil | 12 |";
+  const made = await use({ access: "edit" }, [call("create_document", { path: "garden.doc", content: doc }), call("create_spreadsheet", { path: "costs.xlsx", content: "## Costs\nItem,Price\nSoil,12\nSeeds,4\nTotal,=SUM(B2:B3)\n## Notes\nText\nhello" }), call("create_slides", { path: "talk.pptx", content: "# Garden\n\nA plan\n\n# Why\n\n- Food\n\nNotes: smile" })].join("\n"));
+  assert.equal(made.asked, 3); assert.deepEqual(made.map((x) => x.status), Array(3).fill("done"), JSON.stringify(made.map((x) => x.result)));
+  assert.ok(fs.existsSync(path.join(files, "garden.docx"))); assert.equal(made[0].media[0].type, "file");
+  const got = await fetch(base + made[0].media[0].url, { headers: H });
+  assert.equal(got.headers.get("content-disposition"), "attachment"); assert.ok((await got.arrayBuffer()).byteLength > 1000);
+  const p = await use({ access: "edit", accessAsk: "never" }, [call("edit_file", { path: "garden.docx", find: "plant beans in", replace: "sow peas & corn in" }), call("read_file", { path: "garden.docx" }), call("edit_spreadsheet", { path: "costs.xlsx", cells: { B2: 15, C1: "Paid" }, rows: "Tax,2" }), call("read_file", { path: "costs.xlsx" }), call("read_file", { path: "talk.pptx" }), call("write_file", { path: "x.docx", content: "no" }), call("find_files", { text: "peas & corn" })].join("\n"));
+  assert.match(p[1].result, /We sow peas & corn in May\./); assert.match(p[1].result, /Soil \| 12/);
+  assert.equal(p[2].status, "done", p[2].result); assert.match(p[3].result, /Item,Price,Paid\nSoil,15\nSeeds,4\nTotal,\(=SUM\(B2:B3\)\)\nTax,2/); assert.match(p[3].result, /Sheet: Notes/);
+  assert.match(p[4].result, /Slide 2\nWhy\nFood\nNotes: smile/); assert.match(p[5].result, /create_document/); assert.match(p[6].result, /garden\.docx, line \d+/);
+  const off = await use({ access: "off" }, [call("create_document", { path: "C:/x/letter.docx", content: "Dear you" }), call("create_document", { path: "letter.pdf", content: "Dear you" })].join("\n"));
+  assert.equal(off.asked, 0); assert.match(off[0].result, /Made letter\.docx/); assert.equal(off[0].media[0].name, "letter.docx"); assert.match(off[1].result, /only in the LocAI app/);
+  const offered = () => llm.seen().at(-1).tools?.map((t) => t.function.name) || [];
+  await use({ access: "read" }, "hello there"); assert.ok(!offered().includes("create_document"));
+  await use({ access: "read" }, "write me a Word file"); assert.ok(offered().includes("create_document") && !offered().includes("create_slides"));
+});
 test("the questions follow the setting", async () => {
   const w = (n) => call("write_file", { path: `n${n}.txt`, content: "x" }), d = (n) => call("delete_file", { path: `n${n}.txt` });
   assert.equal((await use({ access: "edit", accessAsk: "commands" }, [w(1), w(2), d(1), d(2)].join("\n"))).asked, 2);

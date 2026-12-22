@@ -12,13 +12,15 @@ import { dispatch, listen, sendJson, serveStatic } from "./http.ts";
 import { killAll } from "./jobs.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
+import { setPrinter } from "./office.ts";
 import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; browser?: Driver }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
+  setPrinter(o.print);
   restoreDownloads();
   openBrowser(o.browser);
   startAgents(o.notify);

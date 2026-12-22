@@ -193,3 +193,12 @@ it("the browser opens beside a chat and shows the question there", async () => {
   await win.getByRole("button", { name: "Decline" }).click();
   await win.waitForSelector(".tool.declined"); assert.equal(posted.length, n);
 });
+
+test("the app makes PDF files, with nothing loaded from outside", { skip }, async () => {
+  const before = live.visits.length;
+  const [p] = await use(call("create_document", { path: "plan.pdf", content: "# Plan\n\nHello **there**\n\n![x](http://shop.test/pic.png)\n\n<script>document.title=1</script><img src=http://shop.test/raw.png>\n\n<!-- page -->\n\nSecond" }));
+  assert.equal(p.status, "done", p.result);
+  const size = await win.evaluate(async (u) => { const b = await (await fetch(u)).arrayBuffer(); return [new TextDecoder().decode(b.slice(0, 5)), b.byteLength]; }, p.media[0].url);
+  assert.equal(size[0], "%PDF-"); assert.ok(size[1] > 3000);
+  assert.deepEqual(live.visits.slice(before).filter((v) => v.includes("shop.test")), []);
+});

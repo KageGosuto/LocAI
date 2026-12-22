@@ -1,9 +1,9 @@
 // Document collections: text extraction, splitting and keyword search.
-import { strFromU8, unzipSync } from "fflate";
 import path from "node:path";
 import { extractText as pdfText, getDocumentProxy } from "unpdf";
 import { AppError, announce, db, newId, notFound } from "./core.ts";
-import { decode, htmlToText } from "./tools.ts";
+import { officeFile, readOffice } from "./office.ts";
+import { htmlToText } from "./tools.ts";
 
 export async function extractText(name: string, data: Buffer, exact = false): Promise<string> {
   const ext = path.extname(name).toLowerCase();
@@ -13,13 +13,8 @@ export async function extractText(name: string, data: Buffer, exact = false): Pr
     if (!all) throw new AppError(`${name} has no text in it. It may be a scan.`);
     return all;
   }
-  if (ext === ".docx") {
-    // The size check stops a tiny file from unpacking into gigabytes.
-    const xml = unzipSync(data, { filter: (f) => f.name === "word/document.xml" && f.originalSize < 1e8 })["word/document.xml"];
-    if (!xml) throw new AppError(`${name} isn't a Word document that can be read.`);
-    return decode(strFromU8(xml).replace(/<w:tab\/>/g, "\t").replace(/<\/w:p>|<w:br\/>/g, "\n").replace(/<[^>]+>/g, "")).trim();
-  }
-  if (data.subarray(0, 8000).includes(0)) throw new AppError(`${name} isn't a text file, PDF or Word document.`);
+  if (officeFile(name)) return readOffice(name, data);
+  if (data.subarray(0, 8000).includes(0)) throw new AppError(`${name} isn't a text file, PDF or Office document.${/\.(doc|xls|ppt)$/.test(ext) ? ` Save it as ${ext}x first.` : ""}`);
   const text = data.toString("utf8");
   if (exact) return text;
   return ext === ".html" || ext === ".htm" ? htmlToText(text) : text.trim();
