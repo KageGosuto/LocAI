@@ -63,7 +63,7 @@ class Stream {
           if (data && this.readyState !== 3) this.onmessage?.({ data });
         }
       },
-      end: () => { if (this.readyState === 3) return; this.onerror?.(); if ((this.readyState as number) !== 3) this.timer = window.setTimeout(() => this.open(), 2000); },
+      end: () => { if (this.readyState === 3) return; listeners.forEach((f) => f({ t: "dropped" })); this.onerror?.(); if ((this.readyState as number) !== 3) this.timer = window.setTimeout(() => this.open(), 2000); },
     });
   }
   close() { this.readyState = 3; clearTimeout(this.timer); this.stop(); }

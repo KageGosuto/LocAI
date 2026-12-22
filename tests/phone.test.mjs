@@ -103,11 +103,17 @@ test("shows the screen, and on Windows controls it", { skip, timeout: 90000 }, a
   await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1), "the sign to go");
   await p.click("text=Back to chats");
 });
+test("the app notices when the link goes away and comes back", { skip, timeout: 60000 }, async () => {
+  await api("PUT", "phone", { on: false });
+  await p.waitForSelector("text=Connecting to >> text=again");
+  await api("PUT", "phone", { on: true });
+  await p.waitForSelector(".offline", { state: "detached" });
+  await p.waitForSelector(".composer");
+});
 test("removing the phone on the computer locks it out", { skip, timeout: 30000 }, async () => {
   await win.click('[aria-label="Remove Pixel 9"]'); await win.click("dialog >> text=Remove >> nth=-1");
   await win.waitForSelector("text=No phone is paired");
   const { page } = phone;
-  await phone.say({ t: "resume" });
-  await page.waitForSelector("text=Connecting to");
+  await page.waitForSelector("text=no longer knows this phone"); await shot(page, "phone-removed");
   assert.deepEqual(phone.errors.filter((e) => !/Failed to load resource/.test(e)), []);
 });

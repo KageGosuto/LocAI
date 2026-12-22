@@ -24,7 +24,7 @@ export async function openPhone({ width = 412, height = 860, scale = 1 } = {}) {
       if (r.status !== 200) return say({ t: "pair-failed", why: r.json.error });
       name = r.json.name; does.state();
     },
-    connect: async () => { try { const r = await phone.request("GET", "/hello"); say(r.status === 200 ? { t: "linked", hello: r.json } : { t: "down", why: r.json.error }); } catch (e) { say({ t: "down", why: "No computer answered." }); } },
+    connect: async () => { try { const r = await phone.request("GET", "/hello"); say(r.status === 200 ? { t: "linked", hello: r.json } : { t: "down", why: r.json.error, unpaired: !!r.json.unpaired }); } catch (e) { say({ t: "down", why: "No computer answered." }); } },
     http: ({ id, m, p, b }) => phone.request(m, p, b, { head: (status, type) => say({ t: "head", id, status, type }), body: (d) => say({ t: "body", id, d }), stop: (f) => stops.set(id, f) }).then(() => say({ t: "end", id }), (e) => say({ t: "end", id, error: e.message })),
     stop: ({ id }) => stops.get(id)?.(),
     "screen-open": () => { screen?.terminate(); const w = (screen = phone.screen()); w.on("message", (d, bin) => say(bin ? `~${d.toString("base64")}` : { t: "screen", d: d.toString() })); w.on("error", () => {}); w.on("close", () => { if (w === screen) say({ t: "screen-closed", why: "" }); }); },

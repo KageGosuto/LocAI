@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
             "scan" -> scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point the camera at the code in LocAI on the computer").setBeepEnabled(false).setOrientationLocked(false))
             "pair" -> pair(m.getString("link"))
             "pair-stop" -> pairing?.cancel()
-            "connect" -> computer?.let { c -> work.execute { try { val b = c.connect(this); if (c === computer) say("linked", "hello" to b) } catch (e: IOException) { if (c === computer) say("down", "why" to if (e is Refused && e.unpaired) "The computer no longer knows this phone. Pair it again." else plain(e)) } } }
+            "connect" -> computer?.let { c -> work.execute { try { val b = c.connect(this); if (c === computer) say("linked", "hello" to b) } catch (e: IOException) { if (c === computer) say("down", "why" to plain(e), "unpaired" to (e is Refused && e.unpaired)) } } }
             "forget" -> { screen?.cancel(); computer?.close(); computer = null; Computer.forget(this); state() }
             "http" -> http(m)
             "stop" -> calls.remove(m.getLong("id"))?.cancel()

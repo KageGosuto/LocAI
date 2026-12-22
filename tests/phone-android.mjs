@@ -68,7 +68,7 @@ try {
   p = await pages(); await p.waitForSelector(".composer"); step("the PIN opens the app, which connects by itself"); shot("7-again");
 
   await api("DELETE", `phone/${(await api("GET", "phone")).phones[0].id}`);
-  await p.waitForSelector("text=no longer knows this phone", { timeout: 60000 }).catch(async () => { await p.waitForSelector("text=Connecting to"); });
+  await p.waitForSelector("text=no longer knows this phone", { timeout: 30000 });
   step("a removed phone is locked out"); shot("8-removed");
   console.log("Passed.");
 } catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }

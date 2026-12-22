@@ -59,14 +59,17 @@ function Home({ hello, lock }: { hello: Hello; lock: { can: boolean; on: boolean
 }
 
 function Root() {
-  const [paired, setPaired] = useState<boolean | null>(null), [name, setName] = useState(""), [hello, setHello] = useState<Hello | null>(null), [down, setDown] = useState(""), [lock, setLock] = useState({ can: false, on: false });
+  const [paired, setPaired] = useState<boolean | null>(null), [name, setName] = useState(""), [hello, setHello] = useState<Hello | null>(null), [down, setDown] = useState(""), [removed, setRemoved] = useState(false), [lock, setLock] = useState({ can: false, on: false });
   const again = useRef(0), tries = useRef(0);
-  const connect = useCallback(() => { clearTimeout(again.current); tell({ t: "connect" }); }, []);
+  const connect = useCallback(() => { clearTimeout(again.current); again.current = 0; tell({ t: "connect" }); }, []);
   useEffect(() => {
     const off = onNative((m) => {
-      if (m.t === "state") { setPaired(m.paired); setName(m.name || ""); setLock({ can: m.canLock, on: m.lock }); if (m.paired) connect(); else { setHello(null); setDown(""); location.hash = ""; } }
-      if (m.t === "linked") { tries.current = 0; setDown(""); setHello(m.hello); }
-      if (m.t === "down") { setDown(m.why); again.current = window.setTimeout(connect, Math.min(30000, 2000 * 2 ** tries.current++)); }
+      if (m.t === "state") { setPaired(m.paired); setName(m.name || ""); setLock({ can: m.canLock, on: m.lock }); if (m.paired) connect(); else { setHello(null); setDown(""); setRemoved(false); location.hash = ""; } }
+      if (m.t === "linked") { tries.current = 0; setDown(""); setRemoved(false); setHello(m.hello); }
+      if (m.t === "down" && m.unpaired) { clearTimeout(again.current); setDown(m.why); setRemoved(true); setHello(null); }
+      // The stream of news from the computer ended: find out why, unless the next try is already set.
+      if (m.t === "dropped" && !again.current) connect();
+      if (m.t === "down" && !m.unpaired) { clearTimeout(again.current); setDown(m.why); again.current = window.setTimeout(connect, Math.min(30000, 2000 * 2 ** tries.current++)); }
       if (m.t === "resume") { tries.current = 0; connect(); }
       if (m.t === "toast") toast(m.text, m.bad);
     });
@@ -76,7 +79,7 @@ function Root() {
   // Whether the phone may use the screen can change on the computer at any time.
   useEffect(() => (hello ? onEvent((t) => { if (t === "phone") connect(); }) : undefined), [!!hello, connect]);
   if (paired === null) return null;
-  return <>{!paired ? <Pair /> : hello ? <Home key={name} hello={hello} lock={lock} /> : <main className="welcome"><h1>{down ? `Can't reach ${name}` : `Connecting to ${name}`}</h1>{down ? <><p>{down}</p><ul className="bullets"><li>The computer is on and LocAI is running.</li><li>Both are on the same Wi-Fi, or both are on Tailscale.</li><li>The phone link is on, on LocAI's Phone page.</li></ul><Button kind="main" onClick={connect}>Try again</Button><Button kind="quiet" onClick={() => tell({ t: "forget" })}>Pair again with a new code</Button></> : <span className="spin" />}</main>}
+  return <>{!paired ? <Pair /> : hello ? <Home key={name} hello={hello} lock={lock} /> : removed ? <main className="welcome"><h1>{name} no longer knows this phone</h1><p>It was removed on the computer. To use it again, pair it with a new code.</p><Button kind="main" onClick={() => tell({ t: "forget" })}>Pair again</Button></main> : <main className="welcome"><h1>{down ? `Can't reach ${name}` : `Connecting to ${name}`}</h1>{down ? <><p>{down}</p><ul className="bullets"><li>The computer is on and LocAI is running.</li><li>Both are on the same Wi-Fi, or both are on Tailscale.</li><li>The phone link is on, on LocAI's Phone page.</li></ul><Button kind="main" onClick={connect}>Try again</Button><Button kind="quiet" onClick={() => tell({ t: "forget" })}>Pair again with a new code</Button></> : <span className="spin" />}</main>}
     {hello && down && <div className="offline" role="status"><span className="spin" />Connecting to {name} again<Button onClick={connect}>Try now</Button></div>}<Toasts /></>;
 }
 createRoot(document.getElementById("root")!).render(<Root />);
