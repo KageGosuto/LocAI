@@ -213,7 +213,7 @@ export async function callMcp(id: string, name: string, args: any, ctx: CallCont
         const out = await x.readResource({ uri: String(args.uri) }, { signal, timeout: 120000 });
         return unwrap(out.contents.map((resource: any) => ({ type: "resource", resource })), ctx);
       }
-      const out = await x.callTool({ name, arguments: args }, { signal, timeout: 120000, maxTotalTimeout: 1800000, resetTimeoutOnProgress: true, onprogress: (g: any) => ctx.note?.(g.message || (g.total ? `${Math.round((g.progress / g.total) * 100)}% done` : "Working")) });
+      const out = await x.callTool({ name, arguments: args }, { signal, timeout: 300000, maxTotalTimeout: 1800000, resetTimeoutOnProgress: true, onprogress: (g: any) => ctx.note?.(g.message || (g.total ? `${Math.round((g.progress / g.total) * 100)}% done` : "Working")) });
       let text = unwrap(out.content, ctx);
       if (out.structuredContent !== undefined && !text.trim()) text = JSON.stringify(out.structuredContent, null, 1);
       if (out.isError) throw new AppError(text || "The tool reported an error.");

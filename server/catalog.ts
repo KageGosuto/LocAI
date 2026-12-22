@@ -54,6 +54,7 @@ export const catalog: Offer[] = [
   url("Design", "Canva", "Finds and makes designs.", "https://mcp.canva.com/mcp", "https://www.canva.dev/docs/connect/canva-mcp-server-setup", "sign-in"),
   url("Design", "Miro", "Reads and adds to your boards.", "https://mcp.miro.com/", "https://developers.miro.com", "sign-in"),
   run("Design", "Figma", "Reads designs so that a model can build them.", "npx -y figma-developer-mcp@0.13.3 --stdio", "https://github.com/GLips/Figma-Context-MCP", ["FIGMA_API_KEY"], undefined, undefined, true),
+  url("Music", "Suno", "Makes songs, covers, sound effects and lyrics with your Suno account, and manages your library there.", "https://api.suno.com/mcp", "https://help.suno.com/en/articles/14551361", "sign-in", "Suno makes the music on its own servers, not on this computer. It works with free and paid Suno plans, and each song uses your Suno credits. Suno says songs from a free plan are for personal use only."),
   url("Building software", "GitHub", "Repositories, issues and pull requests.", "https://api.githubcopilot.com/mcp/", "https://github.com/github/github-mcp-server", ["Authorization"], "Make a personal access token on GitHub and type it as: Bearer, a space, then the token."),
   url("Building software", "Sentry", "Errors in your apps.", "https://mcp.sentry.dev/mcp", "https://docs.sentry.io/product/sentry-mcp", "sign-in"),
   url("Building software", "Supabase", "Databases and projects.", "https://mcp.supabase.com/mcp", "https://supabase.com/docs/guides/getting-started/mcp", "sign-in"),
