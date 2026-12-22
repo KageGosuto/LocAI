@@ -5,7 +5,7 @@ import { extractText as pdfText, getDocumentProxy } from "unpdf";
 import { AppError, announce, db, newId, notFound } from "./core.ts";
 import { decode, htmlToText } from "./tools.ts";
 
-export async function extractText(name: string, data: Buffer): Promise<string> {
+export async function extractText(name: string, data: Buffer, exact = false): Promise<string> {
   const ext = path.extname(name).toLowerCase();
   if (ext === ".pdf") {
     const { text } = await pdfText(await getDocumentProxy(new Uint8Array(data)), { mergePages: false });
@@ -21,6 +21,7 @@ export async function extractText(name: string, data: Buffer): Promise<string> {
   }
   if (data.subarray(0, 8000).includes(0)) throw new AppError(`${name} isn't a text file, PDF or Word document.`);
   const text = data.toString("utf8");
+  if (exact) return text;
   return ext === ".html" || ext === ".htm" ? htmlToText(text) : text.trim();
 }
 

@@ -1,7 +1,7 @@
 import { Download, FolderOpen, Pause, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { call, count, del, post, size, useData } from "./api";
-import { Bar, Button, Confirm, Dialog, Empty, Icon, Page, Problem, Tabs, useAction, useApp } from "./ui";
+import { call, count, del, patch, post, size, useData } from "./api";
+import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, Page, Problem, Tabs, toast, useAction, useApp } from "./ui";
 
 export const fits: Record<string, [string, string]> = { gpu: ["Fits your graphics card", "good"], split: ["Shared with main memory, slower", "fair"], cpu: ["Runs on the processor", "fair"], "too-big": ["Too large for this computer", "poor"] };
 export const useLater = <T,>(v: T, ms = 350) => { const [x, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t); }, [v, ms]); return x; };
@@ -10,7 +10,7 @@ function Downloads() {
   const { data } = useData<any[]>("downloads", ["downloads"]);
   const [, act] = useAction();
   if (!data?.length) return null;
-  return <section className="downloads" aria-label="Downloads">{data.map((d) => <div className="line" key={d.id}><div className="grow"><div className="row between"><b>{d.title}</b><small>{d.status === "done" ? `Downloaded, ${size(d.size)}` : `${size(d.received || 1)} of ${size(d.size)}${d.speed ? `, ${size(d.speed)} per second` : d.status === "paused" ? ", paused" : d.received >= d.size && d.status === "running" ? ", checking" : ""}`}</small></div>{d.status !== "done" && <Bar value={d.received} total={d.size} />}<Problem text={d.error} /></div>
+  return <section className="downloads" aria-label="Downloads">{data.map((d) => <div className="line" key={d.id}><div className="grow"><div className="row between"><b>{d.title}</b><small>{d.status === "done" ? `Downloaded, ${size(d.size || d.received)}` : `${size(d.received || 1)}${d.size ? ` of ${size(d.size)}` : ""}${d.speed ? `, ${size(d.speed)} per second` : d.status === "paused" ? ", paused" : d.size && d.received >= d.size && d.status === "running" ? ", checking" : ""}`}</small></div>{d.status !== "done" && <Bar value={d.received} total={d.size} />}<Problem text={d.error} /></div>
     {d.status === "running" ? <Icon label="Pause" onClick={() => act(() => post(`downloads/${d.id}/pause`))}><Pause size={16} /></Icon> : d.status !== "done" && <Icon label="Resume" onClick={() => act(() => post(`downloads/${d.id}/resume`))}><Play size={16} /></Icon>}
     <Icon label={d.status === "done" ? "Clear" : "Cancel download"} onClick={() => act(() => del(`downloads/${d.id}`))}><X size={16} /></Icon></div>)}</section>;
 }
@@ -25,28 +25,70 @@ function Versions({ repo, close }: { repo: string; close: () => void }) {
   </Dialog>;
 }
 
+function GithubFiles({ repo, close }: { repo: string; close: () => void }) {
+  const { data, error } = useData<any>(`github/files?repo=${encodeURIComponent(repo)}`);
+  const [busy, act] = useAction();
+  return <Dialog title={repo} close={close}>
+    <Problem text={error} />{!data && !error && <p className="wait"><span className="spin" />Looking through the repository</p>}
+    {data && !data.versions.length && <p>This repository has no GGUF model files. Its page may link to where the models are, often on Hugging Face.</p>}
+    {data?.versions.length > 0 && <ul className="rows">{data.versions.map((v: any) => <li key={v.key}><div className="grow"><b>{v.name}</b><small>{v.from}{v.parts > 1 ? `, ${v.parts} parts` : ""}</small><small className={fits[v.fit][1]}>{fits[v.fit][0]}</small></div><span>{size(v.size)}</span><Button disabled={busy} onClick={() => act(async () => { await post("github/download", { repo, key: v.key }); close(); }, "Download started")}>Download</Button></li>)}</ul>}
+  </Dialog>;
+}
+function Github({ open }: { open: (repo: string) => void }) {
+  const [q, setQ] = useState(""), later = useLater(q, 700);
+  const found = useData<any[]>(`github/search?q=${encodeURIComponent(later)}`);
+  return <>
+    <div className="row filters"><input type="search" aria-label="Search GitHub" placeholder="Search GitHub, or type owner/name" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <p className="muted">Some projects publish model files on GitHub. Many results are only code, so open one to see whether it has models.</p>
+    <Problem text={found.error} />{found.loading && !found.data && <p className="wait"><span className="spin" />Searching</p>}
+    {found.data?.length === 0 && <Empty title="Nothing matches"><p>Try fewer words, or type the repository as owner/name.</p></Empty>}
+    <ul className="rows">{found.data?.map((r) => <li key={r.id}><div className="grow"><b>{r.id}</b><small>{r.about}</small><small>{count(r.stars)} stars{r.license ? `, ${r.license} license` : ""}</small></div><Button onClick={() => open(r.id)}>See models</Button></li>)}</ul>
+  </>;
+}
+const picks: [string, string][] = [["qwen3:4b", "Good all-round, uses tools"], ["llama3.2:3b", "Small and quick"], ["gemma3:4b", "Sees images"], ["gpt-oss:20b", "Stronger, needs about 16 GB"]];
+function OllamaLibrary() {
+  const [name, setName] = useState("");
+  const [busy, act] = useAction();
+  const start = (n: string) => act(async () => { await post("ollama/download", { name: n }); setName(""); }, "Download started");
+  return <><section className="card"><form onSubmit={(e) => { e.preventDefault(); void start(name); }}><Field label="Model name" help="The name from its page, such as qwen3:4b. A whole “ollama run” line works too."><div className="row filters"><input value={name} placeholder="model:size" onChange={(e) => setName(e.target.value)} /><Button kind="main" type="submit" busy={busy} disabled={!name.trim()}>Download</Button></div></Field></form>
+    <p><a href="https://ollama.com/search" target="_blank" rel="noreferrer">Browse the Ollama library</a></p><p className="help">You don't need Ollama for this. If you already use it, its models appear under On this computer.</p></section>
+    <ul className="rows">{picks.map(([n, h]) => <li key={n}><div className="grow"><b>{n}</b><small>{h}</small></div><Button disabled={busy} onClick={() => void start(n)}>Download</Button></li>)}</ul></>;
+}
+function LinkOrFile({ found, added }: { found: (site: string, repo: string) => void; added: () => void }) {
+  const [url, setUrl] = useState(""), [file, setFile] = useState("");
+  const [busy, act] = useAction();
+  const link = () => act(async () => { const r = await post("models/link", { url }); if (r.site) found(r.site, r.repo); else toast("Download started"); setUrl(""); });
+  const add = (path: string) => act(async () => { const r = await post("models/file", { path }); toast(`Added ${r.name || "the model"}`); setFile(""); added(); });
+  return <>
+    <section className="card"><h2>Download from a link</h2><form onSubmit={(e) => { e.preventDefault(); void link(); }}><Field label="Address" help="A link to a .gguf file, or a model's page on Hugging Face, GitHub or Ollama."><div className="row filters"><input value={url} placeholder="https://" onChange={(e) => setUrl(e.target.value)} /><Button kind="main" type="submit" busy={busy} disabled={!url.trim()}>Get model</Button></div></Field></form></section>
+    <section className="card"><h2>Use a file on this computer</h2><p className="help">The file stays where it is. For a whole folder of models, add it in Settings.</p>
+      {window.desktop ? <Button busy={busy} onClick={async () => { const f = await window.desktop!.pickModel(); if (f) void add(f); }}>Choose a file</Button> : <form className="row filters" onSubmit={(e) => { e.preventDefault(); void add(file); }}><input aria-label="File path" placeholder="Full path to a .gguf file" value={file} onChange={(e) => setFile(e.target.value)} /><Button type="submit" busy={busy}>Add file</Button></form>}</section>
+  </>;
+}
+
 export function ModelsPage() {
   const { go, status, arg } = useApp();
   const [tab, setTab] = useState(arg === "train" ? "train" : arg === "find" ? "gguf" : "mine");
   const [q, setQ] = useState(""), later = useLater(q);
   const [sort, setSort] = useState("trendingScore");
   const mine = useData<any[]>("models?fresh", ["models"]);
-  const found = useData<any[]>(tab === "mine" ? null : `hub/models?kind=${tab}&sort=${sort}&q=${encodeURIComponent(later)}`);
-  const [repo, setRepo] = useState(""), [gone, setGone] = useState<any>(null);
+  const found = useData<any[]>(tab !== "gguf" && tab !== "train" ? null : `hub/models?kind=${tab}&sort=${sort}&q=${encodeURIComponent(later)}`);
+  const [repo, setRepo] = useState(""), [hub, setHub] = useState(""), [gone, setGone] = useState<any>(null);
   const [busy, act] = useAction();
   const loaded = new Set((status?.loaded || []).map((l: any) => l.id));
   useEffect(() => { if (mine.data && !mine.data.length && tab === "mine") setTab("gguf"); }, [mine.data]);
-  return <Page title="Models" about="Keep the models on this computer in one place, and find new ones on Hugging Face.">
+  return <Page title="Models" about="Keep the models on this computer in one place, and get new ones from Hugging Face, GitHub, Ollama or a link.">
     <Downloads />
-    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ["gguf", "Find models to run"], ["train", "Find models to train"]]} />
+    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", "Link or file"], ["train", "To train"]]} />
     {tab === "mine" ? <>
-      {mine.data?.length === 0 && <Empty title="No models yet"><p>Download one, or add a folder in Settings if you already have some.</p></Empty>}
+      {mine.data?.length === 0 && <Empty title="No models yet"><p>Download one, or use a file you already have.</p></Empty>}
       <ul className="rows">{mine.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b>{m.projector && <span className="tag">Sees images</span>}{m.info?.tools && <span className="tag">Tools</span>}{m.info?.thinking && <span className="tag">Thinks</span>}{m.format === "safetensors" && <span className="tag">{m.adapter ? "Adapter" : "For training"}</span>}
         <small>{m.source}{m.info?.context ? `, up to ${count(m.info.context)} tokens` : ""}</small><Problem text={m.problem} /></div><span>{size(m.size)}</span>
         {m.format === "gguf" ? loaded.has(m.id) ? <Button disabled={busy} onClick={() => act(() => post(`models/${m.id}/unload`))}>Unload</Button> : <Button disabled={busy || !!m.problem} onClick={() => act(() => post(`models/${m.id}/load`), "Loaded")}>Load</Button> : !m.adapter && <Button onClick={() => go("train", m.id)}>Train</Button>}
         {window.desktop && <Icon label="Show in folder" onClick={() => void window.desktop!.showFolder(m.format === "gguf" ? m.path.replace(/[\\/][^\\/]+$/, "") : m.path)}><FolderOpen size={16} /></Icon>}
+        {m.source === "Your file" && <Button disabled={busy} onClick={() => act(async () => { await patch("settings", { modelFiles: status.settings.modelFiles.filter((f: string) => f !== m.path) }); await mine.reload(); }, "Removed from the list. The file is untouched.")}>Remove from list</Button>}
         {m.owned && <Icon label={`Delete ${m.name}`} onClick={() => setGone(m)}><Trash2 size={16} /></Icon>}</li>)}</ul>
-    </> : <>
+    </> : tab === "github" ? <Github open={setHub} /> : tab === "ollama" ? <OllamaLibrary /> : tab === "link" ? <LinkOrFile found={(site, r) => (site === "github" ? setHub(r) : setRepo(r))} added={() => { void mine.reload(); setTab("mine"); }} /> : <>
       <div className="row filters"><input type="search" aria-label="Search Hugging Face" placeholder="Search Hugging Face" value={q} onChange={(e) => setQ(e.target.value)} /><select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}><option value="trendingScore">Popular now</option><option value="downloads">Most downloaded</option><option value="likes">Most liked</option><option value="lastModified">Recently updated</option></select></div>
       {tab === "train" && <p className="muted">Training needs the original weights. Models of 1 to 8 billion parameters suit most home graphics cards.</p>}
       <Problem text={found.error} />{found.loading && !found.data && <p className="wait"><span className="spin" />Searching</p>}
@@ -55,6 +97,7 @@ export function ModelsPage() {
         {tab === "gguf" ? <Button onClick={() => setRepo(m.id)}>See versions</Button> : <Button disabled={busy} onClick={() => act(() => post("hub/download", { repo: m.id, weights: true }), "Download started")}><Download size={15} />Download</Button>}</li>)}</ul>
     </>}
     {repo && <Versions repo={repo} close={() => setRepo("")} />}
+    {hub && <GithubFiles repo={hub} close={() => setHub("")} />}
     {gone && <Confirm title="Delete this model?" text={`${gone.name} will be removed from this computer, freeing ${size(gone.size)}.`} action="Delete model" close={() => setGone(null)} run={() => call("DELETE", `models/${gone.id}`)} />}
   </Page>;
 }

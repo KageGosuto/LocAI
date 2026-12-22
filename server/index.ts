@@ -9,13 +9,14 @@ import { restoreDownloads } from "./downloads.ts";
 import { dispatch, listen, sendJson, serveStatic } from "./http.ts";
 import { killAll } from "./jobs.ts";
 import { closeMcp } from "./mcp.ts";
-import { applyLan, closeLan, handleV1 } from "./openai.ts";
-import { router, setPort } from "./routes.ts";
+import { setTrash } from "./files.ts";
+import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void> }) {
   openCore(o.dataDir, o.cipher);
+  setTrash(o.trash);
   restoreDownloads();
   const token = o.token || randomBytes(24).toString("hex");
   const cookie = (h = "") => h.match(/(?:^|;\s*)locai=([\w-]+)/)?.[1] || "";
@@ -26,7 +27,6 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return sendJson(res, 403, { error: "Open LocAI at 127.0.0.1." });
     const origin = req.headers.origin;
     if (origin && origin !== `http://${req.headers.host}`) return sendJson(res, 403, { error: "Other websites can't use LocAI." });
-    if (url.pathname.startsWith("/v1/")) return void handleV1(req, res, url.pathname);
     if (url.pathname === "/open") {
       if (!same(url.searchParams.get("token") || "")) return sendJson(res, 401, { error: "This link has expired. Open LocAI again." });
       res.writeHead(302, { "set-cookie": `locai=${token}; HttpOnly; SameSite=Strict; Path=/`, location: "/" });
@@ -43,15 +43,12 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
     if ((e as any).code !== "EADDRINUSE") throw e;
     port = await listen(server, 0, "127.0.0.1");
   }
-  setPort(port);
-  await applyLan();
   return {
     port, url: `http://127.0.0.1:${port}/open?token=${token}`,
     async close() {
       stopAllRuns();
       await Promise.race([closeMcp(), new Promise((r) => setTimeout(r, 1500))]);
       killAll();
-      closeLan();
       server.closeAllConnections();
       server.close();
       await new Promise((r) => setTimeout(r, 200));

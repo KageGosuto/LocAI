@@ -2,7 +2,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { AppError, announce, db, errText, newId, secretGet, secretSet } from "./core.ts";
+import { AppError, announce, db, errText, newId, secretGet, secretSet, VERSION } from "./core.ts";
 import { splitArgs } from "./engine.ts";
 import type { ToolSpec } from "./tools.ts";
 
@@ -18,9 +18,10 @@ function connect(r: Row) {
   let p = conns.get(r.id);
   if (p) return p;
   p = (async () => {
-    const client = new Client({ name: "LocAI", version: "0.1.0" });
+    const client = new Client({ name: "LocAI", version: VERSION });
     const extra = JSON.parse(secretGet(`mcp:${r.id}`) || "{}") as Record<string, string>;
-    if (r.type === "url") await client.connect(new StreamableHTTPClientTransport(new URL(r.target), { requestInit: { headers: extra } }) as any);
+    if (r.type === "url") checkLocal(r.target);
+    if (r.type === "url") await client.connect(new StreamableHTTPClientTransport(new URL(r.target), { requestInit: { headers: extra, redirect: "error" } }) as any);
     else {
       const [command, ...args] = splitArgs(r.target);
       await client.connect(new StdioClientTransport({ command, args, env: { ...getDefaultEnvironment(), ...extra }, stderr: "ignore" }));
@@ -29,7 +30,7 @@ function connect(r: Row) {
     const { tools } = await client.listTools();
     problems.delete(r.id);
     const slug = r.name.replace(/\W+/g, "_").slice(0, 20);
-    return { client, tools: tools.map((t) => ({ name: `${slug}__${t.name}`.slice(0, 64), label: `${r.name}: ${t.name}`, policy: "mcp", description: t.description || t.name, parameters: t.inputSchema, server: r.id, remote: t.name })) };
+    return { client, tools: tools.map((t) => ({ name: `${slug}__${t.name}`.slice(0, 64), label: `${r.name}: ${t.name}`, kind: "mcp", description: t.description || t.name, parameters: t.inputSchema, server: r.id, remote: t.name })) };
   })();
   conns.set(r.id, p);
   p.catch((e) => { conns.delete(r.id); problems.set(r.id, errText(e)); announce("mcp"); });
@@ -62,9 +63,15 @@ async function drop(id: string) {
   problems.delete(id);
   await c?.then((x) => x.client.close()).catch(() => {});
 }
+/** Tool servers stay on this computer, like the models. */
+function checkLocal(target: string) {
+  let u: URL;
+  try { u = new URL(target); } catch { throw new AppError("The address should look like http://127.0.0.1:3000/mcp."); }
+  if (!/^https?:$/.test(u.protocol) || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) throw new AppError("LocAI only connects to tool servers on this computer.");
+}
 export async function saveMcp(b: { id?: string; name: string; type: string; target: string; enabled?: boolean; secrets?: Record<string, string> }) {
   if (!b.name?.trim() || !b.target?.trim()) throw new AppError("Give the server a name and an address or command.");
-  if (b.type === "url") { try { new URL(b.target); } catch { throw new AppError("That isn't a full web address."); } }
+  if (b.type === "url") checkLocal(b.target);
   const id = b.id || newId();
   await drop(id);
   db.prepare("INSERT INTO mcp VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, config=excluded.config, enabled=excluded.enabled").run(id, b.name.trim(), JSON.stringify({ type: b.type === "url" ? "url" : "command", target: b.target.trim() }), b.enabled === false ? 0 : 1);

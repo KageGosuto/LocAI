@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-declare global { interface Window { desktop?: { pickFolder(): Promise<string | null>; showFolder(p: string): Promise<void> } } }
+declare global { interface Window { desktop?: { pickFolder(): Promise<string | null>; pickModel(): Promise<string | null>; showFolder(p: string): Promise<void> } } }
 
 export async function call<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const raw = body instanceof Blob;

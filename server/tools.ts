@@ -1,32 +1,70 @@
-// Things a model can do during a chat. Every call passes through the policy set in Settings.
+// Things a model can do during a chat. What is offered, asked about or refused follows the access the person chose.
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { AppError, dir, errText, exe, isWin, settings } from "./core.ts";
+import { allowedPath, allows, guarded, type Level } from "./access.ts";
+import { AppError, dir, errText, isWin, settings } from "./core.ts";
+import * as files from "./files.ts";
 import { runLines } from "./jobs.ts";
 import { searchDocuments } from "./knowledge.ts";
 import { callMcp, mcpTools } from "./mcp.ts";
+import { scriptPython } from "./python.ts";
 
-export interface ToolSpec { name: string; label: string; policy: string; description: string; parameters: any; server?: string; remote?: string }
-export interface ToolContext { chat: string; collections: string[]; signal: AbortSignal }
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp";
+export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string }
+export interface ToolContext { chat: string; collections: string[]; signal: AbortSignal; note?: (text: string) => void }
 
 const str = (description: string) => ({ type: "string", description });
+const tool = (name: string, label: string, kind: Kind, description: string, properties: any, required = Object.keys(properties)): ToolSpec => ({ name, label, kind, description, parameters: { type: "object", properties, required } });
 const builtin: ToolSpec[] = [
-  { name: "web_search", label: "Search the web", policy: "web_search", description: "Search the web. Returns titles, links and short extracts. Follow up with read_page for details.", parameters: { type: "object", properties: { query: str("What to search for") }, required: ["query"] } },
-  { name: "read_page", label: "Read a web page", policy: "read_page", description: "Fetch a web page and return its text.", parameters: { type: "object", properties: { url: str("Full http or https address") }, required: ["url"] } },
-  { name: "search_documents", label: "Search documents", policy: "search_documents", description: "Search the documents the user attached to this chat.", parameters: { type: "object", properties: { query: str("Keywords to look for") }, required: ["query"] } },
-  { name: "run_python", label: "Run Python", policy: "run_python", description: "Run a Python script and return what it prints. Files are kept in this chat's work folder between calls.", parameters: { type: "object", properties: { code: str("Python source. Print the results you need.") }, required: ["code"] } },
-  { name: "run_command", label: "Run a command", policy: "run_command", description: `Run a ${isWin ? "PowerShell" : "Bash"} command in this chat's work folder and return its output.`, parameters: { type: "object", properties: { command: str("The command") }, required: ["command"] } },
+  tool("list_folder", "Look in a folder", "look", "List the files and folders in a folder. Leave the path out to see the folders you can use.", { path: str("Folder path") }, []),
+  tool("find_files", "Find files", "look", "Search a folder and everything in it by file name, by text inside the files, or both.", { name: str("Part of a file name, or a pattern such as *.txt"), text: str("Text to look for inside files"), path: str("Folder to search. Leave out to search everywhere allowed.") }, []),
+  tool("read_file", "Read a file", "look", "Read a text file, PDF or Word document. Returns 400 lines unless you ask for others.", { path: str("File path"), start: { type: "integer", description: "First line, counted from 1" }, lines: { type: "integer", description: "How many lines" } }, ["path"]),
+  tool("write_file", "Write a file", "change", "Create a text file, or replace one completely.", { path: str("File path"), content: str("The whole text of the file") }),
+  tool("edit_file", "Edit a file", "change", "Replace a piece of text in a file. Read the file first and copy the text exactly.", { path: str("File path"), find: str("Exact text that is there now"), replace: str("Text to put in its place"), all: { type: "boolean", description: "Replace every match" } }, ["path", "find", "replace"]),
+  tool("create_folder", "Create a folder", "change", "Create a folder.", { path: str("Folder path") }),
+  tool("move_file", "Move or rename", "change", "Move or rename a file or folder.", { from: str("Path now"), to: str("New path") }),
+  tool("delete_file", "Delete", "delete", "Move a file or folder to the recycle bin.", { path: str("Path to delete") }),
+  tool("run_python", "Run Python", "run", "Run a Python script and return what it prints. It starts in this chat's work folder.", { code: str("Python source. Print the results you need.") }),
+  tool("run_command", "Run a command", "run", `Run a ${isWin ? "PowerShell" : "Bash"} command and return its output. It can also open programs. It starts in this chat's work folder, so use full paths.`, { command: str("The command") }),
+  tool("web_search", "Search the web", "web", "Search the web. Returns titles, links and short extracts. Follow up with read_page for details.", { query: str("What to search for") }),
+  tool("read_page", "Read a web page", "web", "Fetch a web page and return its text.", { url: str("Full http or https address") }),
+  tool("search_documents", "Search documents", "docs", "Search the documents the user attached to this chat.", { query: str("Keywords to look for") }),
 ];
+const needs: Partial<Record<Kind, Level>> = { look: "read", change: "edit", delete: "edit", run: "full" };
+const byName = new Map(builtin.map((t) => [t.name, t]));
 
-export async function availableTools(enabled: string[], hasDocs: boolean): Promise<ToolSpec[]> {
-  const policy = settings().toolPolicy;
-  const list = builtin.filter((t) => enabled.includes(t.name) && policy[t.policy] !== "off" && (t.name !== "search_documents" || hasDocs));
-  if (enabled.includes("mcp") && policy.mcp !== "off") list.push(...(await mcpTools()));
-  return list;
+export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
+  const list = builtin.filter((t) => (t.kind === "web" ? settings().webAccess : t.kind === "docs" ? hasDocs : allows(needs[t.kind]!)));
+  return [...list, ...(await mcpTools())];
 }
-export const needsApproval = (t: ToolSpec) => settings().toolPolicy[t.policy] !== "allow";
+/** Whether this tool brings the computer's own files or programs into the chat. */
+export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
+
+/** private is true once a chat has seen files, because a web address could then carry them out. */
+export function needsApproval(t: ToolSpec, private_: boolean) {
+  const s = settings();
+  if (t.kind === "mcp") return s.mcpAsk;
+  if (t.kind === "change") return s.accessAsk === "changes";
+  if (t.kind === "delete" || t.kind === "run") return s.accessAsk !== "never";
+  if (t.kind === "web") return private_ && s.accessAsk !== "never";
+  return false;
+}
+
+/** Checks a call before anyone is asked about it, and says what it would do. */
+export function preview(t: ToolSpec, a: any): string {
+  switch (t.name) {
+    case "write_file": { const p = allowedPath(a.path, true); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
+    case "edit_file": { const e = files.planEdit(a.path, a.find, a.replace, a.all === true); return `Changes ${e.p}`; }
+    case "create_folder": return `Creates ${allowedPath(a.path, true)}`;
+    case "move_file": { const m = files.planMove(a.from, a.to); return `Moves ${m.a} to ${m.b}`; }
+    case "delete_file": return `Moves to the recycle bin: ${files.planDelete(a.path)}`;
+    case "run_python": case "run_command": return "Runs with your permissions and can reach everything you can, including the internet.";
+    case "web_search": case "read_page": return "This chat has used files on your computer. Check that nothing private is in here before it goes online.";
+  }
+  return "";
+}
 
 // Addresses inside this computer or its network. A page must not steer the model to them.
 export function isPrivate(ip: string): boolean {
@@ -47,7 +85,7 @@ export async function fetchPublic(address: string, signal: AbortSignal, hops = 5
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (/^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) throw new AppError("Addresses on this computer or network are blocked.");
   if (net.isIP(host) ? isPrivate(host) : !proxied() && (await dns.lookup(host, { all: true }).catch(() => { throw new AppError(`${host} can't be found.`); })).some((a) => isPrivate(a.address))) throw new AppError("Addresses on this computer or network are blocked.");
-  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]), headers: { "user-agent": "Mozilla/5.0 (compatible; LocAI/0.1)", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]), headers: { "user-agent": "Mozilla/5.0 (compatible; LocAI/0.2)", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
   const next = res.headers.get("location");
   if (res.status >= 300 && res.status < 400 && next) {
     if (!hops) throw new AppError("The page redirects too many times.");
@@ -87,7 +125,7 @@ async function webSearch(query: string, signal: AbortSignal) {
     if (!res.ok) throw new AppError(`Your SearXNG server answered with error ${res.status}.`);
     hits = ((await res.json()) as any).results.map((r: any) => ({ title: r.title, url: r.url, text: r.content || "" }));
   } else {
-    const res = await fetch("https://html.duckduckgo.com/html/", { method: "POST", body: new URLSearchParams({ q: query }), headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LocAI/0.1" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
+    const res = await fetch("https://html.duckduckgo.com/html/", { method: "POST", body: new URLSearchParams({ q: query }), headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LocAI/0.2" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
     hits = parseDuck(await res.text());
     if (!hits.length) throw new AppError("The search returned nothing. DuckDuckGo may be limiting requests, so try again shortly or set a SearXNG server in Settings.");
   }
@@ -111,42 +149,58 @@ async function runCode(file: string, args: string[], cwd: string, signal: AbortS
   let failed = "";
   // Tokens and keys in this app's own environment stay out of the scripts a model writes.
   const env = Object.fromEntries(Object.keys(process.env).filter((k) => /TOKEN|SECRET|PASSWORD|API_?KEY|CREDENTIAL/i.test(k)).map((k) => [k, undefined])) as any;
-  await runLines(file, args, { cwd, env: { ...env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }, signal: AbortSignal.any([signal, limit]), onLine: (l) => { if (size < 60000) { lines.push(l); size += l.length; } } }).catch((e) => {
+  await runLines(file, args, { cwd, env: { ...env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" }, noInput: true, signal: AbortSignal.any([signal, limit]), onLine: (l) => { if (size < 60000) { lines.push(l); size += l.length; } } }).catch((e) => {
     failed = limit.aborted ? "It was stopped after two minutes." : signal.aborted ? "It was stopped." : /couldn't start/.test(errText(e)) ? errText(e) : "It ended with an error.";
   });
   return [lines.join("\n") || (failed ? "" : "It finished without printing anything."), failed].filter(Boolean).join("\n\n");
 }
 
 export const workFolder = (chat: string) => dir("work", chat.replace(/\W/g, "") || "scratch");
-export function pythonPath() {
-  const own = path.join(dir("python"), "env", isWin ? "Scripts" : "bin", exe("python"));
-  return fs.existsSync(own) ? own : isWin ? "python" : "python3";
+async function runCommand(command: string, cwd: string, signal: AbortSignal) {
+  if (!isWin) return runCode("bash", ["-c", command], cwd, signal);
+  // A script file keeps quotes and accents intact, which the command line doesn't.
+  const file = path.join(cwd, "_run.ps1");
+  fs.writeFileSync(file, `\ufeff${powershellScript(command)}`);
+  return runCode(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file], cwd, signal);
 }
+export const powershellScript = (command: string) => `$ProgressPreference = 'SilentlyContinue'\r\n[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\r\n$OutputEncoding = [Console]::OutputEncoding\r\n${command}\r\n`;
 
 export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise<string> {
   const need = (k: string) => { if (typeof args?.[k] !== "string" || !args[k].trim()) throw new AppError(`The call is missing "${k}".`); return args[k] as string; };
   if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx.signal));
+  const within = <T,>(level: Level | "web", f: (s: AbortSignal) => Promise<T>) => guarded(level, ctx.signal, f);
   switch (t.name) {
-    case "web_search": return webSearch(need("query"), ctx.signal);
-    case "read_page": {
-      const res = await fetchPublic(need("url"), ctx.signal);
+    case "list_folder": return clip(await within("read", () => files.listFolder(args.path)));
+    case "find_files": return clip(await within("read", (s) => files.findFiles(args.name, args.text, args.path, s)));
+    case "read_file": return clip(await within("read", () => files.readFile(need("path"), args.start, args.lines)), 40000);
+    case "write_file": return within("edit", () => files.writeFile(need("path"), args.content));
+    case "edit_file": return within("edit", () => files.editFile(need("path"), args.find, args.replace, args.all === true));
+    case "create_folder": return within("edit", () => files.createFolder(need("path")));
+    case "move_file": return within("edit", () => files.moveFile(need("from"), need("to")));
+    case "delete_file": return within("edit", () => files.deleteFile(need("path")));
+    case "run_python": return clip(await within("full", async (s) => {
+      ctx.note?.("Getting ready");
+      const python = await scriptPython((l) => ctx.note?.(`Setting up Python for the first time. ${l}`));
+      s.throwIfAborted();
+      ctx.note?.("");
+      const cwd = workFolder(ctx.chat);
+      fs.writeFileSync(path.join(cwd, "_run.py"), need("code"));
+      return runCode(python, ["_run.py"], cwd, s);
+    }));
+    case "run_command": return clip(await within("full", (s) => runCommand(need("command"), workFolder(ctx.chat), s)));
+    case "web_search": return within("web", (s) => webSearch(need("query"), s));
+    case "read_page": return within("web", async (s) => {
+      const res = await fetchPublic(need("url"), s);
       const kind = res.headers.get("content-type") || "";
       const body = await readLimited(res);
       if (/pdf/.test(kind)) { const { extractText } = await import("./knowledge.ts"); return clip(await extractText("page.pdf", body)); }
       if (!/text|json|xml/.test(kind)) throw new AppError(`This is a ${kind || "binary"} file, not a page.`);
       return clip(/html/.test(kind) ? htmlToText(body.toString()) : body.toString());
-    }
+    });
     case "search_documents": {
       const hits = searchDocuments(need("query"), ctx.collections, 6);
       return hits.length ? hits.map((h) => `[${h.name}]\n${h.text}`).join("\n\n---\n\n") : "Nothing in the documents matches.";
     }
-    case "run_python": {
-      const cwd = workFolder(ctx.chat);
-      fs.writeFileSync(path.join(cwd, "_run.py"), need("code"));
-      return clip(await runCode(pythonPath(), ["_run.py"], cwd, ctx.signal));
-    }
-    case "run_command":
-      return clip(await runCode(isWin ? "powershell" : "bash", isWin ? ["-NoProfile", "-NonInteractive", "-Command", need("command")] : ["-c", need("command")], workFolder(ctx.chat), ctx.signal));
   }
   throw new AppError("There is no tool with that name.");
 }

@@ -1,6 +1,7 @@
 import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
+import { AccessButton } from "./access";
 import { Markdown } from "./markdown";
 import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
 
@@ -18,8 +19,6 @@ export function ChatList() {
   </div>;
 }
 
-const toolNames: [string, string][] = [["web_search", "Search the web"], ["read_page", "Read web pages"], ["run_python", "Run Python"], ["run_command", "Run commands"], ["mcp", "Connected tools"]];
-
 function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () => void }) {
   const { status } = useApp();
   const presets = useData<any[]>("presets");
@@ -33,8 +32,7 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
     <header><h2>Chat options</h2><Icon label="Close options" onClick={close}><X size={17} /></Icon></header>
     <Field label="Instructions" help="The model follows these for the whole chat."><textarea rows={4} value={o.system ?? status?.settings.systemPrompt ?? ""} onChange={(e) => set({ ...o, system: e.target.value })} /></Field>
     <Switch label="Think before answering" help="For models that can reason step by step." on={o.thinking !== false} set={(b) => set({ ...o, thinking: b ? undefined : false })} />
-    <fieldset><legend>Tools</legend>{toolNames.map(([k, l]) => <Switch key={k} label={l} on={!!o.tools?.includes(k)} set={() => set({ ...o, tools: flip(k, o.tools) })} />)}<p className="help">Python and commands run on this computer with your permissions. LocAI asks you before each one unless you change that in Settings.</p></fieldset>
-    <fieldset><legend>Documents</legend>{cols.data?.length ? cols.data.map((c) => <Switch key={c.id} label={c.name} on={!!o.collections?.includes(c.id)} set={() => { const collections = flip(c.id, o.collections); set({ ...o, collections, tools: collections.length ? [...new Set([...(o.tools || []), "search_documents"])] : (o.tools || []).filter((t: string) => t !== "search_documents") }); }} />) : <p className="help">Add files on the Documents page to use them here.</p>}</fieldset>
+    <fieldset><legend>Documents</legend>{cols.data?.length ? cols.data.map((c) => <Switch key={c.id} label={c.name} on={!!o.collections?.includes(c.id)} set={() => set({ ...o, collections: flip(c.id, o.collections) })} />) : <p className="help">Add files on the Documents page to use them here.</p>}</fieldset>
     <fieldset><legend>Sampling</legend><div className="grid2">
       <Field label="Temperature"><Num value={s.temperature ?? 0.8} step={0.05} min={0} max={2} set={(v) => sam("temperature", v)} /></Field>
       <Field label="Top P"><Num value={s.top_p ?? 0.95} step={0.05} min={0} max={1} set={(v) => sam("top_p", v)} /></Field>
@@ -51,20 +49,24 @@ function Options({ o, set, close }: { o: any; set: (o: any) => void; close: () =
   </aside>;
 }
 
-function Tool({ p, answer }: { p: any; answer: (id: string, ok: boolean) => void }) {
-  let args: any = {};
+type Answer = (id: string, ok: boolean, rest?: string) => void;
+const names: Record<string, string> = { path: "Path", from: "From", to: "To", name: "Name", text: "Text", find: "Find", replace: "Replace with", content: "Content", url: "Address", query: "Search for", start: "From line", lines: "Lines", all: "Every match" };
+function Tool({ p, answer }: { p: any; answer: Answer }) {
+  let args: any = null;
   try { args = JSON.parse(p.args); } catch { /* Shown as it came. */ }
-  const main = args.code || args.command || args.query || args.url || p.args;
   const state: Record<string, string> = { waiting: "Waiting for you", running: "Running", done: "Done", failed: "Failed", declined: "Declined" };
+  const list = args && typeof args === "object" ? Object.entries(args) : [];
+  const code = args?.code ?? args?.command;
   return <div className={`tool ${p.status}`}>
     <div className="row between"><span className="row"><Wrench size={14} />{p.label}</span><small>{state[p.status]}</small></div>
-    <pre>{main}</pre>
-    {p.status === "waiting" && <div className="row"><span className="grow">Let the model do this on your computer?</span><Button onClick={() => answer(p.id, false)}>Decline</Button><Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
+    {code !== undefined ? <pre>{String(code)}</pre> : !args ? <pre>{p.args}</pre> : list.length > 0 && <dl>{list.map(([k, v]) => <div key={k}><dt>{names[k] || k}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}</dl>}
+    {p.note && p.status !== "done" && <p className="help">{p.note}</p>}
+    {p.status === "waiting" && <div className="row wrap end"><Button onClick={() => answer(p.id, false)}>Decline</Button><Button onClick={() => answer(p.id, true, p.name)} title={`Doesn't ask again for "${p.label}" until this answer ends`}>Allow for this answer</Button><Button kind="main" onClick={() => answer(p.id, true)}>Allow once</Button></div>}
     {p.result && p.status !== "declined" && <details><summary>Result</summary><pre>{p.result}</pre></details>}
   </div>;
 }
 
-const Parts = memo(function Parts({ parts, live, answer }: { parts: any[]; live: boolean; answer: (id: string, ok: boolean) => void }) {
+const Parts = memo(function Parts({ parts, live, answer }: { parts: any[]; live: boolean; answer: Answer }) {
   return <>{parts.map((p, i) => {
     if (p.type === "text") return <Markdown key={i} text={p.text} />;
     if (p.type === "reasoning") return <details key={i} className="think" open={live && i === parts.length - 1}><summary><Brain size={14} />{p.ms ? `Thought for ${Math.max(1, Math.round(p.ms / 1000))} s` : "Thinking"}</summary><div>{p.text}</div></details>;
@@ -180,7 +182,7 @@ export function ChatPage() {
   latest.current = { chat, run, kids };
   const on = useMemo(() => ({
     loading,
-    answer: (call2: string, ok: boolean) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok }).catch((e) => toast(e.message, true)),
+    answer: (call2: string, ok: boolean, rest?: string) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest }).catch((e) => toast(e.message, true)),
     retry: (m: any) => void post2(latest.current.chat.id, { retry: m.id }).catch((e) => toast(e.message, true)),
     resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent }).catch((e) => toast(e.message, true)),
     show: (m: any) => { let leaf = m; for (let k; (k = latest.current.kids.get(leaf.id)); ) leaf = k.at(-1); setChat((c: any) => ({ ...c, leaf: leaf.id })); void patch(`chats/${latest.current.chat.id}`, { leaf: leaf.id }); },
@@ -192,21 +194,20 @@ export function ChatPage() {
   useEffect(() => { stick.current = true; }, [arg, run]);
 
   const attach = async (list: Iterable<File>) => { for (const f of list) { if (f.size > 20e6) { toast(`${f.name} is larger than 20 MB.`, true); continue; } const data = await base64(f); setFiles((x) => [...x, { name: f.name, type: f.type, data, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${data}` : undefined }]); } };
-  const noEngine = status && !status.engine && !model.startsWith("provider:");
-  const tools = (options.tools || []).length;
+  const noEngine = status && !status.engine;
   return <main className={`chat ${panel ? "with-panel" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
     <header className="top"><ModelPicker value={model} set={setModel} /><span className="grow" />
       {chat && path.length > 0 && <Popover align="right" button={(o) => <Icon label="Save chat to a file" onClick={o}><Download size={17} /></Icon>}>{(close) => <>{[["md", "Markdown"], ["json", "JSON"]].map(([k, l]) => <Button kind="quiet" key={k} onClick={() => { close(); void act(async () => saveFile(`${chat.title.replace(/[^\w ]/g, "").trim() || "chat"}.${k}`, (await get(`chats/${chat.id}/export?format=${k}`)).text)); }}>{l}</Button>)}</>}</Popover>}
       <Icon label="Chat options" aria-pressed={panel} onClick={() => setPanel(!panel)}><SlidersHorizontal size={17} /></Icon></header>
     <div className="scroll" ref={box} onScroll={(e) => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60; }}>
       {path.length ? <div className="thread">{path.map((m) => <Msg key={m.id} m={m} sibs={kids.get(`${m.parent}`) || []} live={!!run && m.id === chat.leaf} on={on} />)}</div>
-        : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : model.startsWith("provider:") ? "This model runs on an outside service, so your messages leave this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
+        : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
     </div>
     <form className="composer" onSubmit={(e) => { e.preventDefault(); if (!run) void send(); }}>
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
       <textarea rows={1} aria-label="Message" placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
-        <button type="button" className="link" onClick={() => setPanel(true)}>{tools ? `${tools} ${tools === 1 ? "tool" : "tools"} on` : "Tools off"}</button><span className="grow" />
+        <AccessButton /><span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
     {panel && <Options o={options} set={setOptions} close={() => setPanel(false)} />}

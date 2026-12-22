@@ -6,6 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+export const VERSION = "0.2.0";
+
 export class AppError extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -35,10 +37,13 @@ export interface Settings {
   cacheType: "f16" | "q8_0" | "q4_0";
   threads: number;
   extraArgs: string;
-  lanEnabled: boolean;
-  lanPort: number;
+  modelFiles: string[];
+  access: "off" | "read" | "edit" | "full";
+  accessFolders: string[];
+  accessAsk: "changes" | "commands" | "never";
+  webAccess: boolean;
+  mcpAsk: boolean;
   searchUrl: string;
-  toolPolicy: Record<string, "allow" | "ask" | "off">;
   systemPrompt: string;
   theme: "system" | "light" | "dark";
   hfEndpoint: string;
@@ -54,10 +59,13 @@ const defaults: Settings = {
   cacheType: "f16",
   threads: 0,
   extraArgs: "",
-  lanEnabled: false,
-  lanPort: 8790,
+  modelFiles: [],
+  access: "off",
+  accessFolders: [],
+  accessAsk: "changes",
+  webAccess: false,
+  mcpAsk: true,
   searchUrl: "",
-  toolPolicy: { web_search: "allow", read_page: "allow", search_documents: "allow", run_python: "ask", run_command: "ask", mcp: "ask" },
   systemPrompt: "",
   theme: "system",
   hfEndpoint: process.env.HF_ENDPOINT || "https://huggingface.co",
@@ -98,7 +106,6 @@ export function openCore(folder: string, c?: Cipher) {
       role TEXT NOT NULL, parts TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', created INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat);
     CREATE TABLE IF NOT EXISTS presets(id TEXT PRIMARY KEY, name TEXT NOT NULL, options TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS providers(id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]');
     CREATE TABLE IF NOT EXISTS mcp(id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS documents(
@@ -114,9 +121,11 @@ export function openCore(folder: string, c?: Cipher) {
     CREATE INDEX IF NOT EXISTS metrics_job ON metrics(job, step);
     CREATE TABLE IF NOT EXISTS downloads(id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS gguf_cache(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, info TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS requests(
-      id INTEGER PRIMARY KEY, at INTEGER NOT NULL, path TEXT NOT NULL, model TEXT, status INTEGER NOT NULL,
-      ms INTEGER NOT NULL, input INTEGER, output INTEGER, source TEXT);
+    CREATE TABLE IF NOT EXISTS access_log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, chat TEXT NOT NULL, label TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL);
+    -- Version 0.1 could use cloud models and serve other apps. Nothing of that is kept, including saved keys.
+    DROP TABLE IF EXISTS providers; DROP TABLE IF EXISTS requests;
+    DELETE FROM secrets WHERE key LIKE 'provider:%'; DELETE FROM kv WHERE key='apiKeys';
+    UPDATE chats SET model=NULL WHERE model LIKE 'provider:%';
     UPDATE jobs SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('running','queued','stopping');
   `);
 }
@@ -130,7 +139,7 @@ export const kvSet = (key: string, value: unknown) =>
 
 export const settings = (): Settings => {
   const saved = kvGet<Partial<Settings>>("settings", {});
-  return { ...defaults, ...saved, toolPolicy: { ...defaults.toolPolicy, ...saved.toolPolicy } };
+  return Object.fromEntries(Object.entries(defaults).map(([k, v]) => [k, (saved as any)[k] ?? v])) as unknown as Settings;
 };
 export function saveSettings(patch: Partial<Settings>) {
   const clean: Record<string, unknown> = { ...kvGet("settings", {}) };

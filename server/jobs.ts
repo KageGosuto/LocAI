@@ -59,7 +59,7 @@ export function killTree(c: ChildProcess) {
 export const killAll = () => [...children].forEach(killTree);
 
 /** Runs a program, sending each output line to onLine. Rejects with the last lines when it fails. */
-export function runLines(file: string, args: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv; onLine?: (l: string) => void; jobId?: string; signal?: AbortSignal }) {
+export function runLines(file: string, args: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv; onLine?: (l: string) => void; jobId?: string; signal?: AbortSignal; noInput?: boolean }) {
   return new Promise<void>((ok, bad) => {
     const c = track(spawn(file, args, { cwd: o.cwd, env: { ...process.env, ...o.env }, windowsHide: true, detached: !isWin, stdio: ["pipe", "pipe", "pipe"] }));
     if (o.jobId) childOf.set(o.jobId, c);
@@ -76,6 +76,7 @@ export function runLines(file: string, args: string[], o: { cwd?: string; env?: 
     };
     feed(c.stdout!); feed(c.stderr!);
     c.stdin!.on("error", () => {});
+    if (o.noInput) c.stdin!.end();
     const stop = () => killTree(c);
     o.signal?.addEventListener("abort", stop, { once: true });
     c.once("error", (e) => bad(new AppError(`${file} couldn't start. ${e.message}`)));

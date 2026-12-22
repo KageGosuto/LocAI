@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as chat from "./chat.ts";
-import { AppError, bus, dataDir, db, newId, saveSettings, secretGet, secretSet, settings } from "./core.ts";
+import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
 import * as data from "./datasets.ts";
 import * as dl from "./downloads.ts";
 import { engineInfo, installEngine, loadModel, publicLoaded, unloadModel } from "./engine.ts";
@@ -12,18 +12,16 @@ import { hf, downloadModel, downloadWeights, modelVersions, searchModels } from 
 import { Router, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as docs from "./knowledge.ts";
-import { deleteProvider, modelSees, providers, saveProvider } from "./llm.ts";
+import { modelSees } from "./llm.ts";
 import { deleteMcp, mcpList, saveMcp } from "./mcp.ts";
 import { deleteModel, forgetModels, localModels } from "./models.ts";
-import { apiKeys, applyLan, createKey, deleteKey, lanProblem, recentRequests } from "./openai.ts";
+import { accessLog, applySettings, clearAccessLog } from "./access.ts";
+import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
-import os from "node:os";
 
 export const router = new Router();
-let port = 0;
-export const setPort = (p: number) => { port = p; };
 
 const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: unknown[]) => {
   const s = sse(c.res);
@@ -37,17 +35,15 @@ const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: u
 router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => ({
-    version: "0.1.0", engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), port, lanProblem, addresses: Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === "IPv4" && !i.internal).map((i) => i!.address), dataDir,
+    version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
+    hasHfToken: !!secretGet("hf"), dataDir,
   }))
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();
     if (b.modelFolders) for (const f of b.modelFolders) if (!path.isAbsolute(String(f)) || !fs.existsSync(f)) throw new AppError(`The folder "${f}" doesn't exist.`);
     if (b.hfEndpoint !== undefined && !/^https?:\/\/[^/]+$/.test(b.hfEndpoint)) throw new AppError("The Hugging Face address should look like https://huggingface.co.");
-    if (b.lanPort !== undefined && !(Number.isInteger(b.lanPort) && b.lanPort > 1023 && b.lanPort < 65536)) throw new AppError("Choose a port between 1024 and 65535.");
-    const s = saveSettings(b);
-    if ("modelFolders" in b || "searchOtherApps" in b) forgetModels();
-    if ("lanEnabled" in b || "lanPort" in b) await applyLan();
+    const s = applySettings(b);
+    if ("modelFolders" in b || "modelFiles" in b || "searchOtherApps" in b) forgetModels();
     return s;
   })
   .on("PUT /api/hf-token", async (c) => {
@@ -65,6 +61,12 @@ router
   .on("GET /api/hub/models", (c) => searchModels(c.query.get("q") || "", c.query.get("kind") === "train" ? "train" : "gguf", c.query.get("sort") || ""))
   .on("GET /api/hub/versions", async (c) => { const { groups, ...v } = await modelVersions(c.query.get("repo") || ""); return v; })
   .on("POST /api/hub/download", async (c) => { const b = await c.json(); return b.weights ? downloadWeights(b.repo) : downloadModel(b.repo, b.key); })
+  .on("GET /api/github/search", (c) => sources.searchGithub(c.query.get("q") || ""))
+  .on("GET /api/github/files", async (c) => { const { groups, ...v } = await sources.githubFiles(c.query.get("repo") || ""); return v; })
+  .on("POST /api/github/download", async (c) => { const b = await c.json(); return sources.downloadGithub(b.repo, b.key); })
+  .on("POST /api/ollama/download", async (c) => sources.downloadOllama((await c.json()).name))
+  .on("POST /api/models/link", async (c) => sources.openLink((await c.json()).url))
+  .on("POST /api/models/file", async (c) => sources.addModelFile((await c.json()).path))
   .on("GET /api/downloads", () => dl.listDownloads())
   .on("POST /api/downloads/:id/pause", (c) => dl.pauseDownload(c.params.id))
   .on("POST /api/downloads/:id/resume", (c) => dl.resumeDownload(c.params.id))
@@ -86,21 +88,16 @@ router
     r.bus.once("end", s.end);
   })
   .on("POST /api/runs/:id/stop", (c) => chat.getRun(c.params.id).ctl.abort())
-  .on("POST /api/runs/:id/approve", async (c) => { const b = await c.json(); chat.approve(c.params.id, b.call, !!b.ok); })
+  .on("POST /api/runs/:id/approve", async (c) => { const b = await c.json(); chat.approve(c.params.id, b.call, !!b.ok, b.rest); })
   .on("GET /api/presets", () => (db.prepare("SELECT * FROM presets ORDER BY name").all() as any[]).map((p) => ({ ...p, options: JSON.parse(p.options) })))
   .on("POST /api/presets", async (c) => { const b = await c.json(); if (!b.name?.trim()) throw new AppError("Give the preset a name."); const id = newId(); db.prepare("INSERT INTO presets VALUES(?,?,?)").run(id, b.name.trim(), JSON.stringify(b.options || {})); return { id }; })
   .on("DELETE /api/presets/:id", (c) => void db.prepare("DELETE FROM presets WHERE id=?").run(c.params.id))
-  // Connections
-  .on("GET /api/providers", () => providers())
-  .on("POST /api/providers", async (c) => saveProvider(await c.json()))
-  .on("DELETE /api/providers/:id", (c) => deleteProvider(c.params.id))
+  // Access and tools
+  .on("GET /api/access/log", () => accessLog())
+  .on("DELETE /api/access/log", () => clearAccessLog())
   .on("GET /api/mcp", () => mcpList())
   .on("POST /api/mcp", async (c) => saveMcp(await c.json()))
   .on("DELETE /api/mcp/:id", (c) => deleteMcp(c.params.id))
-  .on("GET /api/keys", () => apiKeys())
-  .on("POST /api/keys", async (c) => createKey((await c.json()).name))
-  .on("DELETE /api/keys/:id", (c) => deleteKey(c.params.id))
-  .on("GET /api/requests", () => recentRequests())
   // Documents
   .on("GET /api/collections", () => docs.collections())
   .on("POST /api/collections", async (c) => docs.createCollection((await c.json()).name))

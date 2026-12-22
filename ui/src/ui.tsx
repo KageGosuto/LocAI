@@ -59,9 +59,9 @@ export function Dialog({ title, close, children, foot }: { title: string; close:
   useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []);
   return <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onMouseDown={(e) => { if (e.target === ref.current) close(); }}><div className="sheet"><header><h2 id={id}>{title}</h2><Icon label="Close" onClick={close}><X size={18} /></Icon></header><div className="body">{children}</div>{foot && <footer>{foot}</footer>}</div></dialog>;
 }
-export function Confirm({ title, text, action, run, close }: { title: string; text: string; action: string; run: () => Promise<unknown>; close: () => void }) {
+export function Confirm({ title, text, action, run, close, keep = "Keep it" }: { title: string; keep?: string; text: string; action: string; run: () => Promise<unknown>; close: () => void }) {
   const [busy, act] = useAction();
-  return <Dialog title={title} close={close} foot={<><Button onClick={close}>Keep it</Button><Button kind="danger" busy={busy} onClick={() => act(async () => { await run(); close(); })}>{action}</Button></>}><p>{text}</p></Dialog>;
+  return <Dialog title={title} close={close} foot={<><Button onClick={close}>{keep}</Button><Button kind="danger" busy={busy} onClick={() => act(async () => { await run(); close(); })}>{action}</Button></>}><p>{text}</p></Dialog>;
 }
 export function Popover({ button, children, className = "", align = "left" }: { button: (open: () => void, isOpen: boolean) => ReactNode; children: (close: () => void) => ReactNode; className?: string; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
@@ -79,12 +79,10 @@ export function Popover({ button, children, className = "", align = "left" }: { 
 export function ModelPicker({ value, set, compact }: { value: string; set: (ref: string) => void; compact?: boolean }) {
   const { go, status } = useApp();
   const local = useData<any[]>("models", ["models"]);
-  const provs = useData<any[]>("providers", ["providers"]);
   const [q, setQ] = useState("");
   const all = useMemo(() => [
-    ...(local.data || []).filter((m) => m.format === "gguf" && !m.info?.embedding).map((m) => ({ ref: `local:${m.id}`, name: m.name, note: m.problem || `${size2(m.size)}, ${m.source}`, bad: !!m.problem, group: "On this computer" })),
-    ...(provs.data || []).flatMap((p) => p.models.map((m: string) => ({ ref: `provider:${p.id}:${m}`, name: m, note: "", bad: false, group: p.name }))),
-  ], [local.data, provs.data]);
+    ...(local.data || []).filter((m) => m.format === "gguf" && !m.info?.embedding).map((m) => ({ ref: `local:${m.id}`, name: m.name, note: m.problem || `${size2(m.size)}, ${m.source}`, bad: !!m.problem })),
+  ], [local.data]);
   const now = all.find((m) => m.ref === value);
   const hits = all.filter((m) => m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 150);
   const ready = status?.loaded?.some((l: any) => `local:${l.id}` === value && l.status === "ready");
@@ -92,7 +90,7 @@ export function ModelPicker({ value, set, compact }: { value: string; set: (ref:
     {(close) => <>
       <input autoFocus type="search" placeholder="Find a model" aria-label="Find a model" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) { set(hits[0].ref); close(); } }} />
       <div className="list" role="listbox">
-        {hits.map((m, i) => <div key={m.ref}>{m.group !== hits[i - 1]?.group && <div className="group">{m.group}</div>}<button type="button" role="option" aria-selected={m.ref === value} disabled={m.bad} onClick={() => { set(m.ref); close(); }}><span>{m.name}</span><small>{m.note}</small></button></div>)}
+        {hits.map((m) => <button key={m.ref} type="button" role="option" aria-selected={m.ref === value} disabled={m.bad} onClick={() => { set(m.ref); close(); }}><span>{m.name}</span><small>{m.note}</small></button>)}
         {!hits.length && <p className="muted pad">{all.length ? "No model has that name." : "No models yet."}</p>}
       </div>
       <Button kind="quiet" onClick={() => { close(); go("models"); }}>Get more models</Button>

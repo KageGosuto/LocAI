@@ -33,6 +33,7 @@ export function restoreDownloads() {
 }
 export const listDownloads = () => [...live.values()].reverse();
 
+const isGguf = (p: string) => { const b = Buffer.alloc(4), h = fs.openSync(p, "r"); try { fs.readSync(h, b, 0, 4, 0); } finally { fs.closeSync(h); } return b.toString() === "GGUF"; };
 const isHf = (url: string) => new URL(url).host === new URL(settings().hfEndpoint).host;
 
 /** Fetches one file to disk, continuing a partial copy when there is one. */
@@ -48,7 +49,7 @@ export async function fetchFile(f: DownloadFile, folder: string, signal: AbortSi
     const token = isHf(f.url) && secretGet("hf");
     if (token) headers.authorization = `Bearer ${token}`;
     const res = await fetch(f.url, { headers, signal });
-    if (res.status === 401 || res.status === 403) throw new AppError("Hugging Face refused this download. The model may need you to accept its terms and add an access token in Settings.");
+    if (res.status === 401 || res.status === 403) throw new AppError(isHf(f.url) ? "Hugging Face refused this download. The model may need you to accept its terms and add an access token in Settings." : `${new URL(f.url).host} refused this download.`);
     if (!res.ok || !res.body) throw new AppError(`The server answered with error ${res.status} for ${f.name}.`);
     if (have && res.status !== 206) have = 0;
     onBytes(have);
@@ -68,6 +69,7 @@ export async function fetchFile(f: DownloadFile, folder: string, signal: AbortSi
     for await (const c of fs.createReadStream(part, { highWaterMark: 1 << 22 })) { signal.throwIfAborted(); hash.update(c); }
     if (hash.digest("hex") !== f.sha256) { fs.rmSync(part); throw new AppError(`${f.name} was damaged on the way. Download it again.`); }
   }
+  if (/\.gguf$/i.test(f.name) && !isGguf(part)) { fs.rmSync(part); throw new AppError(`${f.name} isn't a GGUF model file. The address may lead to a web page.`); }
   fs.renameSync(part, target);
 }
 

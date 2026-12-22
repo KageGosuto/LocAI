@@ -41,8 +41,11 @@ function label(root: string, file: string, source: string) {
   return rel.length ? rel.slice(0, 2).join("/") : source === "Your folder" ? path.basename(root) : path.basename(file).replace(/\.gguf$/i, "");
 }
 
-function scanFolder(root: string, source: string, owned: boolean, out: Map<string, LocalModel>) {
-  const files = [...walk(root)];
+const siblings = (file: string) => { try { return fs.readdirSync(path.dirname(file)).filter((f) => /^mmproj.*\.gguf$/i.test(f)).map((f) => path.join(path.dirname(file), f)); } catch { return []; } };
+
+function scanFolder(root: string, source: string, owned: boolean, out: Map<string, LocalModel>, only?: string) {
+  // For a single file, the image readers beside it still count.
+  const files = only ? [only, ...siblings(only)] : [...walk(root)];
   const projectors: string[] = [];
   const found: LocalModel[] = [];
   for (const file of files) {
@@ -63,7 +66,7 @@ function scanFolder(root: string, source: string, owned: boolean, out: Map<strin
       try { info = cachedInfo(real, st); } catch (e) { problem = `This file can't be read. ${(e as Error).message}`; }
       if (info?.projector || /^mmproj/i.test(base)) { projectors.push(file); continue; }
       const quant = quantFromName(base) || info?.quant;
-      const folder = label(root, file, source);
+      const folder = only ? base.replace(/(-00001-of-\d{5})?\.gguf$/i, "").replace(new RegExp(`[-._]?${quant || "$^"}$`, "i"), "") : label(root, file, source);
       found.push({ id: idOf(file), name: `${folder}${quant ? ` ${quant}` : ""}`, path: file, size, format: "gguf", source, quant, info, owned, modified: st.mtimeMs, problem });
     } else if (base === "config.json" || base === "adapter_config.json") {
       const folder = path.dirname(file);
@@ -117,6 +120,7 @@ export function localModels(fresh = false): LocalModel[] {
   const out = new Map<string, LocalModel>();
   scanFolder(modelsDir(), "LocAI", true, out);
   for (const f of s.modelFolders) scanFolder(f, "Your folder", false, out);
+  for (const f of s.modelFiles) if (fs.existsSync(f)) scanFolder(path.dirname(f), "Your file", false, out, f);
   if (s.searchOtherApps) {
     const hf = process.env.HF_HUB_CACHE || path.join(process.env.HF_HOME || path.join(home, ".cache", "huggingface"), "hub");
     scanFolder(hf, "Hugging Face cache", false, out);

@@ -3,7 +3,8 @@ import { EventEmitter } from "node:events";
 import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { modelSees, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
-import { availableTools, needsApproval, runTool, type ToolSpec } from "./tools.ts";
+import { describeAccess, logAccess } from "./access.ts";
+import { availableTools, needsApproval, preview, runTool, touchesComputer, type ToolSpec } from "./tools.ts";
 
 export type Part =
   | { type: "text"; text: string }
@@ -11,9 +12,9 @@ export type Part =
   | { type: "image"; url: string; name: string }
   | { type: "file"; name: string; text: string }
   | { type: "sources"; items: { name: string; text: string }[] }
-  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string };
+  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string };
 export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
-export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; tools?: string[]; collections?: string[]; contextSize?: number; gpuLayers?: number }
+export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; collections?: string[]; contextSize?: number; gpuLayers?: number }
 
 const asMessage = (r: any): Message => ({ ...r, parts: JSON.parse(r.parts), meta: JSON.parse(r.meta) });
 const asChat = (r: any) => ({ ...r, pinned: !!r.pinned, options: JSON.parse(r.options) as ChatOptions });
@@ -103,11 +104,11 @@ export function parseArgs(raw: string): any {
   throw new AppError("The model's tool call isn't valid JSON. Send the arguments again as one JSON object.");
 }
 
-export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void> }
+export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void>; allowed: Set<string> }
 const runs = new Map<string, Run>();
 export const getRun = (id: string) => { const r = runs.get(id); if (!r) throw notFound("That answer"); return r; };
 function newRun(chat: string): Run {
-  const run: Run = { id: newId(), chat, events: [], bus: new EventEmitter(), ctl: new AbortController(), done: false, waiting: new Map() };
+  const run: Run = { id: newId(), chat, events: [], bus: new EventEmitter(), ctl: new AbortController(), done: false, waiting: new Map(), allowed: new Set() };
   runs.set(run.id, run);
   return run;
 }
@@ -119,9 +120,11 @@ const emit = (r: Run, e: any) => {
   r.bus.emit("event", e);
 };
 const finish = (r: Run) => { r.done = true; r.bus.emit("end"); setTimeout(() => runs.delete(r.id), 60000); };
-export function approve(id: string, call: string, ok: boolean) {
-  const f = getRun(id).waiting.get(call);
+/** rest names a tool that may keep going without asking until this answer ends. */
+export function approve(id: string, call: string, ok: boolean, rest?: string) {
+  const run = getRun(id), f = run.waiting.get(call);
   if (!f) throw new AppError("That request was already answered.");
+  if (ok && rest) run.allowed.add(rest);
   f(ok);
 }
 export const stopAllRuns = () => runs.forEach((r) => r.ctl.abort());
@@ -175,10 +178,12 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   let output = 0;
   try {
     const vision = modelSees(model);
-    const specs = await availableTools(o.tools || [], !!o.collections?.length);
-    const tools = specs.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-    const system = [o.system ?? settings().systemPrompt, tools.length ? `Today is ${new Date().toDateString()}.` : ""].filter(Boolean).join("\n\n");
+    const sawFiles = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && touchesComputer(p.name)));
     for (let round = 0; round < 25; round++) {
+      // Read again each round, because access can change while an answer is being written.
+      const specs = await availableTools(!!o.collections?.length);
+      const tools = specs.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+      const system = [o.system ?? settings().systemPrompt, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess()].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
         if (part?.type !== type) {
@@ -198,7 +203,8 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       output += res.output || 0;
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
       if (!res.calls.length) break;
-      await Promise.all(res.calls.map((c) => oneCall(run, answer, specs, c, o)));
+      // One at a time, so that a later call can rely on what an earlier one changed.
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles());
       store();
       if (round === 24) answer.meta.error = "The model reached the limit of 25 rounds of tool use.";
     }
@@ -215,27 +221,33 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   }
 }
 
-async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions) {
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, sawFiles: boolean) {
   const t = specs.find((s) => s.name === c.name);
-  const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: c.name, label: t?.label || c.name, args: c.args, status: "running" };
+  const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind };
   const index = answer.parts.push(p) - 1;
   const show = () => emit(run, { type: "part", index, part: { ...p } });
   try {
     if (!t) throw new AppError(`There is no tool called ${c.name}. Available: ${specs.map((s) => s.name).join(", ")}.`);
     const args = parseArgs(c.args);
     p.args = JSON.stringify(args);
-    if (needsApproval(t)) {
+    const detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
+    p.note = preview(t, args);
+    if (needsApproval(t, sawFiles) && !run.allowed.has(t.name)) {
       p.status = "waiting";
       show();
       const ok = await new Promise<boolean>((yes, no) => {
         run.waiting.set(c.id, yes);
         run.ctl.signal.addEventListener("abort", () => no(new Error("Stopped.")), { once: true });
       }).finally(() => run.waiting.delete(c.id));
-      if (!ok) { p.status = "declined"; p.result = "The user declined this call. Don't repeat it. Continue without it or ask what they prefer."; return; }
+      if (!ok) { logAccess(run.chat, t.label, detail, "Declined"); p.status = "declined"; p.result = "The user declined this call. Don't repeat it. Continue without it or ask what they prefer."; return; }
       p.status = "running";
     }
     show();
-    p.result = await runTool(t, args, { chat: run.chat, collections: o.collections || [], signal: run.ctl.signal });
+    const note = p.note;
+    try {
+      p.result = await runTool(t, args, { chat: run.chat, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); } });
+      logAccess(run.chat, t.label, detail, "Done");
+    } catch (e) { logAccess(run.chat, t.label, detail, errText(e)); throw e; } finally { p.note = note; }
     p.status = "done";
   } catch (e) {
     p.status = "failed";

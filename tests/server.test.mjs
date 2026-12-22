@@ -4,12 +4,13 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { startServer } from "../dist-test/testing.mjs";
 import { mockHub } from "./mock-hub.mjs";
-import { mockLlm } from "./mock-llm.mjs";
+import { mockEngine, tinyGguf } from "./mock-llm.mjs";
+import { mockSources } from "./mock-sources.mjs";
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-"));
-let s, base, llm, hub, ref;
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-")));
+const files = path.join(root, "files");
+let s, base, llm, hub, src, ref;
 const H = { cookie: "locai=tok" };
 const api = async (m, p, b) => {
   const raw = b instanceof Buffer;
@@ -32,47 +33,134 @@ before(async () => {
   fs.writeFileSync(path.join(root, "hub/demo/m/model.safetensors"), Buffer.alloc(300000, 7));
   fs.writeFileSync(path.join(root, "hub/demo/m/config.json"), '{"model_type":"llama","max_position_embeddings":2048}');
   hub = await mockHub(path.join(root, "hub"));
-  llm = await mockLlm();
+  src = await mockSources(tinyGguf());
+  Object.assign(process.env, { LOCAI_GITHUB: src.url, LOCAI_GITHUB_RAW: `${src.url}/raw`, LOCAI_GITHUB_LFS: `${src.url}/lfs`, LOCAI_OLLAMA: src.url, LOCAI_PYTHON: process.env.LOCAI_PYTHON || "/usr/bin/python3" });
+  const { startServer, kvSet } = await import("../dist-test/testing.mjs");
   s = await startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" });
   base = `http://127.0.0.1:${s.port}`;
+  llm = mockEngine(path.join(root, "engine"));
+  kvSet("engine", llm.engine);
+  fs.mkdirSync(path.join(files, "sub"), { recursive: true });
+  fs.writeFileSync(path.join(files, "notes.txt"), "first line\nsecond line\n");
+  fs.writeFileSync(path.join(files, "sub/plan.md"), "buy apples");
+  fs.writeFileSync(path.join(root, "outside.txt"), "outside words");
+  fs.symlinkSync(root, path.join(files, "escape"));
+  fs.mkdirSync(path.join(root, "mine")); fs.writeFileSync(path.join(root, "mine/mock.gguf"), tinyGguf());
   await api("PATCH", "/api/settings", { hfEndpoint: hub.url, searchOtherApps: false });
-  const p = await api("POST", "/api/providers", { name: "Mock", url: llm.url, key: "k" });
-  assert.deepEqual(p.models, ["mock-large"]);
-  ref = `provider:${p.id}:mock-large`;
+  await api("POST", "/api/models/file", { path: path.join(root, "mine/mock.gguf") });
+  ref = `local:${(await api("GET", "/api/models"))[0].id}`;
 });
-after(async () => { await s.close(); llm.close(); hub.close(); fs.rmSync(root, { recursive: true, force: true }); setTimeout(() => process.exit(), 200).unref(); });
+after(async () => { await s.close(); hub.close(); src.close(); fs.rmSync(root, { recursive: true, force: true }); setTimeout(() => process.exit(), 200).unref(); });
 
 test("only LocAI's own window gets in", async () => {
   assert.equal(await raw({ path: "/api/status" }), 401);
   assert.equal(await raw({ path: "/api/status", headers: { ...H, host: "evil.example" } }), 403);
   assert.equal(await raw({ path: "/api/status", headers: { ...H, origin: "https://evil.example" } }), 403);
-  assert.equal(await raw({ path: "/v1/models" }), 401);
   assert.equal(await raw({ path: "/open?token=wrong" }), 401);
-  assert.equal(await raw({ path: "/..%2f..%2fpackage.json" }), 404, "nothing outside the interface folder");
-  const { key } = await api("POST", "/api/keys", { name: "t" });
-  assert.equal(await raw({ path: "/v1/models", headers: { authorization: `Bearer ${key}` } }), 200);
+  const page = await fetch(`${base}/..%2f..%2fpackage.json`, { headers: H }).then((r) => r.text());
+  assert.ok(!page.includes("devDependencies"), "nothing outside the interface folder");
+  for (const p of ["/v1/models", "/v1/chat/completions", "/api/providers", "/api/keys"]) { const r = await fetch(base + p, { headers: H }); assert.ok(r.status === 404 || r.headers.get("content-type").includes("html"), `${p} is gone`); }
 });
-test("a tool waits for approval, runs, and feeds its result back", async () => {
-  const c = await api("POST", "/api/chats", { model: ref, options: { tools: ["run_python"] } });
-  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text: "use python" });
+/** Sets the access, sends a message, answers each question with ok, and returns the tool parts. */
+async function use(access, text, ok = true, rest) {
+  await api("PATCH", "/api/settings", { access: "off", accessFolders: [files], accessAsk: "changes", webAccess: false, ...access });
+  const c = await api("POST", "/api/chats", { model: ref });
+  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text });
   let asked = 0;
-  const m = await follow(run, async (e) => { if (e.part?.status === "waiting") { asked++; await api("POST", `/api/runs/${run}/approve`, { call: e.part.id, ok: true }); } });
-  assert.equal(asked, 1);
-  assert.equal(m.parts[0].result, "42");
-  assert.match(m.parts.at(-1).text, /The tool said: 42/);
+  const m = await follow(run, async (e) => { if (e.part?.status === "waiting") { asked++; await api("POST", `/api/runs/${run}/approve`, { call: e.part.id, ok, rest: rest && e.part.name }); } });
+  return Object.assign(m.parts.filter((p) => p.type === "tool"), { asked, message: m });
+}
+const call = (name, args) => `call ${name} ${JSON.stringify(args)}`;
+const offered = () => (llm.seen().at(-1).tools || []).map((t) => t.function.name).sort();
+const look = ["find_files", "list_folder", "read_file"], change = [...look, "create_folder", "delete_file", "edit_file", "move_file", "write_file"].sort();
+
+test("each access level offers its own tools", async () => {
+  const none = await use({}, call("read_file", { path: "notes.txt" }));
+  assert.deepEqual([none[0].status, offered()], ["failed", []]);
+  await use({ access: "read" }, "hello"); assert.deepEqual(offered(), look);
+  await use({ access: "edit" }, "hello"); assert.deepEqual(offered(), change);
+  await use({ access: "full", webAccess: true }, "hello"); assert.deepEqual(offered(), [...change, "read_page", "run_command", "run_python", "web_search"].sort());
+  assert.match(llm.seen().at(-1).messages[0].content, /run programs/);
 });
-test("a declined tool never runs", async () => {
-  const c = await api("POST", "/api/chats", { model: ref, options: { tools: ["run_python"] } });
-  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text: "use python" });
-  const m = await follow(run, async (e) => { if (e.part?.status === "waiting") await api("POST", `/api/runs/${run}/approve`, { call: e.part.id, ok: false }); });
-  assert.equal(m.parts[0].status, "declined");
-  assert.match(m.parts.at(-1).text, /declined/);
+test("reading works and never asks", async () => {
+  const p = await use({ access: "read" }, [call("list_folder", {}), call("read_file", { path: "notes.txt" }), call("find_files", { text: "APPLES" }), call("find_files", { name: "*.txt" })].join("\n"));
+  assert.equal(p.asked, 0);
+  assert.deepEqual(p.map((x) => x.status), ["done", "done", "done", "done"]);
+  assert.match(p[0].result, /sub\//); assert.match(p[1].result, /second line/); assert.match(p[2].result, /plan\.md, line 1/); assert.ok(!p[3].result.includes("outside"));
+});
+test("nothing outside the chosen folders opens", async () => {
+  fs.mkdirSync(path.join(files, ".ssh"), { recursive: true }); fs.writeFileSync(path.join(files, ".ssh/id"), "key words");
+  const paths = [path.join(root, "outside.txt"), "../outside.txt", "escape/outside.txt", "escape/data/locai.db", ".ssh/id", "/etc/passwd", "~/.bashrc"];
+  const p = await use({ access: "edit", accessAsk: "never" }, [...paths.map((x) => call("read_file", { path: x })), ...paths.map((x) => call("write_file", { path: x, content: "x" })), call("move_file", { from: "notes.txt", to: "../stolen.txt" }), call("delete_file", { path: "." }), call("write_file", { path: ".bashrc", content: "x" }), call("find_files", { text: "key words" })].join("\n"));
+  for (const x of p.slice(0, -1)) assert.equal(x.status, "failed", x.args);
+  assert.match(p.at(-1).result, /Nothing matches/);
+  assert.equal(fs.readFileSync(path.join(root, "outside.txt"), "utf8"), "outside words");
+  // The whole-computer level opens other files, but not keys or LocAI's own data.
+  const f = await use({ access: "full" }, [call("read_file", { path: path.join(root, "outside.txt") }), call("read_file", { path: ".ssh/id" }), call("read_file", { path: path.join(root, "data/locai.db") })].join("\n"));
+  assert.deepEqual(f.map((x) => x.status), ["done", "failed", "failed"]);
+});
+test("changes ask first and then happen", async () => {
+  const p = await use({ access: "edit" }, [call("create_folder", { path: "new" }), call("write_file", { path: "new/a.txt", content: "one two two" }), call("edit_file", { path: "new/a.txt", find: "one", replace: "1" }), call("move_file", { from: "new/a.txt", to: "new/b.txt" }), call("delete_file", { path: "sub/plan.md" })].join("\n"));
+  assert.equal(p.asked, 5);
+  assert.deepEqual(p.map((x) => x.status), Array(5).fill("done"), JSON.stringify(p.map((x) => x.result)));
+  assert.equal(fs.readFileSync(path.join(files, "new/b.txt"), "utf8"), "1 two two");
+  assert.ok(!fs.existsSync(path.join(files, "sub/plan.md")));
+  assert.ok((await api("GET", "/api/access/log")).some((l) => l.label === "Delete" && l.outcome === "Done"));
+});
+test("a declined change doesn't happen", async () => {
+  const p = await use({ access: "edit" }, call("write_file", { path: "notes.txt", content: "gone" }), false);
+  assert.equal(p[0].status, "declined"); assert.match(p.message.parts.at(-1).text, /declined/);
+  assert.match(fs.readFileSync(path.join(files, "notes.txt"), "utf8"), /first line/);
+});
+test("the questions follow the setting", async () => {
+  const w = (n) => call("write_file", { path: `n${n}.txt`, content: "x" }), d = (n) => call("delete_file", { path: `n${n}.txt` });
+  assert.equal((await use({ access: "edit", accessAsk: "commands" }, [w(1), w(2), d(1), d(2)].join("\n"))).asked, 2);
+  assert.equal((await use({ access: "edit", accessAsk: "never" }, [w(1), d(1)].join("\n"))).asked, 0);
+  assert.equal((await use({ access: "edit" }, [w(1), w(2), d(1)].join("\n"), true, true)).asked, 2, "one yes covers the same tool for this answer");
+});
+test("programs run only with whole computer access", async () => {
+  const text = [call("run_python", {}).replace("{}", '{"code": "print(6*7)",}'), call("run_command", { command: "echo $((40+2)); echo ${MY_TOKEN:-none}" })].join("\n");
+  process.env.MY_TOKEN = "secret";
+  const no = await use({ access: "edit" }, text);
+  assert.deepEqual(no.map((x) => x.status), ["failed", "failed"]);
+  const p = await use({ access: "full" }, text);
+  assert.equal(p.asked, 2); assert.deepEqual(p.map((x) => x.result), ["42", "42\nnone"]);
+});
+test("lowering the level stops what is running", async () => {
+  await api("PATCH", "/api/settings", { access: "full", accessAsk: "never" });
+  const c = await api("POST", "/api/chats", { model: ref });
+  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text: call("run_command", { command: "sleep 30" }) });
+  const began = Date.now();
+  let off = false;
+  const m = await follow(run, async (e) => { if (e.part?.status === "running" && !off) { off = true; setTimeout(() => void api("PATCH", "/api/settings", { access: "off" }), 200); } });
+  assert.match(m.parts[0].result, /turned this access off/); assert.ok(Date.now() - began < 8000);
 });
 test("pages on this computer's network can't be read", async () => {
-  const c = await api("POST", "/api/chats", { model: ref, options: { tools: ["read_page"] } });
-  const m = await follow((await api("POST", `/api/chats/${c.id}/send`, { text: "private page" })).run);
-  assert.equal(m.parts[0].status, "failed");
-  assert.match(m.parts[0].result, /blocked/);
+  const p = await use({ webAccess: true }, call("read_page", { url: "http://169.254.169.254/latest" }));
+  assert.equal(p[0].status, "failed"); assert.match(p[0].result, /blocked/);
+  assert.equal((await use({ access: "read", webAccess: true }, [call("read_file", { path: "notes.txt" }), call("read_page", { url: "http://127.0.0.1/?q=first" })].join("\n"))).asked, 1, "asks once the chat has seen files");
+});
+test("a secret folder can't be chosen", async () => {
+  await assert.rejects(api("PATCH", "/api/settings", { accessFolders: [path.join(files, ".ssh")] }), /passwords or keys/);
+  await assert.rejects(api("PATCH", "/api/settings", { accessFolders: [path.join(root, "data")] }), /belongs to LocAI/);
+  await assert.rejects(api("PATCH", "/api/settings", { access: "everything" }), /access level/);
+});
+test("models come from GitHub, Ollama, links and files", async () => {
+  assert.equal((await api("GET", "/api/github/search?q=small"))[0].id, "ann/models");
+  const v = await api("GET", "/api/github/files?repo=https://github.com/ann/models");
+  assert.deepEqual(v.versions.map((x) => [x.from, x.quant]), [["Release v1", "Q4_K_M"], ["Repository files", "Q8_0"]]);
+  for (const x of v.versions) await api("POST", "/api/github/download", { repo: v.repo, key: x.key });
+  await api("POST", "/api/ollama/download", { name: "ollama run mini:1b" });
+  await assert.rejects(api("POST", "/api/ollama/download", { name: "nothere:1b" }), /no model called/);
+  await api("POST", "/api/models/link", { url: `${src.url}/direct.gguf` });
+  assert.deepEqual(await api("POST", "/api/models/link", { url: "https://huggingface.co/a/b/tree/main" }), { site: "huggingface", repo: "a/b" });
+  const all = await until(async () => { const d = await api("GET", "/api/downloads"); return d.length && d.every((x) => x.status !== "running") && d; });
+  assert.deepEqual(all.map((d) => d.error || d.status), ["done", "done", "done", "done"]);
+  const names = (await api("GET", "/api/models?fresh")).filter((m) => m.format === "gguf").map((m) => m.path);
+  assert.equal(names.length, 5);
+  await api("POST", "/api/models/link", { url: `${src.url}/page.gguf` });
+  assert.match((await until(async () => { const d = (await api("GET", "/api/downloads")).find((x) => x.title === "page"); return d?.status === "failed" && d; })).error, /./);
+  await assert.rejects(api("POST", "/api/models/file", { path: path.join(files, "notes.txt") }), /GGUF/);
 });
 test("answers can be stopped, retried and edited into branches", async () => {
   const c = await api("POST", "/api/chats", { model: ref });
@@ -97,7 +185,7 @@ test("attached documents reach the model", async () => {
   await api("POST", `/api/collections/${col.id}/documents?name=a.md`, Buffer.from("The boiler pressure should stay near 1.5 bar.\n\nThe garden gate code changes monthly."));
   const c = await api("POST", "/api/chats", { model: ref, options: { collections: [col.id] } });
   await follow((await api("POST", `/api/chats/${c.id}/send`, { text: "What boiler pressure is right?", attachments: [{ name: "x.txt", type: "text/plain", data: Buffer.from("attached words").toString("base64") }] })).run);
-  const sent = llm.seen.at(-1).messages.at(-1).content;
+  const sent = llm.seen().at(-1).messages.at(-1).content;
   assert.match(sent, /1\.5 bar/); assert.match(sent, /attached words/);
 });
 test("recipes write datasets and drop weak rows", async () => {
@@ -116,7 +204,7 @@ test("downloads continue a partial file and reject a damaged one", async () => {
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, "model.safetensors.part"), Buffer.alloc(100000, 7));
   await api("POST", "/api/hub/download", { repo: "demo/m", weights: true });
-  const one = async () => { const d = (await api("GET", "/api/downloads"))[0]; return d.status !== "running" && d; };
+  const one = async () => { const d = (await api("GET", "/api/downloads")).find((x) => x.title === "demo/m"); return d.status !== "running" && d; };
   assert.equal((await until(one)).status, "done");
   const m = (await api("GET", "/api/models?fresh")).find((x) => x.name === "demo/m");
   assert.equal(m.info.context, 2048);
@@ -133,17 +221,7 @@ test("MCP servers add tools", async () => {
   const [m] = await api("GET", "/api/mcp");
   assert.deepEqual(m.tools, ["ping"], m.error);
   assert.ok(!JSON.stringify(m).includes("hello"), "secrets stay on the server");
-});
-test("a provider's key doesn't follow it to a new address", async () => {
-  const [p] = await api("GET", "/api/providers");
-  assert.equal(p.hasKey, true);
-  await assert.rejects(api("POST", "/api/providers", { id: p.id, name: "Mock", url: "http://127.0.0.1:1/v1" }), /API key again/);
-});
-test("the network listener serves the public API only", async () => {
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  await api("PATCH", "/api/settings", { lanEnabled: true, lanPort: port });
-  assert.equal((await fetch(`http://127.0.0.1:${port}/api/status`, { headers: H })).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/models`)).status, 401);
-  await api("PATCH", "/api/settings", { lanEnabled: false });
-  await assert.rejects(fetch(`http://127.0.0.1:${port}/v1/models`));
+  await assert.rejects(api("POST", "/api/mcp", { name: "Far", type: "url", target: "https://example.com/mcp" }), /on this computer/);
+  const p = await use({}, call("Pinger__ping", {}));
+  assert.equal(p.asked, 1); assert.equal(p[0].status, "done", p[0].result);
 });

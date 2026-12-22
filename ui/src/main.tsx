@@ -1,7 +1,7 @@
 import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./style.css";
-import { Boxes, Columns2, FileText, GraduationCap, ListTree, MessageSquare, PackageOpen, Plug, Power, Settings, Table2 } from "lucide-react";
+import { Boxes, Columns2, FileText, GraduationCap, ListTree, MessageSquare, PackageOpen, Power, Settings, ShieldCheck, Table2 } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
@@ -14,13 +14,13 @@ import { DatasetsPage } from "./datasets";
 import { RecipesPage } from "./recipes";
 import { TrainPage } from "./train";
 import { ExportPage } from "./export";
-import { ApiPage } from "./apipage";
+import { AccessPage } from "./access";
 import { SettingsPage } from "./settings";
 
 const pages: [string, string, any, any][] = [
   ["chat", "Chat", MessageSquare, ChatPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
   ["documents", "Documents", FileText, DocumentsPage], ["datasets", "Datasets", Table2, DatasetsPage], ["recipes", "Recipes", ListTree, RecipesPage],
-  ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["api", "API", Plug, ApiPage], ["settings", "Settings", Settings, SettingsPage],
+  ["train", "Train", GraduationCap, TrainPage], ["export", "Export", PackageOpen, ExportPage], ["access", "Access", ShieldCheck, AccessPage], ["settings", "Settings", Settings, SettingsPage],
 ];
 
 /** The memory strip: what is taking up this computer right now, one block for each loaded model. */

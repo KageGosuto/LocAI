@@ -1,9 +1,9 @@
 {
   "name": "locai",
   "productName": "LocAI",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run, compare and fine-tune language models on your own computer",
-  "author": "KingGosuto",
+  "author": "Shaun Rustage",
   "private": true,
   "type": "module",
   "main": "dist/main.cjs",
@@ -49,11 +49,11 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "build": {
     "appId": "app.locai.desktop",
     "productName": "LocAI",
-    "copyright": "LocAI",
+    "copyright": "Copyright (c) 2026 Shaun Rustage",
     "directories": {
       "output": "release",
       "buildResources": "electron"
@@ -76,6 +76,10 @@
       {
         "from": "docs/THIRD_PARTY.md",
         "to": "THIRD_PARTY.md"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE-LocAI.txt"
       }
     ],
     "win": {
@@ -90,5 +94,10 @@
       ],
       "category": "Development"
     }
+  },
+  "homepage": "https://github.com/KageGosuto/LocAI",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KageGosuto/LocAI.git"
   }
 }

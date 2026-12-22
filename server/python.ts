@@ -41,6 +41,22 @@ async function ensureUv(log: (l: string) => void) {
   return target;
 }
 
+let light: Promise<string> | null = null;
+/** A small Python for the model's own scripts. It uses the training one when that exists. */
+export function scriptPython(log: (l: string) => void = () => {}) {
+  if (process.env.LOCAI_PYTHON || pythonReady()) return Promise.resolve(envPython());
+  const folder = path.join(dir("python"), "scripts-env"), file = path.join(folder, isWin ? "Scripts" : "bin", exe("python"));
+  if (fs.existsSync(file) && kvGet("scriptPython", false)) return Promise.resolve(file);
+  light ??= (async () => {
+    const uv = await ensureUv(log);
+    fs.rmSync(folder, { recursive: true, force: true });
+    await runLines(uv, ["venv", "--no-config", "--python", "3.12", "--managed-python", folder], { env: { UV_CACHE_DIR: dir("python", "cache"), UV_PYTHON_INSTALL_DIR: dir("python", "runtime") }, onLine: log });
+    kvSet("scriptPython", true);
+    return file;
+  })().catch((e) => { throw new AppError(`Python couldn't be set up. ${errText(e)}`); }).finally(() => { light = null; });
+  return light;
+}
+
 let busy = false;
 export function setupPython() {
   if (busy) throw new AppError("Training is already being set up.");

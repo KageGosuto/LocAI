@@ -48,10 +48,12 @@ else {
       const { startServer } = await import(pathToFileURL(path.join(__dirname, "server.mjs")).href);
       const locked = safeStorage.isEncryptionAvailable();
       server = await startServer({
+        trash: (p: string) => shell.trashItem(p),
         dataDir: process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data"),
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
       ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] }); return r.filePaths[0] || null; });
+      ipcMain.handle("pick-model", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: [{ name: "GGUF models", extensions: ["gguf"] }] }); return r.filePaths[0] || null; });
       ipcMain.handle("show-folder", (_e, p: string) => { if (typeof p === "string" && fs.existsSync(p) && fs.statSync(p).isDirectory()) void shell.openPath(p); });
       open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
