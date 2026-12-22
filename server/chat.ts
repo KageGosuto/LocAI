@@ -23,7 +23,7 @@ import { describeBrowser, pageAddresses, pageHosts, planBrowse, shortenPage, typ
 import { describeScreen, planScreen, screenAsks, screenRests, shortenWindow } from "./screen-tools.ts";
 import { hasScene } from "./scenes.ts";
 import { describeBlender, inBlender, planBlender } from "./blender-tools.ts";
-import { describeScene, sceneOf } from "./scene-tools.ts";
+import { describeScene, sceneOf, wantsScene } from "./scene-tools.ts";
 import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolContext, type ToolSpec, type View } from "./tools.ts";
 
 export type Part =
@@ -407,7 +407,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
       const about = `${host?.about ?? ""}\n${said()}`, scene = sceneOf(run.chat), blender = inBlender(run.chat, about);
-      const specs = [...(host?.tools || []), ...(remembers ? memoryTools().filter((t) => t.hint!.test(about)) : []), ...(await availableTools(!!o.collections?.length)).filter((t) => ((scene || blender) && t.name === "create_3d_model" ? false : t.scene ? !!scene || (!blender && t.hint!.test(about)) : t.program === "blender" ? blender : !t.hint || t.hint.test(about))), ...skill];
+      const specs = [...(host?.tools || []), ...(remembers ? memoryTools().filter((t) => t.hint!.test(about)) : []), ...(await availableTools(!!o.collections?.length)).filter((t) => ((scene || blender || wantsScene.test(about)) && t.name === "create_3d_model" ? false : t.scene ? !!scene || (!blender && t.hint!.test(about)) : t.program === "blender" ? blender : !t.hint || t.hint.test(about))), ...skill];
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
       // The last round has no tools, and neither does the one after a model starts going in circles, so that there is always an answer.

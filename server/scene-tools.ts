@@ -15,15 +15,15 @@ export interface SceneView { id: string; name: string }
 export const sceneOf = (chat: string): string | null => { const s = (db.prepare("SELECT scene FROM chats WHERE id=?").get(chat) as any)?.scene; return hasScene(s) ? s : null; };
 const tie = (chat: string, scene: string) => void db.prepare("UPDATE chats SET scene=? WHERE id=?").run(scene, chat);
 
-const wants = /\b3d[ -]?(scene|world|room|page|level|editor|studio|screen|game)|\b(glb|gltf|low.?poly)\b|\b3d\b[^]{0,80}\bscene\b|\bscene\b[^]{0,80}\b3d\b/i;
+export const wantsScene = /\b3d[ -]?(scene|world|room|page|level|editor|studio|screen|game)|\b(glb|gltf|low.?poly)\b|\b3d\b[^]{0,80}\bscene\b|\bscene\b[^]{0,80}\b3d\b/i;
 const str = (description: string) => ({ type: "string", description }), num = (description: string) => ({ type: "number", description }), three = (description: string) => ({ type: "array", items: { type: "number" }, description });
-const tool = (name: string, label: string, kind: ToolSpec["kind"], description: string, properties: any, required: string[] = []): ToolSpec => ({ name, label, kind, description, scene: true, hint: wants, parameters: { type: "object", properties, required } });
+const tool = (name: string, label: string, kind: ToolSpec["kind"], description: string, properties: any, required: string[] = []): ToolSpec => ({ name, label, kind, description, scene: true, hint: wantsScene, parameters: { type: "object", properties, required } });
 const looks = { color: str("A word such as red or dark green, or a code such as #c8362f"), pattern: { type: "string", enum: [...patterns, "none"], description: "Texture drawn in the color" }, metal: num("0 for no metal, 1 for metal"), rough: num("0 is shiny, 1 is dull"), glow: num("0 for none, 1 or more for a lamp or fire"), clear: num("0 is solid, 0.7 looks like glass") };
 const sizes = { width: num("x size of a box, sheet, ramp or stairs"), depth: num("y size of a box, sheet, ramp or stairs"), height: num("z size"), diameter: num("Width of a round shape"), top: num("Width at the top of a cone, 0 for a point"), wall: num("Wall of a tube, or thickness of a ring"), sides: num("Number of sides. 4 on a cone makes a pyramid"), round: num("Radius of the upright edges of a box") };
 export const sceneTools: ToolSpec[] = [
   tool("scene_look", "Look at the scene", "scene", "List every object in the 3D scene with its place, size and color. Use it before you change things that you didn't just make.", { scene: str("Name of another saved scene to switch to. Leave out for the scene of this chat.") }),
-  tool("scene_add", "Add to the scene", "scene", "Add objects to the 3D scene. x goes right, y goes back, z goes up. An object stands on the point given in at: the middle of its underside. So z is 0 for things on the ground, and a thing on a table 0.75 high has z 0.75. Build bigger things from several objects with clear names, such as Table top and Leg 1.",
-    { objects: { type: "array", description: 'Example, a red ball on a wooden block: [{"name":"Block","shape":"box","width":1,"depth":1,"height":0.5,"at":[0,0,0],"color":"brown","pattern":"wood"},{"name":"Ball","shape":"sphere","diameter":0.4,"at":[0,0,0.5],"color":"red"}]', items: { type: "object", properties: { name: str("What it is"), shape: { type: "string", enum: kinds, description: "tube is hollow, ring is a doughnut, sheet is flat, outline is a flat drawing made thick, lathe is a profile turned around the z axis" }, ...sizes, points: { type: "array", items: { type: "array", items: { type: "number" } }, description: "Corners as [x,y] for outline, or [distance from the middle,z] for lathe" }, at: three("[x,y,z]"), turn: three("Degrees around x, y and z"), ...looks, inside: str("Name of a group or object that it belongs to and moves with"), cut_from: str("Name of an object to cut this shape out of, for holes and doorways") }, required: ["name", "shape"] } } }, ["objects"]),
+  tool("scene_add", "Add to the scene", "scene", "Add objects to the 3D scene. Sizes are in metres unless the scene says otherwise, so a chair is about 0.9 high. x goes right, y goes back, z goes up. An object stands on the point given in at: the middle of its underside. So z is 0 for things on the ground, and a thing on a table 0.75 high has z 0.75. Build bigger things from several objects with clear names, such as Table top and Leg 1.",
+    { objects: { type: "array", description: 'Example, a red ball on a wooden block: [{"name":"Block","shape":"box","width":1,"depth":1,"height":0.5,"at":[0,0,0],"color":"brown","pattern":"wood"},{"name":"Ball","shape":"sphere","diameter":0.4,"at":[0,0,0.5],"color":"red"}]', items: { type: "object", properties: { name: str("What it is"), shape: { type: "string", enum: kinds, description: "tube is hollow, ring is a doughnut, sheet is flat, outline is a flat drawing made thick, lathe is a profile turned around the z axis" }, ...sizes, points: { type: "array", items: { type: "array", items: { type: "number" } }, description: "Corners as [x,y] for outline, or [distance from the middle,z] for lathe" }, at: three("[x,y,z]"), turn: three("Degrees around x, y and z"), ...looks, inside: str("Name of a group or object that it belongs to and moves with"), cut_from: str("Name of an object to cut this shape out of, for holes and doorways. For a round hole use a cylinder; without a height it goes all the way through") }, required: ["name", "shape"] } } }, ["objects"]),
   tool("scene_change", "Change objects", "scene", "Move, turn, resize, recolor, rename or hide objects that are in the 3D scene. Only send what should change.", { objects: { type: "array", description: 'Example: [{"name":"Ball","color":"blue","move":[0,0,1]}]', items: { type: "object", properties: { name: str("Name of the object now"), at: three("New place [x,y,z]"), move: three("How far to move it from where it is, [x,y,z]"), turn: three("New turn in degrees around x, y and z"), times: num("Makes it this many times as large"), size: three("New size [width, depth, height]"), ...sizes, ...looks, rename: str("New name"), hide: { type: "boolean", description: "true hides it, false shows it" } }, required: ["name"] } } }, ["objects"]),
   tool("scene_do", "Arrange objects", "scene", "Delete, copy, group, join or cut whole objects in the 3D scene, or undo the last step.", { action: { type: "string", enum: ["delete", "copy", "group", "ungroup", "join", "cut", "overlap", "mirror", "to_ground", "undo"], description: "cut removes the other objects' shapes from the first one. join makes one shape of all. overlap keeps only what they share. mirror makes a copy on the other side of x = 0" }, names: { type: "array", items: { type: "string" }, description: "Names of the objects. For join, cut and overlap the first one stays" }, move: three("For copy: how far each copy is from the one before, [x,y,z]"), count: num("For copy: how many copies"), new_name: str("For group: its name") }, ["action"]),
   tool("scene_shape", "Shape an object", "scene", "Change the form of one object in the 3D scene.", { name: str("Name of the object"), action: { type: "string", enum: ["extrude", "inset", "bevel", "smooth", "subdivide", "thicken", "open", "color"], description: "extrude pulls a side out, or pushes it in with a number below 0. inset makes a smaller face inside a side, ready to extrude. bevel cuts or rounds edges. smooth rounds the whole object. subdivide adds detail. thicken hollows it out and leaves walls. open removes a side. color gives one side its own color" }, side: { type: "string", enum: [...Object.keys(sides), "all"], description: "Which side. front looks toward you" }, amount: num("How far, or how thick"), steps: num("For bevel: 1 is a flat cut, 4 is round. For smooth: how often, 1 to 3"), color: looks.color }, ["name", "action"]),
@@ -58,26 +58,35 @@ function named(d: Doc, name: unknown): Thing {
   throw new AppError(`${near.length ? `Several objects fit "${name}"` : `There is no object called "${name}"`}. ${d.things.length ? `Use one of these names: ${which.slice(0, 40).map((t) => t.name).join(", ")}.` : "The scene is empty."}`);
 }
 const shapeWords: Record<string, Kind> = { ...alike, wedge: "ramp", slope: "ramp", plane: "sheet", floor: "sheet", ground: "sheet", quad: "sheet", stair: "stairs", steps: "stairs", pill: "capsule", egg: "sphere" };
+const metres = { m: 1, cm: 0.01, mm: 0.001 };
+/** A number, or one with a unit such as 80 cm, in the unit of the scene. */
+const measure = (v: unknown, unit: Doc["unit"]) => { const [, n, u] = String(v).trim().match(/^(.*?)\s*(mm|cm|m)?$/i)!; return n.trim() ? Number(n) * (u ? metres[u.toLowerCase() as "m"] / metres[unit] : 1) : NaN; };
 /** The shape in what a model sent, with the usual slips put right. */
-export function readObject(x: any, i: number) {
+export function readObject(x: any, i: number, unit: Doc["unit"] = "m") {
   if (!x || typeof x !== "object") throw new AppError(`Object ${i + 1} has to be written like {"name":"Block","shape":"box"}.`);
-  const word = String(x.shape ?? x.type ?? x.kind ?? "").toLowerCase().trim(), kind = (kinds as readonly string[]).includes(word) ? (word as Kind) : shapeWords[word], here = `Object ${i + 1} (${x.name || word || "no name"})`;
+  const said = String(x.shape ?? x.type ?? x.kind ?? "").toLowerCase().trim();
+  // A ring to cut with is nearly always meant as a round hole.
+  const word = x.cut_from && (said === "ring" || said === "hole") && x.wall === undefined ? "cylinder" : said, kind = (kinds as readonly string[]).includes(word) ? (word as Kind) : shapeWords[word], here = `Object ${i + 1} (${x.name || word || "no name"})`;
   if (!kind) throw new AppError(`${here}: use one of these shapes: ${kinds.join(", ")}.`);
-  const s: any = { kind }, size = Array.isArray(x.size) ? x.size.map(Number) : x.size !== undefined && Number.isFinite(Number(x.size)) ? [Number(x.size), Number(x.size), Number(x.size)] : [], read = (...n: string[]) => { for (const k of n) if (x[k] !== undefined && x[k] !== null && x[k] !== "") return Number(String(x[k]).replace(/\s*(m|cm|mm)$/, "")); };
+  const s: any = { kind }, size = Array.isArray(x.size) ? x.size.map((v: unknown) => measure(v, unit)) : x.size !== undefined && Number.isFinite(measure(x.size, unit)) ? Array(3).fill(measure(x.size, unit)) : [], read = (...n: string[]) => { for (const k of n) if (x[k] !== undefined && x[k] !== null && x[k] !== "") return measure(x[k], unit); };
   if (word === "pyramid") s.sides = 4;
   const r = read("radius", "r"), wide = read("diameter", "d") ?? (r !== undefined ? r * 2 : undefined) ?? (["box", "sheet", "ramp", "stairs"].includes(kind) ? undefined : read("width") ?? size[0]);
   for (const k of Object.keys(numbers[kind])) { const v = k === "diameter" ? wide : k === "width" ? read("width", "w", "length") ?? size[0] : k === "depth" ? read("depth", "d") ?? size[1] : k === "height" ? read("height", "h", "thickness", "length") ?? size[2] : k === "wall" ? read("wall", "thickness") : read(k); if (v !== undefined) { if (!Number.isFinite(v)) throw new AppError(`${here}: ${k} has to be a number.`); s[k] = v; } }
+  // A hole without a depth goes all the way through.
+  const through = !!x.cut_from && "height" in numbers[kind] && s.height === undefined; if (through) s.height = 1;
   // Someone who gives only one size means something with a sensible form, not 1 for the rest.
-  const given = ["width", "depth", "height", "diameter"].filter((k) => s[k] !== undefined);
+  const given = ["width", "depth", "height", "diameter"].filter((k) => s[k] !== undefined && !(through && k === "height"));
   if (given.length) for (const k of ["width", "depth", "height", "diameter"]) if (k in numbers[kind] && s[k] === undefined) { if (["cylinder", "cone", "tube", "prism"].includes(kind) || kind === "box" && given.length < 2 && size.length < 2) throw new AppError(`${here}: ${k} is missing.`); s[k] = s[given[0]]; }
   if ((kind === "tube" || kind === "ring") && s.wall === undefined && s.diameter) s.wall = s.diameter * (kind === "ring" ? 0.2 : 0.1);
   if (x.points !== undefined) s.points = typeof x.points === "string" ? JSON.parse(x.points) : x.points;
-  return { shape: s, look: readLook(x), here };
+  return { shape: s, look: readLook(x), here, through };
 }
 /** Gives nothing when the model said nothing about how it looks. */
 export function readLook(x: any) {
   const out: any = {}; for (const k of ["color", "metal", "rough", "glow", "clear", "tile"]) if (x[k] !== undefined && x[k] !== null && x[k] !== "") out[k] = typeof x[k] === "boolean" ? Number(x[k]) : x[k];
   if (x.colour !== undefined && out.color === undefined) out.color = x.colour;
+  // These say how something looks without being a color.
+  const word = String(out.color ?? "").toLowerCase().trim(); if (/^(none|null|default|transparent|clear|invisible|glass)$/.test(word)) { delete out.color; if (/^(transparent|clear|glass)$/.test(word)) out.clear ??= 0.7; }
   if (x.pattern !== undefined && x.pattern !== null && x.pattern !== "") out.pattern = x.pattern === "none" ? null : String(x.pattern).toLowerCase().replace(/^(checker(board|ed)?|check)$/, "checks").replace(/^(brick)$/, "bricks").replace(/^(plank|tile|stripe|dot)$/, "$1s");
   return Object.keys(out).length ? out : undefined;
 }
@@ -88,11 +97,12 @@ export async function addObjects(id: string, input: unknown, label: string, who 
   const d = getDoc(id), byName = new Map<string, string>(), add: any[] = [], cuts: Change[] = [];
   const known = (n: unknown, here: string) => { const own = byName.get(String(n).toLowerCase().trim()); if (own) return own; try { return named(d, n).id; } catch (e) { throw new AppError(`${here}: ${(e as Error).message}`); } };
   readParts(input).forEach((x, i) => {
-    const { shape, look, here } = readObject(x, i), key = newId(), name = String(x.name || shape.kind);
+    const { shape, look, here, through } = readObject(x, i, d.unit), key = newId(), name = String(x.name || shape.kind);
     try { add.push({ id: key, name, shape, at: readV3(x.at ?? x.position ?? x.pos, "at", [0, 0, 0]), turn: readV3(x.turn ?? x.rotation ?? x.rotate, "turn", [0, 0, 0]), ...(look ? { look } : {}) }); } catch (e) { throw new AppError(`${here}: ${(e as Error).message}`); }
     const inside = x.inside ?? x.parent ?? x.group;
     // A place is always meant in the scene, so the object moves into its group afterwards.
     if (inside && String(inside).toLowerCase() !== name.toLowerCase()) cuts.push({ op: "into", ids: [key], into: known(inside, here) });
+    if (through) { const from = known(x.cut_from, here), b = sizeOf(d, [from]), o = add.find((t) => t.id === from), low = b ? b.min[2] : o?.at[2] ?? 0, high = b ? b.max[2] : low + (o?.shape.height ?? o?.shape.diameter ?? 1), more = (high - low) * 0.05 || 0.01, t = add.at(-1); t.shape.height = high - low + more * 2; t.at = [t.at[0], t.at[1], low - more]; }
     if (x.cut_from) cuts.push({ op: "combine", how: "cut", ids: [known(x.cut_from, here), key] });
     if (!byName.has(name.toLowerCase())) byName.set(name.toLowerCase(), key);
   });
@@ -104,7 +114,9 @@ function floating(d: Doc, ids: string[]) {
   const boxes = d.things.filter((t) => t.shape || t.mesh).map((t) => ({ t, b: sizeOf(d, [t.id])! })), near = 0.02;
   return ids.flatMap((id) => { const x = boxes.find((q) => q.t.id === id); if (!x || x.b.min[2] < near) return []; return boxes.some((o) => o !== x && [0, 1, 2].every((k) => o.b.min[k] <= x.b.max[k] + near && o.b.max[k] >= x.b.min[k] - near)) ? [] : [x.t.name]; });
 }
-const after = (id: string, ids: string[], head: string) => { const d = getDoc(id), some = ids.map((i) => find(d, i)).filter(Boolean) as Thing[], air = floating(d, ids); return `${head}\n${some.slice(0, 40).map((t) => describe(d, t)).join("\n")}${air.length ? `\nNote: ${air.slice(0, 8).join(", ")} ${air.length === 1 ? "touches" : "touch"} nothing and ${air.length === 1 ? "hangs" : "hang"} in the air. If that isn't meant, correct the place with scene_change.` : ""}`; };
+/** Small models think in millimetres and forget that a scene is in metres. */
+const huge = (d: Doc, some: Thing[]) => { if (d.unit !== "m") return ""; const t = some.find((x) => { const b = sizeOf(d, [x.id]); return b && Math.max(...sub(b.max, b.min)) >= 100; }), b = t && sizeOf(d, [t.id]); return b ? `\nNote: ${t.name} is ${r2(Math.max(...sub(b.max, b.min)))} metres large, because sizes here are in metres. If you meant millimetres or centimetres, correct it with scene_change, such as "times": 0.001 or 0.01.` : ""; };
+const after = (id: string, ids: string[], head: string) => { const d = getDoc(id), some = ids.map((i) => find(d, i)).filter(Boolean) as Thing[], air = floating(d, ids); return `${head}\n${some.slice(0, 40).map((t) => describe(d, t)).join("\n")}${huge(d, some)}${air.length ? `\nNote: ${air.slice(0, 8).join(", ")} ${air.length === 1 ? "touches" : "touch"} nothing and ${air.length === 1 ? "hangs" : "hang"} in the air. If that isn't meant, correct the place with scene_change.` : ""}`; };
 
 /** Edges where two sides meet at a corner that can be seen. */
 const sharp = (m: Mesh) => { const l = [...edges(m)].filter(([, f]) => f.length === 2 && dot(normal(m, m.f[f[0]]), normal(m, m.f[f[1]])) < 0.87).map(([k]) => k); if (!l.length) throw new AppError("This shape has no sharp edges to round."); return l; };
@@ -125,7 +137,7 @@ export async function runScene(name: string, a: any, ctx: ToolContext): Promise<
     show(id); return `Scene "${sceneName(id)}". ${list(getDoc(id))}`;
   }
   if (name === "scene_add") {
-    const objs = objects(a), first = !id; objs.forEach(readObject);
+    const objs = objects(a), first = !id; objs.forEach((o, i) => readObject(o, i, id ? getDoc(id).unit : "m"));
     const s = start(String(a.title || objs[0]?.name || "New scene")); let made: Awaited<ReturnType<typeof addObjects>>;
     try { made = await addObjects(s, objs, objs.length === 1 ? `Add ${objs[0].name || "a shape"}` : `Add ${objs.length} objects`, who); } finally { show(s); }
     return after(s, made.made, `${first ? "Started a new scene. " : ""}Added. The user sees it already.`);
