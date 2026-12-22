@@ -1,6 +1,7 @@
 // Makes something real with one of the Create page's models, the way the app does: it installs the programs, downloads
 // the model, makes a small result and checks it in a browser. Usage: node tests/media.mjs flux2-klein
-// It prints a small copy of each picture, so a person can look at the result from the log.
+// It prints a small copy of each picture, so a person can look at the result from the log. A pass only means that the
+// result plays and moves. Bad video can pass too, so always look.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -58,14 +59,18 @@ const list = [];
 if (m.kind === "image") {
   list.push(await make({ prompt: id === "z-image-turbo" ? "A bakery window with a hand painted sign that says OPEN" : "A red bicycle leaning on a stone wall in morning light", detail: "low" }));
   if (m.from) list.push(await make({ prompt: "Make the bicycle blue", source: list[0].id, detail: "low" }));
-} else if (m.kind === "video") list.push(await make({ prompt: "Waves roll onto an empty beach", detail: "low", seconds: 1 }));
+} else if (m.kind === "video") list.push(await make({ prompt: "Waves roll onto an empty beach", detail: "low", seconds: m.shortest || 1 }));
 else if (m.kind === "speech") {
   const text = "The train to the coast leaves at nine in the morning.";
   for (const o of m.describe ? [{ style: "A calm older man with a deep voice" }] : [{ voice: "af_heart" }, { voice: "bm_george", speed: 1.2 }]) list.push({ ...(await make({ prompt: text, ...o })), text });
 } else list.push(await make(m.kind === "music" ? { prompt: "Slow warm piano with soft strings", seconds: 10 } : { prompt: "Heavy rain on a tin roof", seconds: 3 }));
 
 // The browser that LocAI's window is built on has to be able to play what was made.
-const files = http.createServer((q, r) => { if (q.url === "/") return r.end("<!doctype html>"); if (!list.some((c) => q.url === `/${c.file}`)) { r.statusCode = 404; return r.end(); } r.setHeader("content-type", { ".png": "image/png", ".webm": "video/webm", ".wav": "audio/wav" }[path.extname(q.url)] || "text/plain"); r.end(fs.readFileSync(path.join(root, "create/made", path.basename(q.url)))); });
+const files = http.createServer((q, r) => { if (q.url === "/") return r.end("<!doctype html>"); if (!list.some((c) => q.url === `/${c.file}`)) { r.statusCode = 404; return r.end(); } r.setHeader("content-type", { ".png": "image/png", ".webm": "video/webm", ".wav": "audio/wav" }[path.extname(q.url)] || "text/plain"); const data = fs.readFileSync(path.join(root, "create/made", path.basename(q.url))), part = q.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
+  // Without this, the browser can't jump ahead in a clip and shows its first picture again.
+  if (!part) { r.setHeader("accept-ranges", "bytes"); return r.end(data); }
+  const from = Number(part[1]), to = part[2] ? Math.min(Number(part[2]), data.length - 1) : data.length - 1;
+  r.writeHead(206, { "content-range": `bytes ${from}-${to}/${data.length}`, "content-length": to - from + 1 }); r.end(data.subarray(from, to + 1)); });
 await new Promise((ok) => files.listen(0, "127.0.0.1", ok));
 const browser = await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : {}), page = await browser.newPage();
 await page.goto(`http://127.0.0.1:${files.address().port}/`);
@@ -87,6 +92,7 @@ for (const c of list) {
   const { frames, ...rest } = r;
   say(`Plays: ${JSON.stringify(rest)}`);
   for (const f of frames || []) { console.log(`LOOK ${c.kind} ${f.jpg}`); assert.ok(f.spread > 8, "the picture isn't one flat color"); }
+  if (c.kind === "video") assert.notEqual(frames[0].jpg, frames[1].jpg, "something moves");
   if (!frames) { assert.ok(r.level > 0.003 && r.top > 0.03, "it isn't silent"); assert.ok(r.quiet < 0.8); }
   // Speech is checked by listening with a speech recognition model.
   if (c.text && process.env.WHISPER) {
