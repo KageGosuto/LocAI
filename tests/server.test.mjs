@@ -729,6 +729,12 @@ test("a 3D scene is made, changed, undone, saved and opened, by hand and by a mo
   [p] = await ask(call("scene_add", { objects: [{ name: "Crate", shape: "box", width: 1, depth: 1, height: 1, at: [9, 9, 0] }] })); assert.equal(p.status, "done", p.result);
   [p] = await ask(call("scene_shape", { name: "Crate", action: "bevel", amount: 0.2, steps: 4 })); assert.equal(p.status, "done", p.result); assert.match(p.result, /size \[1, 1, 1\]/);
   [p] = await ask(call("scene_change", { objects: [{ name: "Crate", at: [9, 9, 0.5], move: [0, 0, 0.5] }] })); assert.match(p.result, /at \[9, 9, 0\.5\]/);
+  // The usual slips: a hole without a depth or cut with a ring, a unit in the number, a word that is no color, and millimetres.
+  [p] = await ask(call("scene_add", { objects: [{ name: "Hole", shape: "ring", diameter: "40 cm", at: [9, 9, 0], cut_from: "Crate", color: "none" }] })); assert.equal(p.status, "done", p.result);
+  { const d = (await of(id)).doc, m = await api("GET", `/api/scene-meshes/${d.things.find((t) => t.name === "Crate").mesh}`), round = new Set(); for (let i = 0; i < m.p.length; i += 3) if (Math.abs(Math.hypot(m.p[i], m.p[i + 1]) - 0.2) < 0.01) round.add(m.p[i + 2].toFixed(2)); assert.ok(round.size >= 2, "the hole goes through both sides"); assert.ok(!d.things.some((t) => t.name === "Hole")); }
+  [p] = await ask(call("scene_add", { objects: [{ name: "Pane", shape: "box", width: 1000, depth: 20, height: 500, at: [0, 5000, 0], color: "transparent" }] })); assert.match(p.result, /Pane is 1000 metres large/);
+  { const d = (await of(id)).doc, t = d.things.find((x) => x.name === "Pane"); assert.equal(d.skins.find((x) => x.id === t.skins[0]).clear, 0.7); }
+  [p] = await ask(call("scene_do", { action: "delete", names: ["Pane"] })); assert.equal(p.status, "done", p.result);
   [p] = await ask(call("scene_do", { action: "delete", names: ["Crate"] })); assert.equal(p.status, "done", p.result);
   [p] = await ask(call("scene_do", { action: "copy", names: ["Ball"], move: [0, 1, 0], count: 3 })); assert.equal(p.status, "done", p.result); assert.equal((await of(id)).doc.things.length, 5);
   [p] = await ask(call("scene_do", { action: "undo" })); assert.equal(p.status, "done", p.result); assert.equal((await of(id)).doc.things.length, 2);
@@ -741,6 +747,6 @@ test("a 3D scene is made, changed, undone, saved and opened, by hand and by a mo
   [p] = await ask(call("scene_open", { path: "yard.glb" })); assert.equal(p.status, "done", p.result);
   // Without a scene the tools stay out of the way until the talk is about one.
   const plain = await api("POST", "/api/chats", { model: ref }), say = async (text) => follow((await api("POST", `/api/chats/${plain.id}/send`, { text })).run);
-  await say("hello"); assert.ok(!offered().some((x) => x.startsWith("scene_"))); await say("make a 3D scene of a harbour"); assert.ok(offered().includes("scene_add"));
+  await say("hello"); assert.ok(!offered().some((x) => x.startsWith("scene_"))); await say("make a 3D scene of a harbour"); assert.ok(offered().includes("scene_add") && !offered().includes("create_3d_model"));
   fs.rmSync(path.join(files, "yard.glb"), { force: true });
 });
