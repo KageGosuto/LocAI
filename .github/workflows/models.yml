@@ -15,11 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ["qwen3:1.7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "gemma3:4b", "granite4:3b", "phi4-mini:3.8b", "smollm2:1.7b"]
+        model: ["qwen3:1.7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "gemma3:4b", "granite4:3b", "phi4-mini:3.8b", "smollm2:1.7b", "qwen2.5:3b gemma3:4b granite4:3b"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run build:server
-      - run: node tests/models.mjs "${{ matrix.model }}"
+      - run: node tests/models.mjs ${{ matrix.model }}

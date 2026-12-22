@@ -37,7 +37,7 @@ You choose the level beside the message box. It applies to every chat, and lower
 | Change chosen folders | Also create, edit, move and delete there |
 | Whole computer | Also reach other files, run commands and run Python |
 
-LocAI asks before every change, deletion and command unless you choose otherwise, and the **Access** page lists everything models did. Password and key folders stay closed to the file tools at every level. Commands and Python run with your own permissions and can't be fenced in, so they exist only at the last level. Tool servers (MCP) that you add do their own work outside these levels.
+LocAI asks before every change, deletion and command unless you choose otherwise, and the **Access** page lists everything models did. Password and key folders stay closed to the file tools at every level. Commands and Python run with your own permissions and can't be fenced in, so they exist only at the last level. Tool servers (MCP) that run on your computer can do anything their author wrote, so they need the last level unless you allow one at every level. Online ones work only while web access is on.
 
 ## Work on the code
 

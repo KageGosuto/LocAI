@@ -5,14 +5,14 @@ import * as chat from "./chat.ts";
 import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
 import * as data from "./datasets.ts";
 import * as dl from "./downloads.ts";
-import { engineInfo, installEngine, loadModel, publicLoaded, unloadModel } from "./engine.ts";
+import { engineInfo, installEngine, loadModel, publicLoaded, together, unloadModel } from "./engine.ts";
 import { cancelJob, quants, startExport } from "./exporter.ts";
 import { hardware } from "./hardware.ts";
 import { hf, downloadModel, downloadWeights, modelVersions, searchModels } from "./hub.ts";
 import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as docs from "./knowledge.ts";
-import { modelSees } from "./llm.ts";
+import { modelSees, parseRef } from "./llm.ts";
 import * as mcp from "./mcp.ts";
 import { mediaFile } from "./media.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
@@ -83,6 +83,7 @@ router
   .on("GET /api/chats/:id", (c) => chat.getChat(c.params.id))
   .on("PATCH /api/chats/:id", async (c) => chat.patchChat(c.params.id, await c.json()))
   .on("DELETE /api/chats/:id", (c) => chat.deleteChat(c.params.id))
+  .on("GET /api/together", (c) => together((c.query.get("models") || "").split(",").filter(Boolean).map((r) => parseRef(r).id)))
   .on("POST /api/chats/:id/send", async (c) => chat.send(c.params.id, await c.json()))
   .on("GET /api/chats/:id/export", (c) => ({ text: chat.exportChat(c.params.id, c.query.get("format") || "md") }))
   .on("GET /api/sees", (c) => ({ vision: modelSees(c.query.get("model") || "") }))
