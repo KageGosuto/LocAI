@@ -24,6 +24,7 @@ import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
+import * as skill from "./skills.ts";
 import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
 
@@ -85,6 +86,12 @@ router
   .on("GET /api/chats/:id", (c) => chat.getChat(c.params.id))
   .on("PATCH /api/chats/:id", async (c) => chat.patchChat(c.params.id, await c.json()))
   .on("DELETE /api/chats/:id", (c) => chat.deleteChat(c.params.id))
+  // Skills
+  .on("GET /api/skills", () => skill.skillList())
+  .on("POST /api/skills", async (c) => skill.saveSkill(await c.json()))
+  .on("PATCH /api/skills/:id", async (c) => skill.setSkill(c.params.id, !!(await c.json()).on))
+  .on("DELETE /api/skills/:id", (c) => skill.deleteSkill(c.params.id))
+  .on("POST /api/skills-import", async (c) => { const b = await c.json(); return b.data ? skill.importZip(Buffer.from(b.data, "base64"), String(b.name || "")) : b.github ? skill.importGithub(String(b.github), b.choice) : skill.importFolder(String(b.folder || "")); })
   .on("GET /api/together", (c) => together((c.query.get("models") || "").split(",").filter(Boolean).map((r) => parseRef(r).id)))
   .on("POST /api/chats/:id/send", async (c) => chat.send(c.params.id, await c.json()))
   .on("GET /api/chats/:id/export", (c) => ({ text: chat.exportChat(c.params.id, c.query.get("format") || "md") }))

@@ -30,6 +30,8 @@ export interface Settings {
   modelFolders: string[];
   searchOtherApps: boolean;
   maxLoadedModels: number;
+  /** Models may open a skill on their own when it fits the message. */
+  autoSkills: boolean;
   engineVariant: string;
   contextSize: number;
   gpuLayers: number;
@@ -53,6 +55,7 @@ const defaults: Settings = {
   modelFolders: [],
   searchOtherApps: true,
   maxLoadedModels: 2,
+  autoSkills: true,
   engineVariant: "auto",
   contextSize: 8192,
   gpuLayers: -1,

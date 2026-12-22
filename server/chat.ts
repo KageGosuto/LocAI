@@ -7,6 +7,7 @@ import { findModel } from "./models.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
 import { parseArgs, pickTool } from "./toolcalls.ts";
 import { asDataUrl, dropMedia, type Media } from "./media.ts";
+import { fitting, skillParts, skillTool } from "./skills.ts";
 import type { Question, Reply } from "./mcp.ts";
 import { describeAccess, guarded, logAccess, withPolicy, type Policy } from "./access.ts";
 import { chatRests, chatTabs, update } from "./browser.ts";
@@ -18,6 +19,7 @@ export type Part =
   | { type: "reasoning"; text: string; ms?: number }
   | { type: "image"; url: string; name: string }
   | { type: "file"; name: string; text: string }
+  | { type: "skill"; name: string; title: string; text: string }
   | { type: "sources"; items: { name: string; text: string }[] }
   | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; ask?: Question; once?: boolean; rest?: string };
 export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
@@ -105,6 +107,7 @@ export function toWire(msgs: Message[], vision: boolean, squeeze = 0) {
     if (m.role === "user") {
       const text = m.parts.map((p) => {
         if (p.type === "text") return p.text;
+        if (p.type === "skill") return `Follow these instructions, called "${p.title}", for this message:\n<instructions>\n${p.text}\n</instructions>`;
         if (p.type === "file") return `<file name="${p.name}">\n${p.text}\n</file>`;
         if (p.type === "sources") return `Passages from the user's documents that may help:\n\n${p.items.map((s) => `[${s.name}]\n${s.text}`).join("\n\n")}`;
         return p.type === "image" && !vision ? `[Image "${p.name}" was attached, but this model can't see images.]` : "";
@@ -172,6 +175,7 @@ export function joinUsers(list: any[]) {
   }
   return out;
 }
+const readArgs = (s: string) => { try { return JSON.parse(s) || {}; } catch { return {}; } };
 const validJson = (s: string) => { try { JSON.parse(s); return s; } catch { return "{}"; } };
 
 export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void>; asked: Map<string, (r: Reply) => void>; allowed: Set<string>; opened: Set<string>; asking?: Extract<Part, { type: "tool" }>; held?: boolean }
@@ -222,7 +226,7 @@ function answering(chat: any): string[] {
   return all.filter((m) => !chat.options.answering || chat.options.answering.includes(m));
 }
 /** Starts answers to a new message, again to an old one (retry), or adds another model's reply after an answer (after). */
-export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[] }, meta: any = {}) {
+export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[]; skills?: string[] }, meta: any = {}) {
   const chat = getChat(chatId);
   if (chat.run) throw new AppError("This chat is still answering. Stop it first.");
   const host = hostFor(chat), options: ChatOptions = host?.options ?? chat.options;
@@ -242,7 +246,7 @@ export async function send(chatId: string, b: { text?: string; attachments?: Att
       if (again.length) models = chat.options.separate ? [again[0]] : again;
     }
   } else {
-    const parts = await attachmentParts(b.attachments);
+    const parts: Part[] = [...skillParts(b.skills), ...(await attachmentParts(b.attachments))];
     if (b.text?.trim()) parts.push({ type: "text", text: b.text });
     if (!parts.length) throw new AppError("Write a message first.");
     const ids = options.collections || [];
@@ -294,13 +298,17 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const others = host ? [] : [...new Set([...team.map(refName), ...history.map((m) => m.meta.model)])].filter((n) => n && n !== name);
     const company = others.length ? `You are ${name}. Other models take part in this chat: ${others.join(", ")}. Replies marked with a name in square brackets were written by that model, not by you or the user. Write only your own reply, without your name in front.` : "";
     const past = voices(history, model);
+    // A skill that the person picked, or that a model opened in this chat, isn't offered again.
+    const known = new Set(history.flatMap((m) => m.parts).flatMap((p) => (p.type === "skill" ? [p.name] : p.type === "tool" && p.name === "use_skill" ? [String(readArgs(p.args).name)] : [])));
+    const wish = history.findLast((m) => m.role === "user")?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ") || "";
+    const skill = settings().autoSkills ? skillTool(fitting(wish).filter((s) => !known.has(s.id))) : [];
     const sawFiles = () => !!host?.private() || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p)));
     const sawPages = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds. An agent keeps to the limit it was given.
     const most = () => (answer.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")) && !host ? 80 : limit);
     for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
-      const specs = [...(host?.tools || []), ...(await availableTools(!!o.collections?.length))];
+      const specs = [...(host?.tools || []), ...(await availableTools(!!o.collections?.length)), ...skill];
       // A tool that keeps failing in one answer is taken away for the rest of it.
       const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
       const tools = narrow(specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));

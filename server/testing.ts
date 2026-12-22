@@ -17,3 +17,4 @@ export { githubFiles, ollamaName, fileAddress } from "./sources.ts";
 export { powershellScript } from "./tools.ts";
 export { carries, isSecretField, pageResult, parts, shortenPage, weighEnter, weighPress } from "./browse-tools.ts";
 export { toAddress } from "./browser.ts";
+export { fitting, parseSkill, skills } from "./skills.ts";

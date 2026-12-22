@@ -1,10 +1,11 @@
-import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Trash2, UserPlus, Wrench, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { base64, call, del, get, patch, post, saveFile, useData } from "./api";
 import { AccessButton } from "./access";
 import { AgentBar } from "./agents";
 import { Browser } from "./browser";
 import { Offers } from "./tools";
+import { SkillButton, useSkillPick } from "./skills";
 import { Markdown } from "./markdown";
 import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
 
@@ -124,7 +125,7 @@ const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]
   return <article className={`msg ${m.role}`}>
     {m.role === "assistant" && <div className="who">{m.meta.model}</div>}
     {m.role === "user" ? <>
-      {m.parts.some((p: any) => p.type === "image" || p.type === "file") && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
+      {m.parts.some((p: any) => ["image", "file", "skill"].includes(p.type)) && <div className="files">{m.parts.map((p: any, i: number) => p.type === "image" ? <img key={i} src={p.url} alt={p.name} /> : p.type === "skill" ? <span className="chip" key={i}><Sparkles size={14} />{p.title}</span> : p.type === "file" ? <span className="chip" key={i}><FileText size={14} />{p.name}</span> : null)}</div>}
       {edit === null ? plain(m) && <div className="said">{plain(m)}</div> : <form className="edit" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { on.resend(m, edit); setEdit(null); } }}><textarea autoFocus aria-label="Edit message" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} /><div className="row end"><Button onClick={() => setEdit(null)}>Cancel</Button><Button kind="main" type="submit">Send edited message</Button></div></form>}
     </> : <Parts parts={m.parts} live={live} answer={on.answer} />}
     {live && !m.parts.length && <div className="wait"><span className="spin" />{m.meta.wait || "Starting"}</div>}
@@ -147,6 +148,10 @@ export function ChatPage() {
   const [draft, setDraft] = useState({ model: localStorage.getItem("model") || "", options: {} as any });
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File2[]>([]);
+  const [picked, setPicked] = useState<any[]>([]);
+  const addSkill = (k: any) => { setPicked((x) => (x.some((y) => y.id === k.id) ? x : [...x, k].slice(-4))); setText((t) => t.replace(/^\/\S*$/, "")); };
+  const pick = useSkillPick(text.match(/^\/(\S*)$/)?.[1] ?? null, addSkill);
+  useEffect(() => { const id = sessionStorage.getItem("skill"), k = id && pick.all.find((x) => x.id === id); if (k) { sessionStorage.removeItem("skill"); addSkill(k); } }, [pick.all]);
   const [run, setRun] = useState("");
   const [panel, setPanel] = useState(false);
   const [web, setWeb] = useState(false);
@@ -217,8 +222,8 @@ export function ChatPage() {
       setChat(c);
       go("chat", id);
     } else { clearTimeout(save.current); await patch(`chats/${id}`, { options }); }
-    await post2(id, { text, attachments: files.map(({ preview, ...f }) => f) });
-    setText(""); setFiles([]);
+    await post2(id, { text, attachments: files.map(({ preview, ...f }) => f), skills: picked.map((k) => k.id) });
+    setText(""); setFiles([]); setPicked([]);
   });
 
   const path = useMemo(() => {
@@ -235,7 +240,7 @@ export function ChatPage() {
     answer: Object.assign((call2: string, ok: boolean, rest?: string) => void post(`runs/${latest.current.run}/approve`, { call: call2, ok, rest }).catch((e) => toast(e.message, true)), { reply: (call2: string, r: any) => void post(`runs/${latest.current.run}/reply`, { call: call2, ...r }).catch((e) => toast(e.message, true)) }),
     retry: (m: any) => void post2(latest.current.chat.id, { retry: m.id }).catch((e) => toast(e.message, true)),
     also: (m: any, r: string) => void post2(latest.current.chat.id, { after: m.id, models: [r] }).catch((e) => toast(e.message, true)),
-    resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent }).catch((e) => toast(e.message, true)),
+    resend: (m: any, t: string) => void post2(latest.current.chat.id, { text: t, parent: m.parent, skills: m.parts.filter((p: any) => p.type === "skill").map((p: any) => p.name) }).catch((e) => toast(e.message, true)),
     show: (m: any) => { let leaf = m; for (let k; (k = latest.current.kids.get(leaf.id)); ) leaf = k.at(-1); setChat((c: any) => ({ ...c, leaf: leaf.id })); void patch(`chats/${latest.current.chat.id}`, { leaf: leaf.id }); },
   }), [post2]);
 
@@ -261,10 +266,12 @@ export function ChatPage() {
         : <div className="hello"><h1>{noEngine ? "Set up the model engine to start" : "What should we work on?"}</h1><p>{noEngine ? "LocAI needs a small download that matches your graphics card. After that, chats run on this computer." : "Your messages stay on this computer."}</p>{noEngine && <Button kind="main" onClick={() => go("settings", "engine")}>Set up the engine</Button>}</div>}
     </div>
     <form className="composer" onSubmit={(e) => { e.preventDefault(); if (!run) void send(); }}>
+      {pick.menu}
+      {picked.length > 0 && <div className="files">{picked.map((k) => <span className="chip" key={k.id}><Sparkles size={14} />{k.title}<Icon label={`Don't use ${k.title}`} onClick={() => setPicked(picked.filter((x) => x !== k))}><X size={12} /></Icon></span>)}</div>}
       {files.length > 0 && <div className="files">{files.map((f, i) => <span className="chip" key={i}>{f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}{f.name}<Icon label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={12} /></Icon></span>)}</div>}
-      <textarea rows={1} aria-label="Message" placeholder="Write a message" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
+      <textarea rows={1} aria-label="Message" placeholder="Write a message, or / for a skill" value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} onKeyDown={(e) => { if (pick.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!run && !sending) void send(); } }} />
       <div className="row"><label className="icon" title="Attach files"><Paperclip size={17} /><input type="file" multiple hidden aria-label="Attach files" onChange={(e) => { void attach(e.target.files || []); e.target.value = ""; }} /></label>
-        <Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
+        <SkillButton all={pick.all} add={addSkill} /><Offers write={(t) => setText((x) => (x.trim() ? `${x}\n\n${t}` : t))} attach={(f) => setFiles((x) => [...x, { ...f, preview: f.type.startsWith("image/") ? `data:${f.type};base64,${f.data}` : undefined }])} />{!chat?.agent && <AccessButton />}<span className="grow" />
         {run ? <Button onClick={() => void call("POST", `runs/${run}/stop`, {})}><Square size={13} />Stop</Button> : <Button kind="main" type="submit" busy={sending} disabled={!text.trim() && !files.length}><Send size={15} />Send</Button>}</div>
     </form>
     {panel && !chat?.agent ? <Options o={options} set={setOptions} close={() => setPanel(false)} /> : web && <Browser chat={chat?.id || ""} close={() => setWeb(false)} />}
