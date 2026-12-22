@@ -79,3 +79,26 @@ test("the engine is found without GitHub's API too", async () => {
   s.close();
   assert.deepEqual([r.tag_name, r.assets[0].browser_download_url], ["b9", `${site}/releases/download/b9/llama-b9-bin-win-cpu-x64.zip`]);
 });
+
+const specs = [["read_file", ["path"]], ["write_file", ["path", "content"]], ["ping", []]].map(([name, r]) => ({ function: { name, description: name, parameters: { properties: Object.fromEntries(r.map((k) => [k, { type: "string" }])), required: r } } }));
+/** Feeds text in small pieces, the way a model writes it. */
+const readCalls = (text, size) => { let said = ""; const r = new t.CallReader(specs, (s) => { said += s; }); for (let i = 0; i < text.length; i += size) r.push(text.slice(i, i + size)); r.end(); return { said, calls: r.calls.map((c) => [c.name, t.parseArgs(c.args)]) }; };
+test("calls written as text are found", () => {
+  const want = [["read_file", { path: "a.txt" }]], arg = '{"path": "a.txt"}';
+  for (const s of [
+    `\`\`\`tool\n{"name": "read_file", "arguments": ${arg}}\n\`\`\``, `\`\`\`json\n{"tool": "read_file", "parameters": ${arg}}\n\`\`\``, `{"name": "read_file", "arguments": ${arg}}`,
+    `<tool_call>\n{"name": "read_file", "arguments": ${arg}}\n</tool_call>`, `[TOOL_CALLS][{"name": "read_file", "arguments": ${arg}}]`, '```tool_code\nread_file(path="a.txt")\n```', '```tool_code\nprint(read_file("a.txt"))\n```',
+    `\`\`\`tool\n{"name": "read_file", "arguments": ${arg}}\`\`\``, `\`\`\`tool\n{"name": "read_file", "arguments": ${arg}}`, `{"type": "function", "function": {"name": "read_file", "arguments": ${JSON.stringify(arg)}}}`,
+    `\`\`\`tool\n{"name": "read_file", "path": "a.txt"}\n\`\`\``,
+  ]) for (const n of [1, 7, 1000]) { const r = readCalls(`Let me look.\n\n${s}`, n); assert.deepEqual(r.calls, want, `${s} by ${n}`); assert.equal(r.said.trim(), "Let me look."); }
+  assert.deepEqual(readCalls('```tool\n{"name":"write_file","arguments":{"path":"a.md","content":"one\ntwo {"}}\n```', 3).calls, [["write_file", { path: "a.md", content: "one\ntwo {" }]]);
+});
+test("ordinary answers pass through unchanged", () => {
+  for (const s of ["Plain text.\nAnd more.", 'Here:\n```json\n{"name": "Ann", "age": 3}\n```\nDone.', "```python\nprint('hi')\n```\nok", "```css\na {\n}\n{ x }\n```\nend", '{"a": 1}\nrest', "```js\n{\n```\n", "Use {braces} here\n{ like this }\n", "``"])
+    for (const n of [1, 5, 1000]) { const r = readCalls(s, n); assert.equal(r.said, s, `by ${n}`); assert.deepEqual(r.calls, []); }
+});
+test("a conversation with calls becomes messages that take turns", () => {
+  const m = t.asText([{ role: "system", content: "Be brief." }, { role: "user", content: "hi" }, { role: "assistant", content: "", tool_calls: [{ id: "1", function: { name: "ping", arguments: "{}" } }] }, { role: "tool", tool_call_id: "1", content: "pong" }], specs);
+  assert.deepEqual(m.map((x) => x.role), ["system", "user", "assistant", "user"]);
+  assert.match(m[0].content, /Be brief[\s\S]*read_file/); assert.match(m[3].content, /Result of ping:\npong/);
+});

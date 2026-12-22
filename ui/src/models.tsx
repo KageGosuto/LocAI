@@ -66,6 +66,17 @@ function LinkOrFile({ found, added }: { found: (site: string, repo: string) => v
   </>;
 }
 
+const skill = (s: any) => (s.passed >= s.of - 1 ? "Good with tools" : s.passed >= s.of / 2 ? "Makes tool mistakes" : "Poor with tools");
+function ToolTag({ m }: { m: any }) {
+  if (m.format !== "gguf" || m.info?.embedding) return null;
+  return m.score ? <span className="tag" title={m.score.failed.length ? `Failed: ${m.score.failed.join(", ")}` : "Passed every check"}>{skill(m.score)}, {m.score.passed} of {m.score.of}</span> : m.info?.tools ? <span className="tag" title="This model was made to call tools">Built for tools</span> : null;
+}
+/** Runs five pretend jobs, which touch nothing on the computer. */
+function CheckTools({ m }: { m: any }) {
+  const [busy, act] = useAction();
+  return <Button busy={busy} title="Gives the model five pretend jobs to see how well it uses tools. Nothing on your computer is touched." onClick={() => act(async () => { const s = await post(`models/${m.id}/check-tools`); toast(`${m.name}: ${skill(s).toLowerCase()}, ${s.passed} of ${s.of} checks passed`); })}>{busy ? "Checking tools" : m.score ? "Check tools again" : "Check tools"}</Button>;
+}
+
 export function ModelsPage() {
   const { go, status, arg } = useApp();
   const [tab, setTab] = useState(arg === "train" ? "train" : arg === "find" ? "gguf" : "mine");
@@ -82,9 +93,10 @@ export function ModelsPage() {
     <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", "Link or file"], ["train", "To train"]]} />
     {tab === "mine" ? <>
       {mine.data?.length === 0 && <Empty title="No models yet"><p>Download one, or use a file you already have.</p></Empty>}
-      <ul className="rows">{mine.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b>{m.projector && <span className="tag">Sees images</span>}{m.info?.tools && <span className="tag">Tools</span>}{m.info?.thinking && <span className="tag">Thinks</span>}{m.format === "safetensors" && <span className="tag">{m.adapter ? "Adapter" : "For training"}</span>}
+      <ul className="rows">{mine.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b>{m.projector && <span className="tag">Sees images</span>}<ToolTag m={m} />{m.info?.thinking && <span className="tag">Thinks</span>}{m.format === "safetensors" && <span className="tag">{m.adapter ? "Adapter" : "For training"}</span>}
         <small>{m.source}{m.info?.context ? `, up to ${count(m.info.context)} tokens` : ""}</small><Problem text={m.problem} /></div><span>{size(m.size)}</span>
         {m.format === "gguf" ? loaded.has(m.id) ? <Button disabled={busy} onClick={() => act(() => post(`models/${m.id}/unload`))}>Unload</Button> : <Button disabled={busy || !!m.problem} onClick={() => act(() => post(`models/${m.id}/load`), "Loaded")}>Load</Button> : !m.adapter && <Button onClick={() => go("train", m.id)}>Train</Button>}
+        {m.format === "gguf" && !m.info?.embedding && !m.problem && <CheckTools m={m} />}
         {window.desktop && <Icon label="Show in folder" onClick={() => void window.desktop!.showFolder(m.format === "gguf" ? m.path.replace(/[\\/][^\\/]+$/, "") : m.path)}><FolderOpen size={16} /></Icon>}
         {m.source === "Your file" && <Button disabled={busy} onClick={() => act(async () => { await patch("settings", { modelFiles: status.settings.modelFiles.filter((f: string) => f !== m.path) }); await mine.reload(); }, "Removed from the list. The file is untouched.")}>Remove from list</Button>}
         {m.owned && <Icon label={`Delete ${m.name}`} onClick={() => setGone(m)}><Trash2 size={16} /></Icon>}</li>)}</ul>

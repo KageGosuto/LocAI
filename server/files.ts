@@ -7,7 +7,18 @@ import { extractText } from "./knowledge.ts";
 
 const fsp = fs.promises;
 const size = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1000 ? `${Math.round(n / 1000)} KB` : `${n} bytes`);
-const stat = (p: string) => { const s = fs.statSync(p, { throwIfNoEntry: false }); if (!s) throw new AppError(`${p} doesn't exist.`); return s; };
+const stat = (p: string) => { const s = fs.statSync(p, { throwIfNoEntry: false }); if (!s) throw new AppError(`${p} doesn't exist.${nearby(p)}`); return s; };
+/** Small models often get the folder wrong, so point to a file with the same name. */
+function nearby(p: string) {
+  const want = path.basename(p).toLowerCase();
+  for (const root of policy().accessFolders) {
+    const list = [""].concat(sub(root)).flatMap((d) => sub(path.join(root, d), false).map((f) => path.join(d, f)));
+    const hit = list.find((f) => path.basename(f).toLowerCase() === want);
+    if (hit) { const full = path.join(root, hit); return mayOpen(full) ? ` There is a file with that name here: ${full}` : ""; }
+  }
+  return "";
+}
+const sub = (d: string, folders = true) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => !folders || e.isDirectory()).slice(0, 200).map((e) => e.name); } catch { return []; } };
 
 let trash: ((p: string) => Promise<void>) | undefined;
 export const setTrash = (f?: (p: string) => Promise<void>) => { trash = f; };

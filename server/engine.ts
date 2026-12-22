@@ -127,7 +127,7 @@ function findUp(root: string, name: string): string | null {
 
 export interface LoadOptions { contextSize?: number; gpuLayers?: number }
 export interface Loaded {
-  id: string; name: string; status: "loading" | "ready"; port: number; key: string; context: number; vision: boolean; since: number; lastUsed: number; busy: number;
+  id: string; name: string; status: "loading" | "ready"; port: number; key: string; context: number; vision: boolean; tools?: boolean; since: number; lastUsed: number; busy: number;
   options: LoadOptions; child: ChildProcess; log: string[]; ready: Promise<void>;
 }
 const loaded = new Map<string, Loaded>();
@@ -193,7 +193,7 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   // The key goes through the environment so that it doesn't show in the process list.
   const env = { ...process.env, LLAMA_API_KEY: key, ...(isWin ? {} : { LD_LIBRARY_PATH: [folder, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") }) };
   const child = track(spawn(server, args, { cwd: folder, env, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] }));
-  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, since: Date.now(), lastUsed: Date.now(), busy: 0, options, child, log: [], ready: Promise.resolve() };
+  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, tools: m.info?.tools, since: Date.now(), lastUsed: Date.now(), busy: 0, options, child, log: [], ready: Promise.resolve() };
   const onData = (d: Buffer) => { l.log.push(...d.toString().split(/\r?\n/).filter(Boolean)); if (l.log.length > 400) l.log.splice(0, 200); };
   child.stdout!.on("data", onData);
   child.stderr!.on("data", onData);
@@ -214,6 +214,7 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
         if (r.ok) {
           const props: any = await fetch(`http://127.0.0.1:${port}/props`, { headers: { authorization: `Bearer ${key}` } }).then((x) => x.json()).catch(() => null);
           l.context = props?.default_generation_settings?.n_ctx || l.context;
+          l.tools = props?.chat_template_caps?.supports_tools ?? l.tools;
           l.status = "ready";
           announce("engine");
           return;

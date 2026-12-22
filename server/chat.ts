@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { modelSees, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
+import { parseArgs } from "./toolcalls.ts";
 import { describeAccess, guarded, logAccess } from "./access.ts";
 import { chatRests, chatTabs, update } from "./browser.ts";
 import { describeBrowser, pageHosts, planBrowse, shortenPage, type Known } from "./browse-tools.ts";
@@ -87,8 +88,9 @@ export function toWire(msgs: Message[], vision: boolean) {
     let text = "", calls: Extract<Part, { type: "tool" }>[] = [];
     const flush = () => {
       if (!text && !calls.length) return;
-      out.push({ role: "assistant", content: text, ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } })) } : {}) });
-      for (const c of calls) out.push({ role: "tool", tool_call_id: c.id, content: c.result !== undefined ? old.has(c) ? shortenPage(c.result) : c.result : "This call was stopped before it finished." });
+      if (!calls.length) out.push({ role: "assistant", content: text });
+      // One call to a message, because some models' chat formats refuse several.
+      calls.forEach((c, i) => out.push({ role: "assistant", content: i ? "" : text, tool_calls: [{ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } }] }, { role: "tool", tool_call_id: c.id, content: c.result !== undefined ? old.has(c) ? shortenPage(c.result) : c.result : "This call was stopped before it finished." }));
       text = ""; calls = [];
     };
     for (const p of m.parts) {
@@ -100,13 +102,6 @@ export function toWire(msgs: Message[], vision: boolean) {
   return out;
 }
 const validJson = (s: string) => { try { JSON.parse(s); return s; } catch { return "{}"; } };
-
-/** Small models often wrap or slightly break their arguments, so repair the common cases. */
-export function parseArgs(raw: string): any {
-  const tries = [raw, raw.replace(/^[^{]*?(\{[\s\S]*\})[^}]*$/, "$1"), raw.replace(/```(?:json)?/g, "").trim(), raw.replace(/,\s*([}\]])/g, "$1"), `${raw}}`, `${raw}"}`];
-  for (const t of tries) { try { const v = JSON.parse(t || "{}"); if (typeof v === "string") return parseArgs(v); if (v && typeof v === "object") return v; } catch { /* Try the next repair. */ } }
-  throw new AppError("The model's tool call isn't valid JSON. Send the arguments again as one JSON object.");
-}
 
 export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void>; allowed: Set<string> }
 const runs = new Map<string, Run>();

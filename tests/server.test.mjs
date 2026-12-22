@@ -118,6 +118,27 @@ test("the questions follow the setting", async () => {
   assert.equal((await use({ access: "edit", accessAsk: "never" }, [w(1), d(1)].join("\n"))).asked, 0);
   assert.equal((await use({ access: "edit" }, [w(1), w(2), d(1)].join("\n"), true, true)).asked, 2, "one yes covers the same tool for this answer");
 });
+test("a model without a tool format of its own can use tools too", async () => {
+  fs.mkdirSync(path.join(root, "mine/plain")); fs.writeFileSync(path.join(root, "mine/plain/plain.gguf"), tinyGguf("{{ messages }}"));
+  await api("POST", "/api/models/file", { path: path.join(root, "mine/plain/plain.gguf") });
+  const m = (await api("GET", "/api/models?fresh")).find((x) => x.name.includes("plain"));
+  assert.equal(m.info.tools, false);
+  await api("PATCH", "/api/settings", { access: "read", accessFolders: [files], webAccess: false });
+  const c = await api("POST", "/api/chats", { model: `local:${m.id}` });
+  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text: call("read_file", { path: "notes.txt" }) });
+  const a = await follow(run);
+  assert.deepEqual(a.parts.map((p) => p.type), ["text", "tool", "text"], JSON.stringify(a));
+  assert.equal(a.parts[0].text.trim(), "On it."); assert.equal(a.parts[1].status, "done"); assert.match(a.parts[2].text, /The tool said: first line/);
+  assert.ok(!llm.seen().at(-1).tools);
+  const score = await api("POST", `/api/models/${m.id}/check-tools`);
+  assert.equal(score.of, 5); assert.equal((await api("GET", "/api/models")).find((x) => x.id === m.id).score.of, 5);
+  await api("PATCH", "/api/settings", { modelFiles: [path.join(root, "mine/mock.gguf")] });
+});
+test("several calls at once go back to the model one by one", async () => {
+  const p = await use({ access: "read" }, `${call("read_file", { path: "notes.txt" })}\n${call("list_folder", {})}`);
+  assert.equal(p.length, 2);
+  assert.ok(llm.seen().at(-1).messages.every((m) => (m.tool_calls?.length ?? 0) < 2));
+});
 test("programs run only with whole computer access", async () => {
   const text = [call("run_python", {}).replace("{}", '{"code": "print(6*7)",}'), call("run_command", { command: win ? 'Write-Output (40+2); if ($env:MY_TOKEN) { "leak" } else { "none" }; Write-Output "é $PWD".Length' : "echo $((40+2)); echo ${MY_TOKEN:-none}" })].join("\n");
   process.env.MY_TOKEN = "secret";

@@ -19,6 +19,7 @@ import { deleteModel, forgetModels, localModels } from "./models.ts";
 import { accessLog, applySettings, clearAccessLog } from "./access.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
+import { checkTools, toolScores } from "./toolcheck.ts";
 import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
 
@@ -55,7 +56,8 @@ router
   })
   // Engine and models
   .on("POST /api/engine/install", () => installEngine())
-  .on("GET /api/models", (c) => localModels(c.query.has("fresh")))
+  .on("GET /api/models", (c) => { const t = toolScores(); return localModels(c.query.has("fresh")).map((m) => ({ ...m, score: t[m.id] })); })
+  .on("POST /api/models/:id/check-tools", (c) => checkTools(c.params.id))
   .on("DELETE /api/models/:id", async (c) => { await unloadModel(c.params.id); deleteModel(c.params.id); })
   .on("POST /api/models/:id/load", async (c) => { await loadModel(c.params.id, await c.json()); })
   .on("POST /api/models/:id/unload", (c) => unloadModel(c.params.id))
