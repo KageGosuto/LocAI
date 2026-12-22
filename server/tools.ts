@@ -3,7 +3,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { allowedPath, allows, guarded, type Level } from "./access.ts";
+import { allowedPath, allows, guarded, policy, type Level } from "./access.ts";
 import { AppError, dir, errText, isWin, settings } from "./core.ts";
 import * as files from "./files.ts";
 import { runLines } from "./jobs.ts";
@@ -13,7 +13,8 @@ import { scriptPython } from "./python.ts";
 
 type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp";
 export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string }
-export interface ToolContext { chat: string; collections: string[]; signal: AbortSignal; note?: (text: string) => void }
+/** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
+export interface ToolContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; signal: AbortSignal; note?: (text: string) => void }
 
 const str = (description: string) => ({ type: "string", description });
 const tool = (name: string, label: string, kind: Kind, description: string, properties: any, required = Object.keys(properties)): ToolSpec => ({ name, label, kind, description, parameters: { type: "object", properties, required } });
@@ -36,15 +37,15 @@ const needs: Partial<Record<Kind, Level>> = { look: "read", change: "edit", dele
 const byName = new Map(builtin.map((t) => [t.name, t]));
 
 export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
-  const list = builtin.filter((t) => (t.kind === "web" ? settings().webAccess : t.kind === "docs" ? hasDocs : allows(needs[t.kind]!)));
-  return [...list, ...(await mcpTools())];
+  const list = builtin.filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : allows(needs[t.kind]!)));
+  return [...list, ...(policy().mcp === false ? [] : await mcpTools())];
 }
 /** Whether this tool brings the computer's own files or programs into the chat. */
 export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
 
 /** private is true once a chat has seen files, because a web address could then carry them out. */
 export function needsApproval(t: ToolSpec, private_: boolean) {
-  const s = settings();
+  const s = policy();
   if (t.kind === "mcp") return s.mcpAsk;
   if (t.kind === "change") return s.accessAsk === "changes";
   if (t.kind === "delete" || t.kind === "run") return s.accessAsk !== "never";
@@ -167,6 +168,7 @@ export const powershellScript = (command: string) => `$ProgressPreference = 'Sil
 
 export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise<string> {
   const need = (k: string) => { if (typeof args?.[k] !== "string" || !args[k].trim()) throw new AppError(`The call is missing "${k}".`); return args[k] as string; };
+  if (t.server && policy().mcp === false) throw new AppError("The user has tool servers turned off for this agent.");
   if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx.signal));
   const within = <T,>(level: Level | "web", f: (s: AbortSignal) => Promise<T>) => guarded(level, ctx.signal, f);
   switch (t.name) {
@@ -183,11 +185,11 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
       const python = await scriptPython((l) => ctx.note?.(`Setting up Python for the first time. ${l}`));
       s.throwIfAborted();
       ctx.note?.("");
-      const cwd = workFolder(ctx.chat);
+      const cwd = workFolder(ctx.work);
       fs.writeFileSync(path.join(cwd, "_run.py"), need("code"));
       return runCode(python, ["_run.py"], cwd, s);
     }));
-    case "run_command": return clip(await within("full", (s) => runCommand(need("command"), workFolder(ctx.chat), s)));
+    case "run_command": return clip(await within("full", (s) => runCommand(need("command"), workFolder(ctx.work), s)));
     case "web_search": return within("web", (s) => webSearch(need("query"), s));
     case "read_page": return within("web", async (s) => {
       const res = await fetchPublic(need("url"), s);
