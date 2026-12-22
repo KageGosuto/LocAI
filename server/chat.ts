@@ -460,7 +460,10 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
 /** What the chat has read so far, for deciding whether an address or a form could carry something private away. */
 function whatIsKnown(msgs: Message[], files: boolean, before: string[] = []): Known {
   const results = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.result ? [p.result] : [])));
-  const said = msgs.flatMap((m) => (m.role === "user" ? m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) : []));
+  // meta.said holds the person's own words when the message was put together by LocAI or came from another agent.
+  const words = (m: Message) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : []));
+  const said = msgs.flatMap((m) => (m.role !== "user" ? [] : m.meta.said === undefined ? words(m) : [m.meta.said]));
+  results.push(...msgs.flatMap((m) => (m.role === "user" && m.meta.said !== undefined ? words(m) : [])));
   // Only the browser's own results say where the chat has been, because other text could fake the mark.
   const been = msgs.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool" && p.name.startsWith("browse_") && p.result ? pageAddresses(p.result) : [])));
   return { files, been, hosts: [...new Set([...before, ...results.flatMap(pageHosts)])], said: said.join("\n"), text: results.join("\n") };
@@ -478,7 +481,7 @@ function circles(answer: Message) {
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
 const projectOf = (chat: string): string | null => (db.prepare("SELECT project FROM chats WHERE id=?").get(chat) as any)?.project ?? null;
 /** Whether words that the person didn't write came in, such as an attached file, a document or a web page. */
-const sawOthers = (msgs: Message[]) => msgs.some((m) => m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && ["web", "docs", "mcp", "browse", "look", "run"].includes(p.kind || ""))));
+const sawOthers = (msgs: Message[]) => msgs.some((m) => m.meta.from || m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && ["web", "docs", "mcp", "browse", "look", "run"].includes(p.kind || ""))));
 const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online) || t.name === "search_chats";
 
 async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, outside: boolean, known: () => Known, model: string, sent: Pick<ToolContext, "picture" | "given">, host?: Host) {

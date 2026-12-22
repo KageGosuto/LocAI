@@ -73,4 +73,7 @@ Section Uninstall
   Delete "$DESKTOP\LocAI.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${KEY}"
+  ; The entry that starts LocAI at sign-in, and what Windows noted about it.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LocAI"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "LocAI"
 SectionEnd

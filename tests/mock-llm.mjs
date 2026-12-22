@@ -31,6 +31,8 @@ export function tinyGguf(template = "{% if tools %}<tool_call>{% endif %}") {
 if (process.argv.includes("--port")) {
   const here = path.dirname(fs.realpathSync(process.argv[1]));
   let n = 0;
+  // The real engine ends together with LocAI on Windows. Here a small starter sits in between, so this follows it.
+  if (process.platform === "win32") setInterval(() => { try { process.kill(process.ppid, 0); } catch { process.exit(); } }, 300);
   http.createServer(async (q, r) => {
     if (q.url === "/health") return r.end("{}");
     if (q.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) { r.statusCode = 401; return r.end("{}"); }

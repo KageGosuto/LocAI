@@ -2,6 +2,10 @@
 
 ## Next
 
+- Agents can hand work to each other. The one that asked gets the report and goes on with it. Handed-over work may only do what both agents may do, never goes in circles, and shows who asked whom. One button stops the whole job.
+- Agents keep working while the computer is on. LocAI starts when you sign in to Windows, without a window, as soon as you have an agent. You can turn that off on the Agents page or in Settings.
+- Work that was cut off by a restart, a crash or quitting LocAI goes on where it was. After a crash LocAI starts again by itself.
+- The computer stays awake while agents work, unless it runs on battery. You can turn that off too.
 - Research works with models that can't be held to a fixed answer form, such as Gemma 3.
 - A hole in a 3D model goes all the way through when the model gives no height for it.
 

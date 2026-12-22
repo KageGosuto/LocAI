@@ -24,7 +24,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Images and video | Create and edit | Create and edit pictures, short clips from words | Clips that start from a picture, other models, editing part of a picture, sound in video |
 | Audio | Speech to text, text to speech, voices, music | Speech to text, dictation, text to speech, voices from a description, music, sound effects | Voice cloning is left out on purpose |
 | Research and browser | Deep research, built-in browser | Research with a cited report, and a Chromium browser shared by the person and their models | |
-| Scheduled tasks | Yes | Yes, by agents that keep a memory and have access limits of their own | Starting on events other than a time |
+| Scheduled tasks | Yes | Yes, by agents that keep a memory, have access limits of their own, hand work to each other and go on while the computer is on | Starting on events other than a time |
 | Characters, translation, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |
 
@@ -51,7 +51,7 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 | Inference | Downloads the llama.cpp build that fits the graphics card and runs one process per loaded model | `server/engine.ts` |
 | Pictures, video and sound | Downloads stable-diffusion.cpp and audio.cpp and runs one of them for each request, one at a time | `server/create.ts`, `server/makers.ts` |
 | Training and export | A private Python setup, made on first use | `python/`, `server/training.ts`, `server/exporter.ts` |
-| Agents | Instructions, memory, tasks and background work, on top of the same chat loop and access checks | `server/agents.ts` |
+| Agents | Instructions, memory, tasks, background work and handing work over, on top of the same chat loop and access checks | `server/agents.ts` |
 | Interface | React | `ui/src` |
 
 ## What has been tested

@@ -3,13 +3,13 @@ import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { startAgents, stopAgents, type Notice } from "./agents.ts";
+import { startAgents, stopAgents, type Desk, type Notice } from "./agents.ts";
 import { closeBrowser, openBrowser, type Driver } from "./browser.ts";
 import { stopAllRuns } from "./chat.ts";
-import { type Cipher, db, openCore } from "./core.ts";
+import { bus, type Cipher, db, openCore } from "./core.ts";
 import { restoreDownloads } from "./downloads.ts";
 import { dispatch, listen, sendJson, serveStatic } from "./http.ts";
-import { killAll } from "./jobs.ts";
+import { killAll, childPids } from "./jobs.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
 import { setPrinter } from "./office.ts";
@@ -18,14 +18,15 @@ import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; desk?: Desk & { children?(pids: number[]): void } }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
   setSealed(o.sealed, path.join(here, "pyodide"));
   restoreDownloads();
   openBrowser(o.browser);
-  startAgents(o.notify);
+  if (o.desk?.children) bus.on("children", () => o.desk!.children!(childPids()));
+  startAgents(o.notify, o.desk);
   const token = o.token || randomBytes(24).toString("hex");
   const cookie = (h = "") => h.match(/(?:^|;\s*)locai=([\w-]+)/)?.[1] || "";
   const same = (a: string) => a.length === token.length && timingSafeEqual(Buffer.from(a), Buffer.from(token));

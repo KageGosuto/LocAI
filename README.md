@@ -94,9 +94,17 @@ An agent is a model with a job that lasts. You name it, write its instructions a
 - **Memory**: it keeps short notes between chats and tasks. You can read, change and remove every note.
 - **Access**: it follows the same levels as chats, or limits of its own that only you can change. No tool lets an agent raise its access or turn on a task by itself. It can only suggest one.
 - **Work**: one piece runs at a time. When something needs your OK, the question waits on the Agents page and the next agent carries on. If you don't answer in time, it goes on without that step.
-- **Control**: every step and report is kept, and you can stop one piece of work, pause one agent or pause them all.
+- **Teamwork**: an agent can hand part of a job to another one and gets its report back. Handed-over work may only do what both agents may do. What one agent read privately stays private when it is passed on. An agent that is already in the line can't be asked again, and one job is handed over at most 20 times. You can keep an agent out of this under Setup.
+- **Control**: every step and report is kept, and you can stop one piece of work, stop a whole job that several agents share, pause one agent or pause them all.
 
-Tasks run while LocAI is running, also with its window closed. Small models sometimes stop early on long jobs, so check the report. Of the small ones tested, `granite4:3b` finished the most. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
+Agents go on for as long as the computer is on:
+
+- LocAI starts when you sign in to Windows, as an icon near the clock and without a window. This begins once you have an agent, needs no administrator rights, and can be turned off on the Agents page or in Settings.
+- Work that was cut off by a restart or a crash goes on where it was, and tasks that came due meanwhile run afterwards.
+- The computer doesn't go to sleep while an agent works, unless it runs on battery. This can be turned off too.
+- Nothing runs while the computer sleeps, is off or you are signed out. Locking the screen is fine.
+
+Small models sometimes stop early on long jobs, so check the report. Of the small ones tested, `granite4:3b` finished the most. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
 
 ## Work on the code
 

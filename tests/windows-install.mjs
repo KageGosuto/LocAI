@@ -1,9 +1,11 @@
-// Installs the finished setup file silently, opens LocAI, checks that it answers, then removes it.
+// Installs the finished setup file silently, opens LocAI, checks that it answers, starts at sign-in and comes back after a
+// crash, then removes it.
 import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const at = path.join(process.env.LOCALAPPDATA, "Programs", "LocAI"), exe = path.join(at, "LocAI.exe");
 const wait = async (f, s, what) => { for (let i = 0; i < s * 2; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 500)); } throw new Error(`Timed out: ${what}`); };
@@ -14,9 +16,29 @@ const app = spawn(exe, ["--no-sandbox"], { env: { ...process.env, LOCAI_DATA: da
 await wait(() => fs.existsSync(path.join(data, "locai.db")), 60, "the app's database");
 await new Promise((r) => setTimeout(r, 5000));
 assert.equal(app.exitCode, null, "LocAI closed by itself");
-execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "inherit" });
+const env = { ...process.env, LOCAI_DATA: data }, quit = async () => { spawn(exe, ["--no-sandbox", "--quit"], { env, stdio: "ignore" }); await wait(() => !main(), 30, "LocAI to end"); };
+// The first process of LocAI, without its helpers.
+const main = () => execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='LocAI.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"], { encoding: "utf8" }).split(/\r?\n/).filter((l) => l.trim() && !/--type=| -e /.test(l)).map((l) => Number(l.split(" ")[0]))[0];
+const run = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", approved = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+const value = (key) => { try { return execFileSync("reg", ["query", key, "/v", "LocAI"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/).find((l) => l.includes("REG_")).trim(); } catch { return ""; } };
+assert.equal(value(run), "", "without agents it doesn't start by itself");
+await quit();
+const db = new DatabaseSync(path.join(data, "locai.db")); db.prepare("INSERT INTO agents(id,name,config,created) VALUES('a','Ann','{}',1)").run(); db.close();
+const start = async () => { spawn(exe, ["--no-sandbox", "--hidden"], { env, stdio: "ignore" }); await wait(main, 30, "LocAI to start"); await new Promise((r) => setTimeout(r, 6000)); };
+await start();
+console.log(value(run), "|", value(approved));
+assert.ok(value(run).toLowerCase().includes(exe.toLowerCase()) && value(run).includes("--hidden"), "it starts at sign-in, out of sight");
+const first = main(); execFileSync("taskkill", ["/PID", String(first), "/F"], { stdio: "inherit" });
+await wait(() => { const p = main(); return p && p !== first; }, 40, "LocAI to come back after a crash");
+await new Promise((r) => setTimeout(r, 6000)); await quit();
+// Turned off under Startup apps in Windows, it stays off.
+const no = "030000000000000000000000";
+execFileSync("reg", ["add", approved, "/v", "LocAI", "/t", "REG_BINARY", "/d", no, "/f"], { stdio: "ignore" });
+await start(); assert.ok(value(approved).endsWith(no), "a no in Windows' own settings is kept"); await quit();
+await new Promise((r) => setTimeout(r, 6000)); assert.equal(main(), undefined, "after a normal end it stays closed");
 const remove = fs.readdirSync(at).find((f) => /^uninst.*\.exe$/i.test(f));
 execFileSync(path.join(at, remove), ["/S"], { stdio: "inherit" });
 await wait(() => !fs.existsSync(exe), 60, "removal");
-console.log("Installed, opened and removed.");
+assert.equal(value(run), "", "nothing is left that starts LocAI");
+console.log("Installed, opened, brought back and removed.");
 process.exit();
