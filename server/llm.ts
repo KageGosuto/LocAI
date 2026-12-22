@@ -1,11 +1,12 @@
 // Talks to the model engine on this computer. There is no other place a chat can go.
-import { AppError, newId } from "./core.ts";
-import { loadModel, withModel, type LoadOptions } from "./engine.ts";
+import { AppError, errText, newId } from "./core.ts";
+import { loadModel, withModel, type Loaded, type LoadOptions } from "./engine.ts";
 import { findModel } from "./models.ts";
+import { asText, CallReader, type ToolCall } from "./toolcalls.ts";
 
 export interface Sampling { temperature?: number; top_p?: number; top_k?: number; min_p?: number; repeat_penalty?: number; max_tokens?: number; seed?: number }
 export interface StreamInput { model: string; messages: any[]; tools?: any[]; sampling?: Sampling; thinking?: boolean; load?: LoadOptions; schema?: any; signal: AbortSignal }
-export interface ToolCall { id: string; name: string; args: string }
+export type { ToolCall };
 export interface StreamResult { text: string; reasoning: string; calls: ToolCall[]; finish: string; input?: number; output?: number; speed?: number }
 export type OnDelta = (d: { text?: string; reasoning?: string }) => void;
 
@@ -25,19 +26,30 @@ export async function stream(i: StreamInput, onDelta: OnDelta): Promise<StreamRe
   const load = loadModel(id, i.load);
   // A stop request during loading should answer at once; the model keeps loading for next time.
   await Promise.race([load, new Promise((_, bad) => i.signal.addEventListener("abort", () => bad(i.signal.reason), { once: true }))]);
-  return withModel(id, i.load || {}, (l) => request(`http://127.0.0.1:${l.port}/v1`, l.key, l.name, i, onDelta));
+  return withModel(id, i.load || {}, async (l) => {
+    if (!i.tools?.length || l.tools === false) return request(l, i, onDelta, true);
+    let said = false;
+    try { return await request(l, i, (d) => { said = true; onDelta(d); }, false); } catch (e) {
+      // Some models claim to support tools but their chat format fails on them.
+      if (said || i.signal.aborted || !/template|jinja|parser|tool/i.test(errText(e))) throw e;
+      l.tools = false;
+      return request(l, i, onDelta, true);
+    }
+  });
 }
 
-async function request(base: string, key: string, model: string, i: StreamInput, onDelta: OnDelta): Promise<StreamResult> {
+/** plain describes the tools in words, for models without a tool format of their own. */
+async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boolean): Promise<StreamResult> {
+  const base = `http://127.0.0.1:${l.port}/v1`, tools = i.tools || [];
   const s = Object.fromEntries(Object.entries(i.sampling || {}).filter(([, v]) => v !== undefined && v !== null)) as Sampling;
-  const body: any = { model, messages: i.messages, stream: true, stream_options: { include_usage: true }, ...s };
+  const body: any = { model: l.name, messages: plain ? asText(i.messages, tools) : i.messages, stream: true, stream_options: { include_usage: true }, ...s };
   if (body.max_tokens !== undefined && body.max_tokens <= 0) delete body.max_tokens;
-  if (i.tools?.length) body.tools = i.tools;
+  if (tools.length && !plain) body.tools = tools;
   if (i.schema) body.response_format = { type: "json_schema", json_schema: { name: "answer", schema: i.schema } };
   if (i.thinking !== undefined) body.chat_template_kwargs = { enable_thinking: i.thinking };
   let res: Response;
   try {
-    res = await fetch(`${base}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify(body), signal: i.signal });
+    res = await fetch(`${base}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${l.key}` }, body: JSON.stringify(body), signal: i.signal });
   } catch (e) {
     if (i.signal.aborted) throw e;
     throw new AppError("The model stopped unexpectedly. Send the message again to reload it.", 502);
@@ -53,6 +65,9 @@ async function request(base: string, key: string, model: string, i: StreamInput,
   const t0 = Date.now();
   let first = 0, rest = "";
   const dec = new TextDecoder();
+  const say = (text: string) => { out.text += text; onDelta({ text }); };
+  // Models with a tool format sometimes write a call as text too, so every answer is checked.
+  const reader = tools.length ? new CallReader(tools, say, plain) : null;
   const line = (l: string) => {
     if (!l.startsWith("data:")) return;
     const d = l.slice(5).trim();
@@ -68,7 +83,7 @@ async function request(base: string, key: string, model: string, i: StreamInput,
     const think = delta.reasoning_content ?? delta.reasoning;
     if ((delta.content || think) && !first) first = Date.now();
     if (typeof think === "string" && think) { out.reasoning += think; onDelta({ reasoning: think }); }
-    if (delta.content) { out.text += delta.content; onDelta({ text: delta.content }); }
+    if (delta.content) { if (reader) reader.push(delta.content); else say(delta.content); }
     for (const t of delta.tool_calls || []) {
       const n = t.index ?? 0;
       const call = (out.calls[n] ??= { id: t.id || newId("call_"), name: "", args: "" });
@@ -81,8 +96,12 @@ async function request(base: string, key: string, model: string, i: StreamInput,
     const lines = (rest + dec.decode(chunk, { stream: true })).split(/\r?\n/);
     rest = lines.pop()!;
     lines.forEach(line);
+    // Without a tool format, a model may go on to invent the result, so stop at the call.
+    if (plain && reader?.calls.length) break;
   }
   if (rest) line(rest);
+  reader?.end();
+  if (reader?.calls.length && !out.calls.length) out.calls = reader.calls;
   out.calls = out.calls.filter((c) => c?.name);
   if (!out.speed && out.output && first) out.speed = out.output / Math.max(0.05, (Date.now() - (first || t0)) / 1000);
   return out;

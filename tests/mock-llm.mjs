@@ -41,11 +41,15 @@ if (process.argv.includes("--port")) {
     r.writeHead(200, { "content-type": "text/event-stream" });
     const send = (delta, finish_reason = null) => r.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\n\n`);
     const last = j.messages.at(-1), text = typeof last.content === "string" ? last.content : last.content.at(-1).text;
+    // A model without a tool format of its own gets the tools in words, so it answers in words too.
+    const plain = !j.tools && /You have tools that really work/.test(j.messages[0].content), result = plain && text.match(/^Result of \w+:\n([\s\S]*)$/);
     const calls = last.role === "user" ? [...text.matchAll(/^call (\w+) (.*)$/gm)] : [];
     if (j.response_format) {
       const p = j.response_format.json_schema.schema.properties;
       send({ content: JSON.stringify(Object.fromEntries(Object.keys(p).map((k) => [k, k === "score" ? (/reject/i.test(text) ? 1 : 5) : `${k} for ${text.slice(0, 20)}`]))) });
     } else if (last.role === "tool") send({ content: `The tool said: ${last.content.trim()}` });
+    else if (result) send({ content: `The tool said: ${result[1].trim()}` });
+    else if (calls.length && plain) { const c = calls[0]; for (const w of `On it.\n\n\`\`\`tool\n{"name": "${c[1]}", "arguments": ${c[2]}}\n\`\`\`\nResult of ${c[1]}: made up`.match(/.{1,5}|\n/gs)) send({ content: w }); }
     else if (calls.length) { calls.forEach(([, name, args], index) => send({ tool_calls: [{ index, id: `c${n}-${index}`, function: { name, arguments: args } }] })); send({}, "tool_calls"); }
     else if (/slow/i.test(text)) { for (let i = 0; i < 200 && !r.destroyed; i++) { send({ content: `word${i} ` }); await new Promise((ok) => setTimeout(ok, 30)); } }
     else { send({ reasoning_content: "A short overview will do." }); for (const w of "Here is a **quick comparison** of the two sorts.".split(/(?<= )/)) send({ content: w }); }

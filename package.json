@@ -1,7 +1,7 @@
 {
   "name": "locai",
   "productName": "LocAI",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Run, compare and fine-tune language models on your own computer",
   "author": "Shaun Rustage",
   "private": true,
@@ -22,6 +22,7 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "dompurify": "^3.5.2",
     "fflate": "^0.8.4",
