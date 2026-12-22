@@ -106,6 +106,22 @@ Agents go on for as long as the computer is on:
 
 Small models sometimes stop early on long jobs, so check the report. Of the small ones tested, `granite4:3b` finished the most. An agent with whole computer access can run programs, so treat that level as giving it your own permissions.
 
+## The Android app
+
+Chat with your computer's models from your phone, answer when a model asks before it changes something, and see and control the computer's screen. The models, chats and files stay on the computer. It needs Android 10 or newer.
+
+1. On the phone, get the `.apk` file from [Releases](https://github.com/KageGosuto/LocAI/releases) and open it. It doesn't come from the Play Store, so Android asks you to allow the installation.
+2. In LocAI on the computer, open **Phone** and turn on **Let paired phones connect**. When Windows asks, allow LocAI on private networks.
+3. Choose **Add a phone**, scan the code with the app, compare the number on both screens and let the phone in.
+
+**What a phone can do.** It can use your chats, and models keep the access level you chose on the computer. A phone can't change that level, the settings, the models or the tools. Seeing and controlling the screen is a separate switch for each phone and is off at first. A phone with that switch on can do whatever you can do at the computer, so the app asks for your fingerprint or PIN when it opens, if the phone has a lock. A bar at the top of the computer's screen says when a phone is using it, and its **Stop** button ends that and turns the switch off.
+
+**How it is protected.** The link is off until you turn it on. It uses TLS 1.3 with a certificate on both sides: the phone knows the computer from the code, and the computer knows each phone you let in. You can remove a phone at any time, and it is cut off at once.
+
+**Away from home.** Install [Tailscale](https://tailscale.com/download) on the computer and the phone and sign in to the same account. It is free for personal use and joins both in a private network. Connect once at home afterwards, so that the phone learns the new address. Don't open a port on your router. LocAI turns away connections from the internet.
+
+**Limits.** The computer has to be on, awake and running LocAI. Windows doesn't let other programs show or control its sign-in screen, its questions about administrator rights, or programs that run as administrator. There is no sound from the computer yet.
+
 ## Work on the code
 
 Needs Node 22 or newer.
@@ -116,9 +132,10 @@ Needs Node 22 or newer.
 | `npm start` | Builds and opens the app |
 | `npm run serve` | Runs without a window and prints an address to open |
 | `npm test` | Runs the tests. The browser tests also need `npx install-electron` and `npm run build` first |
+| `npm run build:phone` | Builds the pages inside the Android app. Then `./gradlew assembleDebug` in `android/` makes the app, which needs the Android SDK |
 | `npm run dist:win` | Builds the Windows zip and installer into `release/` |
 
-`server/` is the local server, `ui/` the interface, `electron/` the window and the browser's pages, and `python/` the training and export workers. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
+`server/` is the local server, `ui/` the interface, `electron/` the window and the browser's pages, `python/` the training and export workers, `phone/` the pages of the Android app and `android/` the app around them. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
 
 ## Credits and license
 

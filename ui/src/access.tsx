@@ -1,6 +1,6 @@
 import { ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { call, del, patch, useData, when } from "./api";
+import { call, del, patch, useData, when, onPhone } from "./api";
 import { Button, Confirm, Empty, Field, Icon, Page, Popover, Switch, useAction, useApp } from "./ui";
 
 export const levels: [string, string, string][] = [
@@ -51,7 +51,10 @@ export function AccessButton() {
   const { status, go } = useApp();
   const { pick, ask, save, busy } = useLevel();
   if (!status) return null;
-  const s = status.settings, folders = s.accessFolders.length;
+  const s = status.settings;
+  // A phone shows the level. Only someone at the computer can change it.
+  if (onPhone) return <button type="button" className={`btn access lv-${s.access}`} onClick={() => go("access")}><ShieldCheck size={15} />{levelName(s.access)}{s.webAccess ? ", web" : ""}</button>;
+  const folders = s.accessFolders.length;
   return <><Popover className="up" button={(open, is) => <button type="button" className={`btn access lv-${s.access}`} aria-expanded={is} onClick={open}><ShieldCheck size={15} />{levelName(s.access)}{s.webAccess ? ", web" : ""}{s.browserAccess && window.desktop ? ", browser" : ""}</button>}>
     {(close) => <><h3>What models can do on this computer</h3>
       <Levels name="quick-level" now={s.access} busy={busy} pick={(l) => void pick(l)} />

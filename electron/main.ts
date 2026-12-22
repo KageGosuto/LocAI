@@ -7,11 +7,12 @@ import { pathToFileURL } from "node:url";
 
 import { desk, goodbye, hidden } from "./background.ts";
 import { createBrowser, shortcut } from "./browser.ts";
+import { createRemote } from "./remote.ts";
 import { createSealed, nameScheme } from "./sandbox.ts";
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let server: { port: number; url: string; close(): Promise<void> } | null = null;
+let server: { port: number; url: string; phones: { on(): boolean; off(): Promise<void> }; close(): Promise<void> } | null = null;
 let quitting = false;
 let noticed = "";
 // Somebody opened LocAI while it was still starting out of sight.
@@ -33,6 +34,14 @@ function notify(n: { title: string; text: string; agent: string }) {
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { return { width: 1280, height: 820 }; } };
 const icon = () => nativeImage.createFromPath(path.join(__dirname, "icon.png"));
+
+/** The menu of the icon near the clock. While phones are connected it names them and can cut them off. */
+function trayMenu(phones: string[] = []) {
+  if (!tray) return;
+  tray.setToolTip(phones.length ? `LocAI, connected to ${phones.join(", ")}`.slice(0, 120) : "LocAI");
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: () => open() }, { label: "Agents", click: () => open("agents") }, { label: "Phone", click: () => open("phone") },
+    ...(server?.phones.on() ? [{ label: "Turn off the phone link", click: () => void server?.phones.off().then(() => trayMenu()) }] : []), { type: "separator" as const }, { label: "Quit", click: () => app.quit() }]));
+}
 
 /** Turns a page that LocAI wrote into a PDF. It loads without scripts, and nothing in it can reach the internet or other files. */
 async function print(html: string) {
@@ -108,6 +117,7 @@ else {
         sealed: createSealed(() => path.join(__dirname, "pyodide")),
         dataDir: dataDir(),
         browser: browser.driver,
+        screen: createRemote(trayMenu),
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
       ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory"] }); return r.filePaths[0] || null; });
@@ -118,8 +128,7 @@ else {
       ipcMain.on("browser-focus", (e) => { if (e.sender === win?.webContents) browser.focus(); });
       if (!hidden() || wanted) open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
-      tray.setToolTip("LocAI");
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open LocAI", click: () => open() }, { label: "Agents", click: () => open("agents") }, { type: "separator" }, { label: "Quit", click: () => app.quit() }]));
+      trayMenu();
       tray.on("click", () => open());
       tray.on("balloon-click", () => open(noticed));
     } catch (e) {

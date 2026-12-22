@@ -4,3 +4,5 @@ release
 __pycache__
 *.pyc
 dist-test
+dist-phone
+shots
