@@ -79,7 +79,7 @@ export function deleteDocument(id: string) {
 }
 export const chunksOf = (collection: string) => db.prepare("SELECT c.text, d.name AS document FROM passages c JOIN documents d ON d.id=c.document WHERE c.collection=? ORDER BY d.created, c.position").all(collection) as { text: string; document: string }[];
 
-const common = new Set("a an and are as at be but by can do does for from has have how i in is it its me my of on or that the their this to was what when where which who why will with you your about tell".split(" "));
+const common = new Set("a about all also am an and any are as at be been being but by can could did do does done for from get got has have he her him his how i if in into is it its just may me might must my need no not of off on or our out over please she should so some tell than that the their them then there these they this those to too up us very want was we were what when where which who why will with would yes you your".split(" "));
 /** Passages that contain the words come together with passages that mean the same, when the model for that is here. */
 export async function searchDocuments(query: string, ids: string[], limit: number): Promise<{ text: string; name: string }[]> {
   if (!ids.length || !query.trim()) return [];

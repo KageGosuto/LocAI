@@ -26,7 +26,7 @@
 - Research: press the button next to the message box and a model searches the web, reads up to ten pages, follows up on what is missing and writes a report with links to the pages it used. This takes minutes.
 - Choose who searches the web for your models: DuckDuckGo, Brave Search, Tavily, Exa or a SearXNG server of your own. Keys are stored on your computer.
 - Skills: instructions for 42 kinds of jobs, from proofreading to finding bugs. Pick one with / in the message box, or let a model open the one that fits. Write your own, change ours, or add skills from GitHub, a zip file or a folder.
-- A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
+- A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps. Servers that come as one .mcpb or .dxt file can be added too: LocAI shows what is in the file and what it asks for before anything runs.
 - Online tool servers, which work only while web access is on. LocAI signs in through your own browser.
 - Tool servers can return pictures and sound, show their progress, ask you questions, offer prompts and files, and use your local model if you agree.
 - Servers that need Node.js or uv work without installing either first.

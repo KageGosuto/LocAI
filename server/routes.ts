@@ -18,6 +18,7 @@ import * as cards from "./cards.ts";
 import * as docs from "./knowledge.ts";
 import * as meaning from "./meaning.ts";
 import { modelSees, parseRef } from "./llm.ts";
+import { bundleAbout, openBundle } from "./bundles.ts";
 import * as mcp from "./mcp.ts";
 import { mediaFile } from "./media.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
@@ -153,6 +154,9 @@ router
   .on("POST /api/mcp/:id/sign-in", (c) => mcp.signIn(c.params.id))
   .on("POST /api/mcp/:id/sign-out", (c) => mcp.signOut(c.params.id))
   .on("POST /api/mcp-import", async (c) => mcp.importMcp((await c.json()).text))
+  .on("POST /api/mcp-bundle", async (c) => openBundle(await c.raw(500e6)))
+  .on("GET /api/mcp-bundle/:id", (c) => bundleAbout(c.params.id))
+  .on("POST /api/mcp-bundle/:id", async (c) => mcp.saveBundle(c.params.id, await c.json()))
   .on("GET /api/mcp-catalog", () => catalog)
   .on("GET /api/mcp-registry", (c) => searchRegistry(c.query.get("q") || ""))
   .on("GET /api/mcp-offers", () => mcp.mcpOffers())

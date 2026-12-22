@@ -3,6 +3,7 @@ import { Client, SSEClientTransport, StreamableHTTPClientTransport, Unauthorized
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
+import { bundleAbout, bundleStart, bundleValues, dropBundle } from "./bundles.ts";
 import { allows, guarded, policy, withPolicy, type Policy } from "./access.ts";
 import { AppError, announce, db, errText, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
 import { splitArgs } from "./engine.ts";
@@ -11,8 +12,8 @@ import { resolveCommand } from "./runtimes.ts";
 import { signInPage, SignIn } from "./signin.ts";
 import type { ToolSpec } from "./tools.ts";
 
-/** web marks a program on this computer that goes online, so it follows the web switch too. everywhere lets a program on this computer be used below whole computer access. off lists tools the person turned off. */
-interface Config { type: "command" | "url"; target: string; everywhere?: boolean; web?: boolean; off?: string[]; clientId?: string }
+/** web marks a program on this computer that goes online, so it follows the web switch too. everywhere lets a program on this computer be used below whole computer access. off lists tools the person turned off. bundle names the folder of a server that came as one file. */
+interface Config { type: "command" | "url"; target: string; everywhere?: boolean; web?: boolean; off?: string[]; clientId?: string; bundle?: string }
 export interface Question { title: string; message: string; fields?: any; url?: string; confirm?: string }
 export interface Reply { action: "accept" | "decline" | "cancel"; values?: any }
 /** What a chat offers to a tool server while one of its tools runs. */
@@ -104,12 +105,12 @@ async function open(r: Row, auth?: SignIn): Promise<Conn> {
         await client.connect(new SSEClientTransport(url, options) as any, { timeout: 30000 }).catch((e2: any) => { throw e2 instanceof UnauthorizedError ? e2 : e; });
       }
     } else {
-      const [name, ...args] = splitArgs(r.target);
       const say = (l: string) => { notes.set(r.id, l); announce("mcp"); };
+      const own = r.bundle ? await bundleStart(r.bundle, extra, say) : null, [name, ...args] = own ? [own.command, ...own.args] : splitArgs(r.target);
       const run = await resolveCommand(name, say), base = { ...getDefaultEnvironment(), ...network() }, key = Object.keys(base).find((k) => k.toLowerCase() === "path") || "PATH";
       say(/^(npx|uvx)/i.test(name) ? "Starting. The first time, this downloads the server." : "Starting");
       if (run.path) base[key] = [run.path, base[key]].filter(Boolean).join(process.platform === "win32" ? ";" : ":");
-      const t = new StdioClientTransport({ command: run.command, args, env: { ...base, ...extra }, stderr: "pipe" });
+      const t = new StdioClientTransport({ command: run.command, args, cwd: own?.cwd, env: { ...base, ...(own ? own.env : extra) }, stderr: "pipe" });
       t.stderr?.on("data", (d: Buffer) => { said.push(...d.toString().split(/\r?\n/).filter(Boolean)); said.splice(0, said.length - 20); });
       await client.connect(t as any, { timeout: 180000 });
     }
@@ -256,7 +257,7 @@ export async function saveMcp(b: Partial<Row> & { secrets?: Record<string, strin
   if (rows().some((x) => x.id !== b.id && x.name.toLowerCase() === r.name!.trim().toLowerCase())) throw new AppError("Another tool server has that name.");
   const type = r.type === "url" ? "url" : "command", target = r.target.trim();
   if (type === "url") checkAddress(target);
-  const id = b.id || newId(), config: Config = { type, target, web: r.web === true || undefined, everywhere: old ? r.everywhere !== false : b.everywhere === true, off: Array.isArray(r.off) ? r.off.map(String) : [], clientId: r.clientId?.trim() || undefined };
+  const id = b.id || newId(), config: Config = { type, target, web: r.web === true || undefined, everywhere: old ? r.everywhere !== false : b.everywhere === true, off: Array.isArray(r.off) ? r.off.map(String) : [], clientId: r.clientId?.trim() || undefined, bundle: r.bundle };
   const same = old && old.target === target && old.type === type && !b.secrets && old.clientId === config.clientId && old.enabled === (r.enabled !== false) && old.name === r.name.trim();
   if (!same) await drop(id);
   if (old && (old.target !== target || old.clientId !== config.clientId)) secretSet(`mcp-auth:${id}`, "");
@@ -270,9 +271,17 @@ export async function saveMcp(b: Partial<Row> & { secrets?: Record<string, strin
 }
 export async function deleteMcp(id: string) {
   await drop(id);
+  const { bundle } = rows().find((r) => r.id === id) || {};
   db.prepare("DELETE FROM mcp WHERE id=?").run(id);
   for (const k of ["mcp", "mcp-auth", "mcp-client"]) secretSet(`${k}:${id}`, "");
+  if (bundle) try { dropBundle(bundle); } catch { /* Windows can hold a file for a moment. The next bundle to be opened clears it. */ }
   announce("mcp");
+}
+/** Adds a server that came as one file, or changes its answers. */
+export async function saveBundle(bundle: string, b: { name?: string; values?: Record<string, string>; everywhere?: boolean; web?: boolean }) {
+  const old = rows().find((r) => r.bundle === bundle), saved = old ? JSON.parse(secretGet(`mcp:${old.id}`) || "{}") : {};
+  const { name, version } = bundleAbout(bundle), secrets = bundleValues(bundle, b.values || {}, saved);
+  return saveMcp({ id: old?.id, name: b.name || name, type: "command", target: [name, version].filter(Boolean).join(" "), secrets, everywhere: b.everywhere === true, web: b.web === true, bundle });
 }
 export async function retryMcp(id: string) { find(id); await drop(id); announce("mcp"); }
 

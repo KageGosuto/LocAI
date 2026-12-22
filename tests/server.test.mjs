@@ -493,6 +493,36 @@ test("servers from another app's settings can be pasted, and a broken one says w
   for (const m of await servers()) await api("DELETE", `/api/mcp/${m.id}`);
 });
 const agent = async (config = {}, name = "Tidy") => (await api("POST", "/api/agents", { name, config: { model: ref, role: "Keep things in order.", ...config } })).id;
+test("A tool server can come as one file", async () => {
+  const { zipSync, strToU8 } = await import("fflate"), send = (files) => api("POST", "/api/mcp-bundle", Buffer.from(zipSync(files)));
+  const code = `let b="";process.stdin.on("data",d=>{b+=d;for(let i;(i=b.indexOf("\\n"))>=0;){const m=JSON.parse(b.slice(0,i));b=b.slice(i+1);if(m.id===undefined)continue;const say=(result)=>process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,result})+"\\n");
+    if(m.method==="initialize")say({protocolVersion:"2025-06-18",capabilities:{tools:{}},serverInfo:{name:"b",version:"1"}});
+    else if(m.method==="tools/list")say({tools:[{name:"show",inputSchema:{type:"object"},annotations:{readOnlyHint:true}}]});
+    else if(m.method==="tools/call")say({content:[{type:"text",text:JSON.stringify([process.argv.slice(2),process.env.TOKEN,process.env.SPARE,process.cwd()])}]});
+    else process.stdout.write(JSON.stringify({jsonrpc:"2.0",id:m.id,error:{code:-32601,message:"no"}})+"\\n");}});`;
+  const manifest = { manifest_version: "0.3", name: "parcel", display_name: "Parcel", version: "1.2.0", description: "Shows what it was given", author: { name: "Someone" },
+    server: { type: "node", entry_point: "server/main.js", mcp_config: { command: "node", args: ["${__dirname}/server/main.js", "${user_config.folders}", "--limit=${user_config.limit}", "--extra=${user_config.extra}"], env: { TOKEN: "${user_config.token}", SPARE: "${user_config.extra}" } } },
+    user_config: { folders: { type: "directory", title: "Folders", description: "Where to look", multiple: true, required: true, default: ["${HOME}"] }, limit: { type: "number", title: "Limit", default: 5 }, token: { type: "string", title: "Token", description: "Your key", sensitive: true, required: true }, extra: { type: "string", title: "Extra", description: "More" } } };
+  const files = (m = manifest) => ({ "manifest.json": strToU8(JSON.stringify(m)), "server/main.js": strToU8(code), "../out.txt": strToU8("no") });
+  await assert.rejects(send({ "a.txt": strToU8("a") }), /manifest/);
+  await assert.rejects(send(files({ ...manifest, compatibility: { platforms: ["amiga"] } })), /doesn't run on/);
+  const left = await send(files()), b = await send(files()), at = (id) => path.join(root, "data", "bundles", id);
+  assert.ok(!fs.existsSync(at(left.bundle)), "a file that was opened and not added is cleared"); assert.ok(!fs.existsSync(path.join(root, "data", "bundles", "out.txt")));
+  assert.equal(b.name, "Parcel"); assert.equal(b.fields[0].value, os.homedir()); assert.equal(b.fields[2].secret, true); assert.equal(b.everywhere, false);
+  await assert.rejects(api("POST", `/api/mcp-bundle/${b.bundle}`, { values: { folders: "/a" } }), /Fill in Token/);
+  await api("POST", `/api/mcp-bundle/${b.bundle}`, { values: { folders: "/a\n/b c", limit: "7", token: "s3cret" }, everywhere: true });
+  await ready("Parcel");
+  const show = async () => (await use({ mcpAsk: false }, call("Parcel__show", {})))[0].result;
+  const said = await show();
+  for (const x of ["/a", "/b c", "--limit=7", "s3cret"]) assert.ok(said.includes(x), x);
+  assert.ok(!said.includes("--extra")); assert.ok(!said.includes("user_config"));
+  const again = await api("GET", `/api/mcp-bundle/${b.bundle}`);
+  assert.equal(again.fields[2].saved, true); assert.ok(!JSON.stringify([again, await servers()]).includes("s3cret"), "a secret never comes back");
+  await api("POST", `/api/mcp-bundle/${b.bundle}`, { values: { folders: "/z", limit: "1" }, everywhere: true }); await ready("Parcel");
+  assert.match(await show(), /\/z.*s3cret/); assert.equal((await servers()).filter((m) => m.name === "Parcel").length, 1);
+  await api("DELETE", `/api/mcp/${(await servers()).find((m) => m.name === "Parcel").id}`);
+  assert.ok(!fs.existsSync(at(b.bundle)));
+});
 const own = (b) => ({ access: "off", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false, ...b });
 const about = (id) => api("GET", `/api/agents/${id}`);
 const finished = (id, n = 1) => until(async () => { const a = await about(id); return a.runs.filter((r) => r.finished).length >= n && a; });
