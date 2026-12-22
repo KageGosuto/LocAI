@@ -1,0 +1,27 @@
+name: Media engines
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/media.yml"]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { GH_TOKEN: "${{ github.token }}" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: |
+          for r in leejet/stable-diffusion.cpp 0xShug0/audio.cpp; do gh api "repos/$r/releases?per_page=3" --jq '.[] | .tag_name, (.assets[] | "  \(.name) \(.size) \(.digest)")'; done
+      - run: |
+          gh release download -R leejet/stable-diffusion.cpp -p '*win-cpu-x64.zip' -D sd && (cd sd && unzip -q *.zip && find . | head -50 && find . -name 'sd-cli.exe' -exec {} -h \; )
+      - run: |
+          gh release download -R 0xShug0/audio.cpp -p '*windows-x64-cpu.zip' -D au && (cd au && unzip -q *.zip && find . -maxdepth 4 | head -80; find . -iname '*espeak*' | head; CLI=$(find . -name 'audiocpp_cli.exe' | head -1); "$CLI" --help; "$CLI" --list-devices --json; "$CLI" --list-loaders | head -30)
+      - run: |
+          cd au; CLI=$(find . -name 'audiocpp_cli.exe' | head -1); B=https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main
+          curl -sSLO $B/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf
+          "$CLI" --task tts --family kokoro_tts --model kokoro-82m-q8_0.gguf --backend cpu --language en-us --voice-id af_heart --text "Hello from this computer." --out k.wav --log; echo "exit $?"; ls -la *.wav
+      - if: always()
+        run: |
+          mkdir vk; gh release download -R 0xShug0/audio.cpp -p '*windows-x64-vulkan.zip' -D vk; cd vk; unzip -q *.zip; find . -maxdepth 3 | head -40; $(find . -name 'audiocpp_cli.exe' | head -1) --list-devices --json
