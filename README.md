@@ -33,10 +33,10 @@ Open **Create**, choose a kind and get a model. Every model shows its license, i
 | Kind | Models | Without a graphics card |
 |---|---|---|
 | Pictures | FLUX.2 klein 4B (also changes pictures), Z-Image Turbo | Minutes for a small picture |
-| Video | Wan 2.1 1.3B | Can take hours. Use a card with 8 GB or more |
+| Video | FastWan 2.2 5B (also starts from a picture), Wan 2.1 1.3B | Can take hours. Use a card with 8 GB or more |
 | Speech | Kokoro 82M (seven languages), Qwen3 TTS VoiceDesign (describe a voice) | Kokoro takes seconds |
 | Music | ACE-Step 1.5 Turbo, with or without singing | Minutes for a short piece |
-| Sound effects | MOSS-SoundEffect v2 | More than an hour for a few seconds |
+| Sound effects | MOSS-SoundEffect v2 | Close to an hour, however short |
 | Speech to text | Parakeet TDT 0.6B v3 (25 European languages), Qwen3 ASR 0.6B (30 languages) | Both run on the processor |
 
 Clips are silent and up to five seconds long. LocAI can't copy a real person's voice. Chat models can make all of these as well, and you can turn that off on the **Access** page.
