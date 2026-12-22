@@ -25,5 +25,6 @@ jobs:
       - run: node tests/models.mjs "${{ matrix.model }}"
         env: { LOCAI_DATA: "/tmp/locai-models" }
       - name: Use the browser
+        if: ${{ !cancelled() }}
         run: npx install-electron && xvfb-run -a node tests/browser-models.mjs "${{ matrix.model }}"
         env: { LOCAI_DATA: "/tmp/locai-models" }
