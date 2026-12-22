@@ -1,5 +1,6 @@
 // Games in Godot: what a model may do, and a whole game built, played sealed off and exported with the real engine.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,14 @@ test("a program is asked about first, and an agent with its own limits needs its
   assert.equal(withPolicy(() => own, () => programAccess("godot")), "off");
   assert.equal(withPolicy(() => ({ ...own, programs: { godot: "always" } }), () => programAccess("godot")), "always");
   assert.equal(withPolicy(() => ({ ...own, programs: { godot: "nonsense" } }), () => programAccess("godot")), "off");
+});
+// Godot can end without a word while it makes help pages for a small game's scripts, so LocAI gives it an empty list of them.
+test("Godot doesn't make help pages while it opens a game", { skip: skip || (process.platform === "linux" && !process.env.DISPLAY ? "This needs a screen." : false), timeout: 120000 }, () => {
+  const g = godot.createGame({ name: "Quiet", starter: "2d" }), win = process.platform === "win32", folder = path.resolve("vendor/godot", win ? "win" : "linux");
+  godot.prepare(g.folder);
+  const r = spawnSync(path.join(folder, version.editor[win ? "win" : "linux"].file), ["--editor", "--verbose", "--path", g.folder, "--quit-after", "40", "--position", "-24000,-24000"], { encoding: "utf8", timeout: 100000, maxBuffer: 5e7 }), said = r.stdout + r.stderr;
+  assert.match(said, /Loading resource: \S*editor_script_doc_cache/); assert.doesNotMatch(said, /documentation cache not found|doc cache is corrupted/);
+  fs.rmSync(g.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 });
 test("keys and clicks are read", () => {
   assert.deepEqual(readSteps("Right 2s, Space, Right+Space 500ms, wait 1s, click 300 200, 5"), [{ keys: ["Right"], ms: 2000 }, { keys: ["Space"], ms: 150 }, { keys: ["Right", "Space"], ms: 500 }, { keys: [], ms: 1000 }, { keys: [], ms: 150, click: [300, 200] }, { keys: ["5"], ms: 150 }]);

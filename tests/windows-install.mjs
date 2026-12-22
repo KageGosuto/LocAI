@@ -3,6 +3,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,6 +19,9 @@ assert.ok(!fs.existsSync(path.join(at, "resources", "blender.zip"))); assert.ok(
 const godot = JSON.parse(fs.readFileSync("godot/version.json", "utf8")), engine = path.join(at, "resources", "godot");
 assert.match(execFileSync(path.join(engine, godot.editor.win.file), ["--headless", "--version"], { encoding: "utf8" }), new RegExp(`^${godot.folder}`), "Godot came along and starts");
 for (const f of ["LICENSE.txt", "COPYRIGHT.txt", "web_nothreads_debug.zip", "web_nothreads_release.zip"]) assert.ok(fs.existsSync(path.join(engine, f)), f);
+// Windows can't remove a file that is in use, so a copy is opened.
+const copy = path.join(os.tmpdir(), `iroh-${process.pid}.node`); fs.copyFileSync(path.join(at, "resources", "iroh", "iroh.win32-x64-msvc.node"), copy);
+const far = createRequire(import.meta.url)(copy); assert.equal(typeof far.Endpoint.builder, "function", "the part for connecting from anywhere came along");
 const weight = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? weight(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0);
 console.log(`Setup file ${Math.round(fs.statSync(`release/LocAI-${version}-setup.exe`).size / 1e6)} MB. Installed ${Math.round(weight(at) / 1e6)} MB, of which Godot is ${Math.round(weight(engine) / 1e6)} MB and Blender ${Math.round(weight(path.dirname(blender)) / 1e6)} MB.`);
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "locai-"));

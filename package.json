@@ -24,6 +24,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@modelcontextprotocol/client": "^2.6.0",
+    "@number0/iroh": "2.0.0",
     "dompurify": "^3.5.2",
     "fflate": "^0.8.4",
     "highlight.js": "^11.13.0",
@@ -109,6 +110,13 @@
           "to": "blender"
         },
         {
+          "from": "node_modules/@number0/iroh-win32-x64-msvc",
+          "to": "iroh",
+          "filter": [
+            "*.node"
+          ]
+        },
+        {
           "from": "vendor/godot/win",
           "to": "godot"
         }
@@ -119,6 +127,15 @@
       "artifactName": "LocAI-${version}-windows-x64.${ext}"
     },
     "linux": {
+      "extraResources": [
+        {
+          "from": "node_modules/@number0/iroh-linux-x64-gnu",
+          "to": "iroh",
+          "filter": [
+            "*.node"
+          ]
+        }
+      ],
       "target": [
         "dir"
       ],
