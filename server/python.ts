@@ -20,7 +20,7 @@ export function trainingPython() {
 }
 
 const UV = "https://github.com/astral-sh/uv/releases/latest/download/";
-async function ensureUv(log: (l: string) => void) {
+export async function ensureUv(log: (l: string) => void) {
   const folder = dir("python", "uv");
   const target = path.join(folder, exe("uv"));
   if (fs.existsSync(target)) return target;
@@ -36,7 +36,7 @@ async function ensureUv(log: (l: string) => void) {
   if (!fs.existsSync(target)) {
     const sub = fs.readdirSync(folder).find((f) => fs.existsSync(path.join(folder, f, exe("uv"))));
     if (!sub) throw new AppError("The Python installer download is incomplete.");
-    fs.renameSync(path.join(folder, sub, exe("uv")), target);
+    for (const f of [exe("uvx"), exe("uv")]) fs.renameSync(path.join(folder, sub, f), path.join(folder, f));
   }
   return target;
 }

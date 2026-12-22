@@ -2,6 +2,7 @@ import { CalendarClock, CircleCheck, CircleX, Clock, MessageSquare, Pause, Penci
 import { useEffect, useState } from "react";
 import { del, post, span, useData, when } from "./api";
 import { Levels, levelName } from "./access";
+import { Question } from "./chat";
 import { Markdown } from "./markdown";
 import { Button, Confirm, Dialog, Empty, Field, Icon, ModelPicker, Num, Page, Problem, Switch, Tabs, toast, useAction, useApp } from "./ui";
 
@@ -42,7 +43,7 @@ function Ask({ g, name }: { g: any; name?: string }) {
   const answer = (ok: boolean) => act(() => post(`runs/${g.run}/approve`, { call: p.id, ok }));
   return <section className="card setup"><div className="row between"><h2>{name ? `${name} asks: ` : ""}{p.label}</h2><button type="button" className="link" onClick={() => go("chat", g.chat)}>See the whole chat</button></div>
     {p.note && <p>{p.note}</p>}{text && <pre className="asked">{text}</pre>}
-    <div className="row end"><Button busy={busy} onClick={() => answer(false)}>Decline</Button><Button kind="main" busy={busy} onClick={() => answer(true)}>Allow once</Button></div></section>;
+    {p.ask ? <Question q={p.ask} online={p.online} reply={(r) => void act(() => post(`runs/${g.run}/reply`, { call: p.id, ...r }))} /> : <div className="row end"><Button busy={busy} onClick={() => answer(false)}>Decline</Button><Button kind="main" busy={busy} onClick={() => answer(true)}>Allow once</Button></div>}</section>;
 }
 
 const starts: [string, string, any][] = [
@@ -84,7 +85,7 @@ function AgentForm({ start, done }: { start: any; done: (id: string) => void }) 
           {window.desktop ? <Button onClick={async () => add(await window.desktop!.pickFolder())}>Add a folder</Button> : <div className="row filters"><input aria-label="Folder path" placeholder="Full path to a folder" value={folder} onChange={(e) => setFolder(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(folder.trim()); } }} /><Button onClick={() => add(folder.trim())}>Add folder</Button></div>}</div>}
         {(p.access === "edit" || p.access === "full") && <Field label="Ask me first" help={p.accessAsk === "never" ? "Nothing will check with you, even deletions and commands." : undefined}><select value={p.accessAsk} onChange={(e) => limit({ accessAsk: e.target.value })}><option value="changes">Before every change, deletion and command</option><option value="commands">Only before deletions and commands</option><option value="never">Never</option></select></Field>}
         <Switch label="Let it use the web" help="Once it has used your files, LocAI asks before each web request, unless you chose never." on={p.webAccess} set={(webAccess) => limit({ webAccess })} />
-        <Switch label="Let it use tool servers (MCP)" help="Tool servers do their own work outside the level above." on={!!p.mcp} set={(mcp) => limit({ mcp })} />
+        <Switch label="Let it use tool servers (MCP)" help="Online ones also need web access. Programs on this computer need whole computer access, unless you allowed one at every level on the Tools page." on={!!p.mcp} set={(mcp) => limit({ mcp })} />
         {p.mcp && <Switch label="Ask me before each call to a tool server" on={p.mcpAsk} set={(mcpAsk) => limit({ mcpAsk })} />}</>}</section>
     <section className="card"><h2>Working alone</h2><div className="grid3">
       <Field label="Longest time, in minutes" help="For one piece of work. Waiting for you doesn't count."><Num value={c.minutes} min={1} max={720} set={(minutes) => set({ minutes })} /></Field>
