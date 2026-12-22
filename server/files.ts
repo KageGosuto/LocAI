@@ -171,8 +171,9 @@ export async function moveFile(from: string, to: string) {
   return `Moved ${a} to ${b}.`;
 }
 export function planDelete(input: string) { const p = allowedPath(input, true, true); stat(p); return p; }
-export async function deleteFile(input: string) {
-  const p = planDelete(input);
+export const deleteFile = (input: string) => sendToTrash(planDelete(input));
+/** For something that has been checked already. */
+export async function sendToTrash(p: string) {
   if (trash) { await trash(p); return `Moved ${p} to the recycle bin.`; }
   const to = path.join(dir("trash"), `${Date.now()}-${path.basename(p)}`);
   await relocate(p, to);

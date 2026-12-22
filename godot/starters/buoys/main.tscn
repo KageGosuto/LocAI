@@ -1,0 +1,200 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="PackedScene" path="res://buoy.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://bell.tscn" id="3"]
+[ext_resource type="Script" path="res://chime.gd" id="4"]
+
+[sub_resource type="StandardMaterial3D" id="grass"]
+albedo_color = Color(0.498, 0.714, 0.522, 1)
+
+[sub_resource type="StandardMaterial3D" id="wood"]
+albedo_color = Color(0.725, 0.545, 0.369, 1)
+
+[sub_resource type="StandardMaterial3D" id="water"]
+albedo_color = Color(0.184, 0.498, 0.576, 1)
+metallic = 0.2
+roughness = 0.25
+
+[sub_resource type="StandardMaterial3D" id="bush"]
+albedo_color = Color(0.31, 0.561, 0.42, 1)
+
+[sub_resource type="CylinderMesh" id="island_mesh"]
+material = SubResource("grass")
+top_radius = 4.5
+bottom_radius = 3.0
+height = 1.5
+
+[sub_resource type="CylinderShape3D" id="island_shape"]
+height = 1.5
+radius = 4.5
+
+[sub_resource type="BoxMesh" id="bridge_mesh"]
+material = SubResource("wood")
+size = Vector3(2.4, 0.4, 5)
+
+[sub_resource type="BoxShape3D" id="bridge_shape"]
+size = Vector3(2.4, 0.4, 5)
+
+[sub_resource type="PlaneMesh" id="sea_mesh"]
+material = SubResource("water")
+size = Vector2(160, 160)
+
+[sub_resource type="SphereMesh" id="bush_mesh"]
+material = SubResource("bush")
+radius = 0.7
+height = 1.1
+
+[sub_resource type="ProceduralSkyMaterial" id="sky_look"]
+sky_top_color = Color(0.435, 0.659, 0.788, 1)
+sky_horizon_color = Color(0.953, 0.851, 0.722, 1)
+ground_horizon_color = Color(0.953, 0.851, 0.722, 1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_look")
+
+[sub_resource type="Environment" id="air"]
+background_mode = 2
+sky = SubResource("sky")
+tonemap_mode = 2
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Air" type="WorldEnvironment" parent="."]
+environment = SubResource("air")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 12, 0)
+shadow_enabled = true
+
+[node name="Sea" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -2.2, 0)
+mesh = SubResource("sea_mesh")
+
+[node name="Middle" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.75, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Middle"]
+mesh = SubResource("island_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="Middle"]
+shape = SubResource("island_shape")
+
+[node name="North" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.75, -13)
+
+[node name="Mesh" type="MeshInstance3D" parent="North"]
+mesh = SubResource("island_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="North"]
+shape = SubResource("island_shape")
+
+[node name="Bush" type="MeshInstance3D" parent="North"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0.95, -1.5)
+mesh = SubResource("bush_mesh")
+
+[node name="NorthBridge" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, -6.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="NorthBridge"]
+mesh = SubResource("bridge_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="NorthBridge"]
+shape = SubResource("bridge_shape")
+
+[node name="NorthBell" parent="." groups=["bells"] instance=ExtResource("3")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -14.5)
+
+[node name="East" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13, -0.75, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="East"]
+mesh = SubResource("island_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="East"]
+shape = SubResource("island_shape")
+
+[node name="Bush" type="MeshInstance3D" parent="East"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.95, 3)
+mesh = SubResource("bush_mesh")
+
+[node name="EastBridge" type="StaticBody3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 6.5, -0.2, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="EastBridge"]
+mesh = SubResource("bridge_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="EastBridge"]
+shape = SubResource("bridge_shape")
+
+[node name="EastBell" parent="." groups=["bells"] instance=ExtResource("3")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.5, 0, 0)
+
+[node name="South" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.75, 13)
+
+[node name="Mesh" type="MeshInstance3D" parent="South"]
+mesh = SubResource("island_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="South"]
+shape = SubResource("island_shape")
+
+[node name="Bush" type="MeshInstance3D" parent="South"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0.95, 1.5)
+mesh = SubResource("bush_mesh")
+
+[node name="SouthBridge" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, 6.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="SouthBridge"]
+mesh = SubResource("bridge_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="SouthBridge"]
+shape = SubResource("bridge_shape")
+
+[node name="SouthBell" parent="." groups=["bells"] instance=ExtResource("3")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 14.5)
+
+[node name="West" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, -0.75, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="West"]
+mesh = SubResource("island_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="West"]
+shape = SubResource("island_shape")
+
+[node name="Bush" type="MeshInstance3D" parent="West"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.95, -3)
+mesh = SubResource("bush_mesh")
+
+[node name="WestBridge" type="StaticBody3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -6.5, -0.2, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="WestBridge"]
+mesh = SubResource("bridge_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="WestBridge"]
+shape = SubResource("bridge_shape")
+
+[node name="WestBell" parent="." groups=["bells"] instance=ExtResource("3")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.5, 0, 0)
+
+[node name="Buoy" parent="." instance=ExtResource("2")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.8, 0.6, 0, -0.6, 0.8, 0, 8, 10)
+
+[node name="Words" type="Label" parent="."]
+offset_left = 24.0
+offset_top = 16.0
+offset_right = 700.0
+offset_bottom = 50.0
+theme_override_colors/font_color = Color(0.125, 0.204, 0.235, 1)
+theme_override_font_sizes/font_size = 20
+text = "Ring the bells"
+
+[node name="Chime" type="AudioStreamPlayer" parent="."]
+script = ExtResource("4")

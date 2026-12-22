@@ -1,0 +1,52 @@
+{
+  "version": "4.8",
+  "build": "4.8-stable",
+  "folder": "4.8.stable",
+  "from": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable",
+  "source": "https://github.com/godotengine/godot/tree/4.8-stable",
+  "editor": {
+    "win": {
+      "zip": "Godot_v4.8-stable_win64.exe.zip",
+      "file": "Godot_v4.8-stable_win64.exe",
+      "sha512": "77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a"
+    },
+    "linux": {
+      "zip": "Godot_v4.8-stable_linux.x86_64.zip",
+      "file": "Godot_v4.8-stable_linux.x86_64",
+      "sha512": "3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b"
+    }
+  },
+  "templates": {
+    "file": "Godot_v4.8-stable_export_templates.tpz",
+    "parts": {
+      "web_nothreads_debug.zip": {
+        "at": 1113809433,
+        "packed": 9678061,
+        "size": 9694392,
+        "sha256": "f258622429b6a5ad361297094655dd1169b5b5137e440c68b9f7536098358bf5"
+      },
+      "web_nothreads_release.zip": {
+        "at": 1123487587,
+        "packed": 9688851,
+        "size": 9705503,
+        "sha256": "db4f4b1b66353f7e33e0f190dc2e608e50970a1995e8ad9628e8d2852e57105a"
+      },
+      "windows_release_x86_64.exe": {
+        "at": 1313683759,
+        "packed": 37350836,
+        "size": 104544768,
+        "sha256": "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb"
+      }
+    }
+  },
+  "notices": {
+    "LICENSE.txt": {
+      "url": "https://raw.githubusercontent.com/godotengine/godot/4.8-stable/LICENSE.txt",
+      "sha256": "b0435e3b3e4e55238f05f4b306f30524a1b2e20147810d436eaa554fa6855c80"
+    },
+    "COPYRIGHT.txt": {
+      "url": "https://raw.githubusercontent.com/godotengine/godot/4.8-stable/COPYRIGHT.txt",
+      "sha256": "6acd88cfabbcdca0e435cb90b2f90145e06bdd84231b63a420a9ee3585f1a07a"
+    }
+  }
+}

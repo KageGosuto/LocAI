@@ -27,7 +27,10 @@ import * as scenes from "./scenes.ts";
 import { starters } from "./starters.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
 import { deleteModel, forgetModels, localModels } from "./models.ts";
-import { accessLog, applySettings, clearAccessLog } from "./access.ts";
+import * as godot from "./godot.ts";
+import * as blender from "./blender.ts";
+import { getProgram } from "./programs.ts";
+import { accessLog, applySettings, clearAccessLog, programAccess } from "./access.ts";
 import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
@@ -40,6 +43,10 @@ import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
 
 export const router = new Router();
+/** Opening another game or closing Godot would pull it out from under a model that is working. */
+/** Nothing on the Blender page may pull the project away from a model or from the person's own window. */
+const free = () => { const s = blender.program.state; if (s.run) throw new AppError("A model is working in Blender. Stop it first."); if (s.running && s.by === "you") throw new AppError("You have Blender open in its own window. Hand it back first."); };
+const notBusy = () => { if (godot.program.state.run) throw new AppError("A model is working in Godot. Stop it first."); };
 
 const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: unknown[]) => {
   const s = sse(c.res);
@@ -126,7 +133,7 @@ router
     r.bus.once("end", s.end);
   })
   .on("POST /api/runs/:id/stop", (c) => chat.getRun(c.params.id).ctl.abort())
-  .on("POST /api/runs/:id/approve", async (c) => { const b = await c.json(); chat.approve(c.params.id, b.call, !!b.ok, b.rest); })
+  .on("POST /api/runs/:id/approve", async (c) => { const b = await c.json(); chat.approve(c.params.id, b.call, !!b.ok, b.rest, b.always === true); })
   .on("POST /api/runs/:id/reply", async (c) => { const b = await c.json(); chat.reply(c.params.id, b.call, b); })
   .on("GET /api/presets", () => (db.prepare("SELECT * FROM presets ORDER BY name").all() as any[]).map((p) => ({ ...p, options: JSON.parse(p.options) })))
   .on("POST /api/presets", async (c) => { const b = await c.json(); if (!b.name?.trim()) throw new AppError("Give the preset a name."); const id = newId(); db.prepare("INSERT INTO presets VALUES(?,?,?)").run(id, b.name.trim(), JSON.stringify(b.options || {})); return { id }; })
@@ -175,6 +182,32 @@ router
   .on("GET /api/mcp-offers", () => mcp.mcpOffers())
   .on("POST /api/mcp-prompt", async (c) => mcp.mcpPrompt(await c.json()))
   .on("POST /api/mcp-resource", async (c) => mcp.mcpResource(await c.json()))
+  // Programs that ship with LocAI
+  .on("GET /api/programs/:id/live", (c) => void getProgram(c.params.id).stream(c.res))
+  .on("POST /api/programs/:id/take", (c) => getProgram(c.params.id).take())
+  .on("POST /api/programs/:id/give", (c) => getProgram(c.params.id).give())
+  .on("GET /api/godot", () => ({ ...godot.godotState(), access: programAccess("godot"), jobs: listJobs("godot").slice(0, 8) }))
+  .on("POST /api/godot/games", async (c) => godot.createGame(await c.json()))
+  .on("POST /api/godot/folder", async (c) => godot.addFolder(String((await c.json()).folder || "")))
+  .on("DELETE /api/godot/games/:id", (c) => godot.removeGame(c.params.id))
+  .on("POST /api/godot/games/:id/open", (c) => { notBusy(); return godot.startGodot(c.params.id); })
+  .on("POST /api/godot/games/:id/play", (c) => godot.playGame(c.params.id))
+  .on("POST /api/godot/games/:id/export", async (c) => ({ job: godot.exportGame(c.params.id, (await c.json()).to).job }))
+  .on("POST /api/godot/games/:id/files", async (c) => godot.addToGame(c.params.id, c.query.get("name") || "", await c.raw(500e6)))
+  .on("POST /api/godot/close", () => { notBusy(); return godot.closeGodot(); })
+  .on("GET /api/blender", () => ({ ...blender.blenderState(), access: programAccess("blender") }))
+  .on("POST /api/blender/projects", async (c) => { free(); return { name: await blender.useProject(String((await c.json()).name || "Project"), true) }; })
+  .on("POST /api/blender/projects/:name/open", async (c) => { free(); return { name: await blender.useProject(c.params.name) }; })
+  .on("PATCH /api/blender/projects/:name", async (c) => { free(); return blender.renameProject(c.params.name, (await c.json()).name); })
+  .on("POST /api/blender/projects/:name/copy", (c) => { free(); return blender.copyProject(c.params.name); })
+  .on("DELETE /api/blender/projects/:name", (c) => { free(); return blender.deleteProject(c.params.name); })
+  .on("GET /api/blender/projects/:name/picture", (c) => { const f = blender.pictureOf(c.params.name); if (!fs.existsSync(f)) throw new AppError("There is no picture yet.", 404); sendFile(c.req, c.res, f, "image/jpeg"); })
+  .on("GET /api/blender/projects/:name/file", (c) => { const f = blender.projectFile(c.params.name); c.res.setHeader("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(c.params.name)}.blend`); sendFile(c.req, c.res, f, "application/octet-stream"); })
+  .on("POST /api/blender/files", async (c) => { free(); return { name: await blender.bringFile(String(c.query.get("name") || "Model.blend"), await c.raw(2e9)) }; })
+  .on("POST /api/blender/scenes/:id", async (c) => { free(); return { name: await blender.bringFile(`${scenes.sceneName(c.params.id)}.glb`, Buffer.from(scenes.makeFiles(c.params.id, "glb")[0].data)) }; })
+  .on("POST /api/blender/projects/:name/game", async (c) => { const b = await c.json(); free(); await blender.useProject(c.params.name); return godot.addToGame(String(b.game || ""), `models/${c.params.name}.glb`, await blender.asGlb()); })
+  .on("POST /api/scenes/:id/game", async (c) => godot.addToGame(String((await c.json()).game || ""), `models/${scenes.sceneName(c.params.id)}.glb`, Buffer.from(scenes.makeFiles(c.params.id, "glb")[0].data)))
+  .on("POST /api/blender/close", () => { free(); return blender.closeBlender(); })
   // Browser
   .on("GET /api/browser", () => web.browserState())
   .on("GET /api/browser/places", (c) => web.places(c.query.get("q") || ""))
@@ -279,6 +312,7 @@ router
     if (j.kind === "train") return train.stopTraining(j.id, !!b.keep);
     if (j.kind === "recipe") return rec.stopRecipe(j.id);
     if (j.kind === "create") return create.stopCreation(j.id);
+    if (j.kind === "godot") return godot.stopExport(j.id);
     cancelJob(j.id);
   })
   .on("DELETE /api/jobs/:id", (c) => {

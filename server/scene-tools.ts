@@ -59,7 +59,7 @@ function named(d: Doc, name: unknown): Thing {
 }
 const shapeWords: Record<string, Kind> = { ...alike, wedge: "ramp", slope: "ramp", plane: "sheet", floor: "sheet", ground: "sheet", quad: "sheet", stair: "stairs", steps: "stairs", pill: "capsule", egg: "sphere" };
 /** The shape in what a model sent, with the usual slips put right. */
-function readObject(x: any, i: number) {
+export function readObject(x: any, i: number) {
   if (!x || typeof x !== "object") throw new AppError(`Object ${i + 1} has to be written like {"name":"Block","shape":"box"}.`);
   const word = String(x.shape ?? x.type ?? x.kind ?? "").toLowerCase().trim(), kind = (kinds as readonly string[]).includes(word) ? (word as Kind) : shapeWords[word], here = `Object ${i + 1} (${x.name || word || "no name"})`;
   if (!kind) throw new AppError(`${here}: use one of these shapes: ${kinds.join(", ")}.`);
@@ -75,13 +75,13 @@ function readObject(x: any, i: number) {
   return { shape: s, look: readLook(x), here };
 }
 /** Gives nothing when the model said nothing about how it looks. */
-function readLook(x: any) {
+export function readLook(x: any) {
   const out: any = {}; for (const k of ["color", "metal", "rough", "glow", "clear", "tile"]) if (x[k] !== undefined && x[k] !== null && x[k] !== "") out[k] = typeof x[k] === "boolean" ? Number(x[k]) : x[k];
   if (x.colour !== undefined && out.color === undefined) out.color = x.colour;
   if (x.pattern !== undefined && x.pattern !== null && x.pattern !== "") out.pattern = x.pattern === "none" ? null : String(x.pattern).toLowerCase().replace(/^(checker(board|ed)?|check)$/, "checks").replace(/^(brick)$/, "bricks").replace(/^(plank|tile|stripe|dot)$/, "$1s");
   return Object.keys(out).length ? out : undefined;
 }
-const objects = (a: any) => readParts(a.objects ?? a.object ?? a.parts ?? (a.name ? [a] : undefined));
+export const objects = (a: any) => readParts(a.objects ?? a.object ?? a.parts ?? (a.name ? [a] : undefined));
 
 /** Adds a list of objects written the way models write them. The ready-made scenes use it too. */
 export async function addObjects(id: string, input: unknown, label: string, who = "") {

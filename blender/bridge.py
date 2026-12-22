@@ -820,6 +820,11 @@ def save(a):
     return {"path": a["path"]}
 
 
+def where(_a):
+    """The person may have opened a file of their own meanwhile."""
+    return {"file": bpy.data.filepath, "changed": bpy.data.is_dirty}
+
+
 def bring(a):
     before, p = set(objects()), a["path"]
     ext = os.path.splitext(p)[1].lower()
@@ -964,7 +969,7 @@ def undo(_a):
     return look({})
 
 
-does = {f.__name__: f for f in (look, add, change, arrange, shape, animate, skeleton, surroundings, render, screen, handle, stage, see, script, undo)}
+does = {f.__name__: f for f in (look, add, change, arrange, shape, animate, skeleton, surroundings, render, screen, handle, stage, where, see, script, undo)}
 does.update(new=empty, open=open_file, save=save, bring=bring, send=send)
 steps = {"add", "change", "arrange", "shape", "animate", "skeleton", "surroundings", "bring", "script"}
 

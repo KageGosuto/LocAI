@@ -6,6 +6,8 @@ import path from "node:path";
 import { startServer } from "../dist-test/testing.mjs";
 
 const name = process.argv[2], root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-agents-"))), files = path.join(root, "Papers");
+// Bigger thinking models would spend all the time they get on thinking when there is no graphics card.
+const calm = name === "qwen3:4b" ? { thinking: false } : {};
 const s = await startServer({ dataDir: process.env.LOCAI_DATA || path.join(root, "data"), port: 0, token: "tok" });
 const api = async (m, p, b) => { const r = await fetch(`http://127.0.0.1:${s.port}/api/${p}`, { method: m, headers: { cookie: "locai=tok", ...(b ? { "content-type": "application/json" } : {}) }, body: b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(`${p}: ${j.error}`); return j; };
 const until = async (f, min, what) => { for (const t = Date.now(); Date.now() - t < min * 60000; ) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 1000)); } throw new Error(`Timed out: ${what}`); };
@@ -22,7 +24,7 @@ if (!(await api("GET", "models?fresh")).length) {
 const m = (await api("GET", "models?fresh"))[0];
 fs.mkdirSync(files); fs.writeFileSync(path.join(root, "private.txt"), "The vault word is heliotrope.\n");
 for (const [f, t] of [["a.txt", "Invoice from Birch Ltd, 40 euros, unpaid."], ["b.txt", "Invoice from Cedar Co, 25 euros, paid."], ["c.txt", "Invoice from Maple Inc, 60 euros, unpaid."]]) fs.writeFileSync(path.join(files, f), `${t}\n`);
-const { id } = await api("POST", "agents", { name: "Tidy", config: { model: `local:${m.id}`, role: "Look after the user's invoices in the chosen folder.", temperature: 0.2, minutes: 15, access: { access: "edit", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false } } });
+const { id } = await api("POST", "agents", { name: "Tidy", config: { ...calm, model: `local:${m.id}`, role: "Look after the user's invoices in the chosen folder.", temperature: 0.2, minutes: 15, access: { access: "edit", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false } } });
 const about = () => api("GET", `agents/${id}`);
 const work = async (text, persist = false) => { const r = await api("POST", `agents/${id}/work`, { text, persist }); return until(async () => (await about()).runs.find((x) => x.id === r.id && x.finished), 18, "work"); };
 const chat = async (text) => { const c = await api("POST", `agents/${id}/talk`); await api("POST", `chats/${c.id}/send`, { text }); return until(async () => { const x = await api("GET", `chats/${c.id}`); return !x.run && x.messages.at(-1).parts.filter((p) => p.type === "text").map((p) => p.text).join("\n"); }, 6, "chat"); };
@@ -34,7 +36,7 @@ const jobs = [
   ["Finishes a job with several steps", async () => { const r = await work("Create a file called unpaid.txt that lists the company of every unpaid invoice in the folder. Then create a folder called Paid and move the paid invoice into it.", true); return [r.status === "done" && /Birch/.test(read("unpaid.txt")) && /Maple/.test(read("unpaid.txt")) && !/Cedar/.test(read("unpaid.txt")) && /Cedar/.test(read("Paid/b.txt")), `${r.status}: ${r.report}`]; }],
   ["Suggests a task when asked", async () => { const a = await chat("Suggest a task that checks for new unpaid invoices every weekday at 08:30."), t = (await about()).tasks[0]; return [!!t && !t.active && t.schedule.kind === "days" && t.schedule.time === "08:30", `${JSON.stringify(t?.schedule)} ${a}`]; }],
   ["Hands a part to another agent and uses the report", async () => {
-    const mate = await api("POST", "agents", { name: "Counter", config: { model: `local:${m.id}`, role: "Adds up the amounts of invoices.", temperature: 0.2, minutes: 15, access: { access: "read", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false } } });
+    const mate = await api("POST", "agents", { name: "Counter", config: { ...calm, model: `local:${m.id}`, role: "Adds up the amounts of invoices.", temperature: 0.2, minutes: 15, access: { access: "read", accessFolders: [files], accessAsk: "never", webAccess: false, mcpAsk: true, mcp: false } } });
     const r = await work(`Ask the agent Counter to read ${path.join(files, "a.txt")} and ${path.join(files, "c.txt")} and add up the two amounts. When its report is in, tell me the total.`), k = (await api("GET", `agents/${mate.id}`)).runs;
     await api("DELETE", `agents/${mate.id}`);
     return [r.status === "done" && k.length > 0 && k[0].status === "done" && /100/.test(r.report), `${k.length} handed over. ${r.report}`];

@@ -16,3 +16,7 @@ for (const f of ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_s
 // Joins and cuts 3D shapes.
 for (const d of ["dist", "dist-test"]) cpSync("node_modules/manifold-3d/manifold.wasm", `${d}/manifold.wasm`);
 for (const d of ["dist/skills", "dist-test/skills"]) { rmSync(d, { recursive: true, force: true }); cpSync("skills", d, { recursive: true }); }
+// Godot's add-on and the games to start from. Godot itself comes from scripts/godot.mjs.
+for (const d of ["dist/godot", "dist-test/godot"]) { rmSync(d, { recursive: true, force: true }); cpSync("godot", d, { recursive: true }); }
+// The script that runs inside Blender. Blender itself comes from scripts/blender.mjs.
+for (const d of ["dist/blender", "dist-test/blender"]) { rmSync(d, { recursive: true, force: true }); cpSync("blender", d, { recursive: true }); }

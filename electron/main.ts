@@ -9,6 +9,7 @@ import { desk, goodbye, hidden } from "./background.ts";
 import { createBrowser, shortcut } from "./browser.ts";
 import { createHands } from "./hands.ts";
 import { createRemote } from "./remote.ts";
+import { createPlayer } from "./player.ts";
 import { createSealed, nameScheme } from "./sandbox.ts";
 
 let win: BrowserWindow | null = null;
@@ -115,6 +116,7 @@ else {
         notify,
         print,
         desk,
+        player: createPlayer(() => `http://127.0.0.1:${server!.port}`),
         sealed: createSealed(() => path.join(__dirname, "pyodide")),
         dataDir: dataDir(),
         browser: browser.driver,
