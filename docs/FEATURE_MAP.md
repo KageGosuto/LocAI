@@ -1,6 +1,6 @@
 # Unsloth Desktop feature map and LocAI coverage
 
-LocAI 0.2 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It doesn't yet cover images, video, audio, the built-in browser, deep research, characters or scheduled tasks.
+LocAI 0.2 rebuilds the core of Unsloth Desktop: running models, chatting, comparing, building datasets, fine-tuning and exporting. It is local only, so it leaves out cloud models and the API server on purpose. It also makes pictures, video, speech, music and sound effects. It doesn't yet cover speech to text, the built-in browser, deep research, characters or scheduled tasks.
 
 This map comes from reading Unsloth's public repository at commit [28affbc](https://github.com/unslothai/unsloth/tree/28affbc99932c51de59b0bb4809c0f0a12edd060) and its [Desktop](https://unsloth.ai/docs/desktop) and [Studio](https://unsloth.ai/docs/new/studio) documentation, on 22 December 2026. LocAI's code, screens, text and icon were written from scratch. None of Unsloth's Studio code, which is under AGPL-3.0, was copied.
 
@@ -21,8 +21,8 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Other training | Vision, audio, embeddings, reinforcement learning, image models | No | All of it |
 | Export | GGUF, merged weights, adapter, upload to Hugging Face | GGUF in eight sizes, merged weights, adapter | Hugging Face upload, compressed formats for vLLM |
 | API and cloud models | Both | Left out on purpose | |
-| Images and video | Create and edit | No | All of it |
-| Audio | Speech to text, text to speech, voices, music | No | All of it |
+| Images and video | Create and edit | Create and edit pictures, short clips from words or a picture | Other models, editing part of a picture, sound in video |
+| Audio | Speech to text, text to speech, voices, music | Text to speech, voices from a description, music, sound effects | Speech to text. Voice cloning is left out on purpose |
 | Research and browser | Deep research, built-in browser | No | All of it |
 | Characters, translation, scheduled tasks, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |
@@ -48,6 +48,7 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 | Desktop shell | Electron window, tray, folder picker, encryption of saved keys | `electron/` |
 | Local server | Node and TypeScript with a SQLite database, open only to LocAI's own window | `server/` |
 | Inference | Downloads the llama.cpp build that fits the graphics card and runs one process per loaded model | `server/engine.ts` |
+| Pictures, video and sound | Downloads stable-diffusion.cpp and audio.cpp and runs one of them for each request, one at a time | `server/create.ts`, `server/makers.ts` |
 | Training and export | A private Python setup, made on first use | `python/`, `server/training.ts`, `server/exporter.ts` |
 | Interface | React | `ui/src` |
 

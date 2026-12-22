@@ -5,7 +5,7 @@ import path from "node:path";
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 let list; try { list = execFileSync(npm, ["ls", "--omit=dev", "--all", "--parseable"], { shell: process.platform === "win32", stdio: ["ignore", "pipe", "ignore"] }).toString(); } catch (e) { list = String(e.stdout); }
 const own = process.cwd(), done = new Set();
-let out = "# Libraries inside LocAI\n\nLocAI is built on the open-source libraries below. Electron and Chromium carry their own notices next to LocAI's program file.\n\nThese are not included. LocAI downloads them only when you use the feature that needs them: llama.cpp (MIT), uv (Apache-2.0 or MIT), and the Python packages for training, including unsloth (Apache-2.0), Transformers, PEFT and PyTorch.\n";
+let out = "# Libraries inside LocAI\n\nLocAI is built on the open-source libraries below. Electron and Chromium carry their own notices next to LocAI's program file.\n\nThese are not included. LocAI downloads them only when you use the feature that needs them: llama.cpp (MIT), stable-diffusion.cpp (MIT), audio.cpp (Apache-2.0), eSpeak NG (GPL-3.0, a separate library that audio.cpp loads for speech), uv (Apache-2.0 or MIT), and the Python packages for training, including unsloth (Apache-2.0), Transformers, PEFT and PyTorch.\n";
 for (const dir of list.split("\n").filter((d) => d && d !== own).sort()) {
   const j = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")), id = `${j.name} ${j.version}`;
   if (done.has(id)) continue; done.add(id);

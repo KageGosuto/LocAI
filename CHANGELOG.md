@@ -2,6 +2,10 @@
 
 ## Next
 
+- A Create page that makes pictures, video, speech, music and sound effects on your computer. You see each model's license, size and needs before you download it.
+- Change a picture by describing the change, or turn a picture into a short clip.
+- Chat models can make all of these too, and can save them to a folder if they may change files there. A switch on the Access page turns it off.
+- Main buttons stay readable when you point at them.
 - A Tools page for MCP tool servers, with about 50 well-known ones ready to add, a search of the public list, and a way to paste settings from other apps.
 - Online tool servers, which work only while web access is on. LocAI signs in through your own browser.
 - Tool servers can return pictures and sound, show their progress, ask you questions, offer prompts and files, and use your local model if you agree.
