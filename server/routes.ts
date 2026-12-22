@@ -14,9 +14,12 @@ import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as docs from "./knowledge.ts";
 import { modelSees } from "./llm.ts";
-import { deleteMcp, mcpList, saveMcp } from "./mcp.ts";
+import * as mcp from "./mcp.ts";
+import { mediaFile } from "./media.ts";
+import { catalog, searchRegistry } from "./catalog.ts";
 import { deleteModel, forgetModels, localModels } from "./models.ts";
 import { accessLog, applySettings, clearAccessLog } from "./access.ts";
+import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
@@ -45,6 +48,7 @@ router
     if (b.modelFolders) for (const f of b.modelFolders) if (!path.isAbsolute(String(f)) || !fs.existsSync(f)) throw new AppError(`The folder "${f}" doesn't exist.`);
     if (b.hfEndpoint !== undefined && !/^https?:\/\/[^/]+$/.test(b.hfEndpoint)) throw new AppError("The Hugging Face address should look like https://huggingface.co.");
     const s = applySettings(b);
+    if (["access", "accessFolders", "webAccess"].some((k) => k in b)) void mcp.recheckMcp();
     if ("modelFolders" in b || "modelFiles" in b || "searchOtherApps" in b) forgetModels();
     return s;
   })
@@ -92,15 +96,31 @@ router
   })
   .on("POST /api/runs/:id/stop", (c) => chat.getRun(c.params.id).ctl.abort())
   .on("POST /api/runs/:id/approve", async (c) => { const b = await c.json(); chat.approve(c.params.id, b.call, !!b.ok, b.rest); })
+  .on("POST /api/runs/:id/reply", async (c) => { const b = await c.json(); chat.reply(c.params.id, b.call, b); })
   .on("GET /api/presets", () => (db.prepare("SELECT * FROM presets ORDER BY name").all() as any[]).map((p) => ({ ...p, options: JSON.parse(p.options) })))
   .on("POST /api/presets", async (c) => { const b = await c.json(); if (!b.name?.trim()) throw new AppError("Give the preset a name."); const id = newId(); db.prepare("INSERT INTO presets VALUES(?,?,?)").run(id, b.name.trim(), JSON.stringify(b.options || {})); return { id }; })
   .on("DELETE /api/presets/:id", (c) => void db.prepare("DELETE FROM presets WHERE id=?").run(c.params.id))
   // Access and tools
   .on("GET /api/access/log", () => accessLog())
   .on("DELETE /api/access/log", () => clearAccessLog())
-  .on("GET /api/mcp", () => mcpList())
-  .on("POST /api/mcp", async (c) => saveMcp(await c.json()))
-  .on("DELETE /api/mcp/:id", (c) => deleteMcp(c.params.id))
+  .on("GET /api/tools", () => builtinTools())
+  .on("GET /api/mcp", () => mcp.mcpList())
+  .on("POST /api/mcp", async (c) => mcp.saveMcp(await c.json()))
+  .on("DELETE /api/mcp/:id", (c) => mcp.deleteMcp(c.params.id))
+  .on("POST /api/mcp/:id/retry", (c) => mcp.retryMcp(c.params.id))
+  .on("POST /api/mcp/:id/sign-in", (c) => mcp.signIn(c.params.id))
+  .on("POST /api/mcp/:id/sign-out", (c) => mcp.signOut(c.params.id))
+  .on("POST /api/mcp-import", async (c) => mcp.importMcp((await c.json()).text))
+  .on("GET /api/mcp-catalog", () => catalog)
+  .on("GET /api/mcp-registry", (c) => searchRegistry(c.query.get("q") || ""))
+  .on("GET /api/mcp-offers", () => mcp.mcpOffers())
+  .on("POST /api/mcp-prompt", async (c) => mcp.mcpPrompt(await c.json()))
+  .on("POST /api/mcp-resource", async (c) => mcp.mcpResource(await c.json()))
+  .on("GET /api/media/:name", (c) => {
+    const m = mediaFile(`/api/media/${c.params.name}`);
+    if (!m) throw new AppError("That file is gone.", 404);
+    sendFile(c.req, c.res, m.file, m.mime);
+  })
   // Pictures, video and sound
   .on("GET /api/create", () => create.overview())
   .on("POST /api/create", async (c) => { const b = await c.json(); return create.start({ ...b, picture: b.picture ? Buffer.from(String(b.picture), "base64") : undefined, chat: undefined }); })

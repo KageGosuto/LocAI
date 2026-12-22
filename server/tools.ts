@@ -7,27 +7,27 @@ import { allowedPath, allows, guarded, policy, type Level } from "./access.ts";
 import { AppError, dir, errText, isWin, settings } from "./core.ts";
 import * as files from "./files.ts";
 import { runLines } from "./jobs.ts";
-import { searchDocuments } from "./knowledge.ts";
-import { makeTools, runMake, saveCreation, saveTarget, saveTool } from "./maketools.ts";
-import { callMcp, mcpTools } from "./mcp.ts";
+import { extractText, searchDocuments } from "./knowledge.ts";
+import { makeList, makeTools, runMake, saveCreation, saveTarget, saveTool } from "./maketools.ts";
+import { callMcp, mcpTools, type CallContext } from "./mcp.ts";
 import { scriptPython } from "./python.ts";
 
-type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "make" | "mcp";
-export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string }
+type Kind = "look" | "change" | "delete" | "run" | "web" | "docs" | "mcp" | "find" | "make";
+export interface ToolSpec { name: string; label: string; kind: Kind; description: string; parameters: any; server?: string; remote?: string; online?: boolean; destructive?: boolean }
 /** work names the folder that scripts start in. A tool calls hold while it waits for the person, so that the wait doesn't use up an agent's time. */
-export interface ToolContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; signal: AbortSignal; note?: (text: string) => void; attach?: (m: { type: "image" | "audio" | "video" | "link"; url: string; name: string; mime: string }) => void; picture?: () => string | undefined }
+export interface ToolContext extends CallContext { chat: string; work: string; hold?: (on: boolean) => void; collections: string[]; find?: (query: string) => string; picture?: () => string | undefined }
 
 const str = (description: string) => ({ type: "string", description });
 const tool = (name: string, label: string, kind: Kind, description: string, properties: any, required = Object.keys(properties)): ToolSpec => ({ name, label, kind, description, parameters: { type: "object", properties, required } });
 const builtin: ToolSpec[] = [
-  tool("list_folder", "Look in a folder", "look", "List the files and folders in a folder. Leave the path out to see the folders you can use.", { path: str("Folder path") }, []),
+  tool("list_folder", "Look in a folder", "look", "List the files and folders in a folder. Leave the path out to see the folders you can use.", { path: str("Folder name, or its full path") }, []),
   tool("find_files", "Find files", "look", "Search a folder and everything in it by file name, by text inside the files, or both.", { name: str("Part of a file name, or a pattern such as *.txt"), text: str("Text to look for inside files"), path: str("Folder to search. Leave out to search everywhere allowed.") }, []),
-  tool("read_file", "Read a file", "look", "Read a text file, PDF or Word document. Returns 400 lines unless you ask for others.", { path: str("File path"), start: { type: "integer", description: "First line, counted from 1" }, lines: { type: "integer", description: "How many lines" } }, ["path"]),
-  tool("write_file", "Write a file", "change", "Create a text file, or replace one completely.", { path: str("File path"), content: str("The whole text of the file") }),
-  tool("edit_file", "Edit a file", "change", "Replace a piece of text in a file. Read the file first and copy the text exactly.", { path: str("File path"), find: str("Exact text that is there now"), replace: str("Text to put in its place"), all: { type: "boolean", description: "Replace every match" } }, ["path", "find", "replace"]),
-  tool("create_folder", "Create a folder", "change", "Create a folder.", { path: str("Folder path") }),
-  tool("move_file", "Move or rename", "change", "Move or rename a file or folder.", { from: str("Path now"), to: str("New path") }),
-  tool("delete_file", "Delete", "delete", "Move a file or folder to the recycle bin.", { path: str("Path to delete") }),
+  tool("read_file", "Read a file", "look", "Read a text file, PDF or Word document. Returns 400 lines unless you ask for others.", { path: str("File name, or its full path"), start: { type: "integer", description: "First line, counted from 1" }, lines: { type: "integer", description: "How many lines" } }, ["path"]),
+  tool("write_file", "Write a file", "change", "Create a text file, or replace one completely.", { path: str("File name such as notes.txt, or a full path"), content: str("The whole text of the file") }),
+  tool("edit_file", "Edit a file", "change", "Replace a piece of text in a file. Read the file first and copy the text exactly.", { path: str("File name, or its full path"), find: str("Exact text that is there now"), replace: str("Text to put in its place"), all: { type: "boolean", description: "Replace every match" } }, ["path", "find", "replace"]),
+  tool("create_folder", "Create a folder", "change", "Create a folder.", { path: str("Name of the new folder, or a full path to put it somewhere else") }),
+  tool("move_file", "Move or rename", "change", "Move or rename a file or folder.", { from: str("Name or path now"), to: str("New name or path") }),
+  tool("delete_file", "Delete", "delete", "Move a file or folder to the recycle bin.", { path: str("Name or path to delete") }),
   tool("run_python", "Run Python", "run", "Run a Python script and return what it prints. It starts in this chat's work folder.", { code: str("Python source. Print the results you need.") }),
   tool("run_command", "Run a command", "run", `Run a ${isWin ? "PowerShell" : "Bash"} command and return its output. It can also open programs. It starts in this chat's work folder, so use full paths.`, { command: str("The command") }),
   tool("web_search", "Search the web", "web", "Search the web. Returns titles, links and short extracts. Follow up with read_page for details.", { query: str("What to search for") }),
@@ -43,13 +43,31 @@ export async function availableTools(hasDocs: boolean): Promise<ToolSpec[]> {
   const list = builtin.filter((t) => t !== saveTool || makes.length).filter((t) => (t.kind === "web" ? policy().webAccess : t.kind === "docs" ? hasDocs : allows(needs[t.kind]!)));
   return [...list, ...makes, ...(policy().mcp === false ? [] : await mcpTools())];
 }
+/** Every built-in tool, with whether models can use it now, for the Tools page. */
+export const builtinTools = () => [...builtin.map(({ name, label, kind, description }) => ({ name, label, kind, about: description, online: kind === "web", on: kind === "docs" || (kind === "web" ? settings().webAccess : allows(needs[kind]!)) })), ...makeList()];
 /** Whether this tool brings the computer's own files or programs into the chat. */
 export const touchesComputer = (name: string) => { const k = byName.get(name)?.kind; return !!(k && needs[k]); };
+
+const many = 20;
+/** Small models lose their way among many tools. Past a limit, tools from servers wait behind a search until the model asks for them. */
+export function narrow(specs: ToolSpec[], opened: Set<string>): ToolSpec[] {
+  const extra = specs.filter((t) => t.server);
+  if (extra.length <= many) return specs;
+  const from = [...new Set(extra.map((t) => t.label.split(":")[0]))].join(", ");
+  return [...specs.filter((t) => !t.server || opened.has(t.name)), tool("find_tools", "Look for a tool", "find", `Find more tools. There are ${extra.length} more, from: ${from}. Search before you say that something can't be done. The tools it finds can be used straight away.`, { query: str("What the tool should do, in a few words") })];
+}
+export function searchTools(specs: ToolSpec[], query: string, opened: Set<string>) {
+  const words = query.toLowerCase().split(/\W+/).filter((w) => w.length > 2), rate = (t: ToolSpec) => { const n = `${t.name} ${t.label}`.toLowerCase(), d = t.description.toLowerCase(); return words.reduce((s, w) => s + (n.includes(w) ? 3 : 0) + (d.includes(w) ? 1 : 0), 0); };
+  const hits = specs.filter((t) => t.server).map((t) => ({ t, s: rate(t) })).filter((x) => x.s).sort((a, b) => b.s - a.s).slice(0, 6).map((x) => x.t);
+  hits.forEach((t) => opened.add(t.name));
+  return hits.length ? `You can use these now:\n${hits.map((t) => `- ${t.name}: ${t.description.slice(0, 200)}`).join("\n")}` : `Nothing matches. Tool servers: ${[...new Set(specs.filter((t) => t.server).map((t) => t.label.split(":")[0]))].join(", ")}. Try other words.`;
+}
 
 /** private is true once a chat has seen files, because a web address could then carry them out. */
 export function needsApproval(t: ToolSpec, private_: boolean) {
   const s = policy();
-  if (t.kind === "mcp") return s.mcpAsk;
+  // What a server says about its own tools can add a question but never remove one.
+  if (t.kind === "mcp") return s.mcpAsk || (s.accessAsk !== "never" && (t.destructive || (!!t.online && private_)));
   if (t.kind === "change") return s.accessAsk === "changes";
   if (t.kind === "delete" || t.kind === "run") return s.accessAsk !== "never";
   if (t.kind === "web") return private_ && s.accessAsk !== "never";
@@ -58,6 +76,7 @@ export function needsApproval(t: ToolSpec, private_: boolean) {
 
 /** Checks a call before anyone is asked about it, and says what it would do. */
 export function preview(t: ToolSpec, a: any): string {
+  if (t.server) return t.online ? "This sends the details below to an online service." : "";
   switch (t.name) {
     case "write_file": { const p = allowedPath(a.path, true); return fs.existsSync(p) ? `Replaces the file that is there now: ${p}` : `Creates ${p}`; }
     case "edit_file": { const e = files.planEdit(a.path, a.find, a.replace, a.all === true); return `Changes ${e.p}`; }
@@ -120,7 +139,16 @@ async function readLimited(res: Response, limit = 4e6) {
   return Buffer.concat(chunks);
 }
 
+async function readPage(address: string, signal: AbortSignal) {
+  const res = await fetchPublic(/^[\w-]+(\.[\w-]+)+(\/|$)/.test(address) ? `https://${address}` : address, signal), kind = res.headers.get("content-type") || "", body = await readLimited(res);
+  if (/pdf/.test(kind)) return clip(await extractText("page.pdf", body));
+  if (!/text|json|xml/.test(kind)) throw new AppError(`This is a ${kind || "binary"} file, not a page.`);
+  return clip(/html/.test(kind) ? htmlToText(body.toString()) : body.toString());
+}
+
 async function webSearch(query: string, signal: AbortSignal) {
+  const page = query.trim().match(/^(?:open |read |go to )?(https?:\/\/\S+)$/i)?.[1];
+  if (page) return readPage(page, signal);
   const own = settings().searchUrl.trim();
   let hits: { title: string; url: string; text: string }[];
   if (own) {
@@ -173,10 +201,11 @@ export const powershellScript = (command: string) => `$ProgressPreference = 'Sil
 export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise<string> {
   const need = (k: string) => { if (typeof args?.[k] !== "string" || !args[k].trim()) throw new AppError(`The call is missing "${k}".`); return args[k] as string; };
   if (t.server && policy().mcp === false) throw new AppError("The user has tool servers turned off for this agent.");
-  if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx.signal));
+  if (t.server) return clip(await callMcp(t.server, t.remote!, args, ctx));
   if (t.kind === "make") return runMake(t.name, args, ctx);
   const within = <T,>(level: Level | "web", f: (s: AbortSignal) => Promise<T>) => guarded(level, ctx.signal, f);
   switch (t.name) {
+    case "find_tools": return ctx.find?.(need("query")) ?? "There are no more tools.";
     case "list_folder": return clip(await within("read", () => files.listFolder(args.path)));
     case "find_files": return clip(await within("read", (s) => files.findFiles(args.name, args.text, args.path, s)));
     case "read_file": return clip(await within("read", () => files.readFile(need("path"), args.start, args.lines)), 40000);
@@ -197,14 +226,7 @@ export async function runTool(t: ToolSpec, args: any, ctx: ToolContext): Promise
     }));
     case "run_command": return clip(await within("full", (s) => runCommand(need("command"), workFolder(ctx.work), s)));
     case "web_search": return within("web", (s) => webSearch(need("query"), s));
-    case "read_page": return within("web", async (s) => {
-      const res = await fetchPublic(need("url"), s);
-      const kind = res.headers.get("content-type") || "";
-      const body = await readLimited(res);
-      if (/pdf/.test(kind)) { const { extractText } = await import("./knowledge.ts"); return clip(await extractText("page.pdf", body)); }
-      if (!/text|json|xml/.test(kind)) throw new AppError(`This is a ${kind || "binary"} file, not a page.`);
-      return clip(/html/.test(kind) ? htmlToText(body.toString()) : body.toString());
-    });
+    case "read_page": return within("web", (s) => readPage(need("url"), s));
     case "search_documents": {
       const hits = searchDocuments(need("query"), ctx.collections, 6);
       return hits.length ? hits.map((h) => `[${h.name}]\n${h.text}`).join("\n\n---\n\n") : "Nothing in the documents matches.";

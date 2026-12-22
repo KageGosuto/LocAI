@@ -92,23 +92,11 @@ export async function dispatch(router: Router, req: IncomingMessage, res: Server
   }
 }
 
-/** Sends a file in the pieces a video or audio player asks for. */
-export function sendFile(req: IncomingMessage, res: ServerResponse, file: string, type: string) {
-  if (!fs.existsSync(file)) throw new AppError("That file is gone.", 404);
-  const size = fs.statSync(file).size, r = (req.headers.range || "").match(/^bytes=(\d*)-(\d*)$/);
-  const head = { "content-type": type, "accept-ranges": "bytes", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" };
-  if (!r || (!r[1] && !r[2])) { res.writeHead(200, { ...head, "content-length": size }); return void fs.createReadStream(file).pipe(res); }
-  const start = r[1] ? Number(r[1]) : Math.max(0, size - Number(r[2])), end = r[1] && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
-  if (start > end) { res.writeHead(416, { "content-range": `bytes */${size}` }); return void res.end(); }
-  res.writeHead(206, { ...head, "content-length": end - start + 1, "content-range": `bytes ${start}-${end}/${size}` });
-  fs.createReadStream(file, { start, end }).pipe(res);
-}
-
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".ico": "image/x-icon",
 };
-const csp = "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const csp = "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 export function serveStatic(root: string, pathname: string, res: ServerResponse) {
   let file = path.join(root, path.normalize(decodeURIComponent(pathname)));
   if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, "index.html");
@@ -119,6 +107,17 @@ export function serveStatic(root: string, pathname: string, res: ServerResponse)
     "cache-control": file.includes(`${path.sep}assets${path.sep}`) ? "public, max-age=31536000, immutable" : "no-store",
   });
   fs.createReadStream(file).pipe(res);
+}
+
+/** Sends a picture, sound or video. Players ask for a piece at a time, so ranges matter. */
+export function sendFile(req: IncomingMessage, res: ServerResponse, file: string, mime: string) {
+  if (!fs.existsSync(file)) throw new AppError("That file is gone.", 404);
+  const size = fs.statSync(file).size, want = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/), head = { "content-type": mime, "accept-ranges": "bytes", "x-content-type-options": "nosniff", "cache-control": "private, max-age=86400" };
+  if (!want || (!want[1] && !want[2])) { res.writeHead(200, { ...head, "content-length": size }); return void fs.createReadStream(file).pipe(res); }
+  const start = want[1] ? Number(want[1]) : Math.max(0, size - Number(want[2])), end = want[1] && want[2] ? Math.min(Number(want[2]), size - 1) : size - 1;
+  if (start > end) { res.writeHead(416, { "content-range": `bytes */${size}` }); return void res.end(); }
+  res.writeHead(206, { ...head, "content-length": end - start + 1, "content-range": `bytes ${start}-${end}/${size}` });
+  fs.createReadStream(file, { start, end }).pipe(res);
 }
 
 export const listen = (server: http.Server, port: number, host: string) =>

@@ -3,9 +3,11 @@ import { EventEmitter } from "node:events";
 import { AppError, announce, db, errText, newId, notFound, settings } from "./core.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { modelSees, refName, stream, type Sampling, type ToolCall } from "./llm.ts";
-import { parseArgs } from "./toolcalls.ts";
+import { parseArgs, pickTool } from "./toolcalls.ts";
 import { describeAccess, logAccess } from "./access.ts";
-import { availableTools, needsApproval, preview, runTool, touchesComputer, type ToolSpec } from "./tools.ts";
+import { asDataUrl, dropMedia, type Media } from "./media.ts";
+import type { Question, Reply } from "./mcp.ts";
+import { availableTools, narrow, needsApproval, preview, runTool, searchTools, touchesComputer, type ToolSpec } from "./tools.ts";
 
 export type Part =
   | { type: "text"; text: string }
@@ -13,7 +15,7 @@ export type Part =
   | { type: "image"; url: string; name: string }
   | { type: "file"; name: string; text: string }
   | { type: "sources"; items: { name: string; text: string }[] }
-  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string };
+  | { type: "tool"; id: string; name: string; label: string; args: string; status: "waiting" | "running" | "done" | "failed" | "declined"; result?: string; note?: string; kind?: string; online?: boolean; media?: Media[]; ask?: Question };
 export interface Message { id: string; chat: string; parent: string | null; role: "user" | "assistant"; parts: Part[]; meta: any; created: number }
 export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: boolean; collections?: string[]; contextSize?: number; gpuLayers?: number }
 
@@ -44,6 +46,7 @@ export function patchChat(id: string, b: any) {
 }
 export function deleteChat(id: string) {
   for (const r of runs.values()) if (r.chat === id) r.ctl.abort();
+  for (const m of db.prepare("SELECT parts FROM messages WHERE chat=?").all(id) as any[]) dropMedia(m.parts);
   db.prepare("DELETE FROM chats WHERE id=?").run(id);
   announce("chats");
 }
@@ -87,6 +90,8 @@ export function toWire(msgs: Message[], vision: boolean) {
       if (!calls.length) out.push({ role: "assistant", content: text });
       // One call to a message, because some models' chat formats refuse several.
       calls.forEach((c, i) => out.push({ role: "assistant", content: i ? "" : text, tool_calls: [{ id: c.id, type: "function", function: { name: c.name, arguments: validJson(c.args) } }] }, { role: "tool", tool_call_id: c.id, content: c.result ?? "This call was stopped before it finished." }));
+      const seen = vision ? calls.flatMap((c) => c.media || []).filter((x) => x.type === "image").map((x) => asDataUrl(x.url)).filter(Boolean).slice(-4) : [];
+      if (seen.length) out.push({ role: "user", content: [...seen.map((url) => ({ type: "image_url", image_url: { url } })), { type: "text", text: seen.length > 1 ? "These are the pictures from the tool." : "This is the picture from the tool." }] });
       text = ""; calls = [];
     };
     for (const p of m.parts) {
@@ -99,11 +104,11 @@ export function toWire(msgs: Message[], vision: boolean) {
 }
 const validJson = (s: string) => { try { JSON.parse(s); return s; } catch { return "{}"; } };
 
-export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void>; allowed: Set<string> }
+export interface Run { id: string; chat: string; events: any[]; bus: EventEmitter; ctl: AbortController; done: boolean; waiting: Map<string, (ok: boolean) => void>; asked: Map<string, (r: Reply) => void>; allowed: Set<string>; opened: Set<string> }
 const runs = new Map<string, Run>();
 export const getRun = (id: string) => { const r = runs.get(id); if (!r) throw notFound("That answer"); return r; };
 function newRun(chat: string): Run {
-  const run: Run = { id: newId(), chat, events: [], bus: new EventEmitter(), ctl: new AbortController(), done: false, waiting: new Map(), allowed: new Set() };
+  const run: Run = { id: newId(), chat, events: [], bus: new EventEmitter(), ctl: new AbortController(), done: false, waiting: new Map(), asked: new Map(), allowed: new Set(), opened: new Set() };
   runs.set(run.id, run);
   return run;
 }
@@ -121,6 +126,12 @@ export function approve(id: string, call: string, ok: boolean, rest?: string) {
   if (!f) throw new AppError("That request was already answered.");
   if (ok && rest) run.allowed.add(rest);
   f(ok);
+}
+/** Passes on what the person answered to a tool's own question. */
+export function reply(id: string, call: string, r: Reply) {
+  const f = getRun(id).asked.get(call);
+  if (!f) throw new AppError("That question was already answered.");
+  f({ action: ["accept", "decline"].includes(r.action) ? r.action : "cancel", values: r.values });
 }
 export const stopAllRuns = () => runs.forEach((r) => r.ctl.abort());
 
@@ -173,11 +184,13 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   let output = 0;
   try {
     const vision = modelSees(model);
-    const sawFiles = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && touchesComputer(p.name)));
+    const sawFiles = () => [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && (touchesComputer(p.name) || (p.kind === "mcp" && !p.online))));
     for (let round = 0; round < 25; round++) {
       // Read again each round, because access can change while an answer is being written.
       const specs = await availableTools(!!o.collections?.length);
-      const tools = specs.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+      // A tool that keeps failing in one answer is taken away for the rest of it.
+      const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
+      const tools = narrow(specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
       const system = [o.system ?? settings().systemPrompt, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess()].filter(Boolean).join("\n\n");
       let part: any = null, began = 0;
       const push = (type: "text" | "reasoning", text: string) => {
@@ -199,7 +212,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
       if (!res.calls.length) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles());
+      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles(), model, () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url);
       store();
       if (round === 24) answer.meta.error = "The model reached the limit of 25 rounds of tool use.";
     }
@@ -216,15 +229,18 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
   }
 }
 
-async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, sawFiles: boolean) {
-  const t = specs.find((s) => s.name === c.name);
-  const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind };
+async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, sawFiles: boolean, model: string, picture: () => string | undefined) {
+  const known = [...specs, ...narrow(specs, run.opened).filter((s) => s.kind === "find")], name = pickTool(c.name, known.map((s) => s.name)), t = known.find((s) => s.name === name);
+  const p: Extract<Part, { type: "tool" }> = { type: "tool", id: c.id, name: name || c.name, label: t?.label || c.name, args: c.args, status: "running", kind: t?.kind, online: t?.online };
   const index = answer.parts.push(p) - 1;
   const show = () => emit(run, { type: "part", index, part: { ...p } });
   try {
-    if (!t) throw new AppError(`There is no tool called ${c.name}. Available: ${specs.map((s) => s.name).join(", ")}.`);
+    if (!t) throw new AppError(`There is no tool called ${c.name}. Available: ${narrow(specs, run.opened).map((s) => s.name).join(", ")}.`);
     const args = parseArgs(c.args);
     p.args = JSON.stringify(args);
+    // A small model can get stuck on a call that fails, so the third time it is told to move on.
+    const again = answer.parts.filter((x) => x !== p && x.type === "tool" && x.name === p.name && x.args === p.args && x.status === "failed").length;
+    if (again >= 2) throw new AppError("This exact call has failed twice already, so it wasn't tried again. Use another tool, change the details, or tell the user what went wrong.");
     const detail = Object.values(args).filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ");
     p.note = preview(t, args);
     if (needsApproval(t, sawFiles) && !run.allowed.has(t.name)) {
@@ -240,7 +256,18 @@ async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall
     show();
     const note = p.note;
     try {
-      p.result = await runTool(t, args, { chat: run.chat, work: run.chat, collections: o.collections || [], signal: run.ctl.signal, note: (text) => { p.note = text || note; show(); } });
+      p.result = await runTool(t, args, {
+        chat: run.chat, work: run.chat, collections: o.collections || [], signal: run.ctl.signal, picture,
+        note: (text) => { p.note = text || note; show(); },
+        attach: (m) => { (p.media ??= []).push(m); show(); },
+        find: (q) => searchTools(specs, q, run.opened),
+        ask: (q) => new Promise<Reply>((yes, no) => {
+          p.ask = q; p.status = "waiting"; show();
+          run.asked.set(c.id, yes);
+          run.ctl.signal.addEventListener("abort", () => no(new Error("Stopped.")), { once: true });
+        }).finally(() => { run.asked.delete(c.id); delete p.ask; p.status = "running"; show(); }),
+        write: async (messages, max) => ({ text: (await stream({ model, messages, sampling: { max_tokens: max }, signal: run.ctl.signal }, () => {})).text, model: refName(model) }),
+      });
       logAccess(run.chat, t.label, detail, "Done");
     } catch (e) { logAccess(run.chat, t.label, detail, errText(e)); throw e; } finally { p.note = note; }
     p.status = "done";
