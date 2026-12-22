@@ -1,9 +1,11 @@
 # Builds the Android app and tests it in an emulator against the real desktop app.
 name: Android
 on:
-  push:
-    branches: [main]
-    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/cert.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
+  # The Windows workflow runs this on main, before it publishes a release.
+  workflow_call:
+    secrets:
+      ANDROID_KEYSTORE: { required: false }
+      ANDROID_KEYSTORE_PASSWORD: { required: false }
   pull_request:
     paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/cert.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
 permissions:

@@ -1,9 +1,12 @@
 # Changes
 
-## 0.3.0
+## Next
 
 - An Android app. Pair it with a code, then chat with your computer's models from the phone, answer when they ask first, and see and control the computer's screen. It works on your home network, or from anywhere through Tailscale.
 - A Phone page that turns the link on, lists paired phones and decides which of them may use the screen. It is off until you turn it on.
+
+## 0.3.0
+
 - A Create page that makes pictures, video, speech, music and sound effects on your computer. You see each model's license, size and needs before you download it.
 - Change a picture by describing the change.
 - Chat models can make all of these too, and can save them to a folder if they may change files there. A switch on the Access page turns it off.
