@@ -24,6 +24,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Images and video | Create and edit | Create and edit pictures, short clips from words | Clips that start from a picture, other models, editing part of a picture, sound in video |
 | Audio | Speech to text, text to speech, voices, music | Speech to text, dictation, text to speech, voices from a description, music, sound effects | Voice cloning is left out on purpose |
 | Research and browser | Deep research, built-in browser | Research with a cited report, and a Chromium browser shared by the person and their models | |
+| Making games | No | The Godot engine on its own page, shared by the person and their models, with sealed play and export for the web and Windows | Export for phones |
 | Scheduled tasks | Yes | Yes, by agents that keep a memory, have access limits of their own, hand work to each other and go on while the computer is on | Starting on events other than a time |
 | Characters, translation, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |

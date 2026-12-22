@@ -239,7 +239,7 @@ export async function closeGodot() {
   const gone = new Promise<void>((ok) => { if (me.child.exitCode !== null) ok(); else me.child.once("exit", () => ok()); });
   if (me.up) await Promise.race([ask({ do: "quit" }).catch(() => {}), sleep(2500)]);
   await Promise.race([gone, sleep(3000)]);
-  if (me.child.exitCode === null) { killTree(me.child); await Promise.race([gone, sleep(2000)]); }
+  if (me.child.exitCode === null) { killTree(me.child); await Promise.race([gone, sleep(10000)]); }
 }
 
 // ---- Playing and exporting

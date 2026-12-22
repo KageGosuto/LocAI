@@ -105,6 +105,18 @@ Models can't touch it until you turn on **Let models use the browser**, beside t
 
 LocAI judges a button by its words and its form. That is good but not perfect, so watch anything that matters. Small models also misread pages.
 
+## Games with Godot
+
+**Godot** is a page with the real [Godot](https://godotengine.org) game engine, which comes with LocAI. Start an empty game or one of two small finished ones, or open a Godot project you already have. Then build it yourself, or ask a model in a chat.
+
+A model makes scenes, adds and changes nodes, writes scripts, sets the keys, brings in pictures, sounds and 3D models, plays the game for a few seconds, and fixes what went wrong. Godot opens beside the chat so you can watch. **Take over** brings up Godot's own window, and the model waits until you choose **Hand back**.
+
+- **LocAI asks first**, once for each answer. Choose **Always allow** on the question, or change it under **Access**. Agents with limits of their own have the same choice and start at no.
+- **Games play sealed off.** The Play tab and the model's own tries run without your files, the internet or LocAI's data.
+- **A game you start with Godot's own play button isn't sealed.** It runs like any program on your computer. Look at the scripts first if a model wrote them.
+- **Scripts that would run inside the editor are refused**, because the editor can reach your whole computer. Running code in the editor, and working in projects from other folders, needs the **Whole computer** level.
+- **Export** makes a folder for the web, or a Windows program. The part for Windows games is downloaded once, about 37 MB.
+
 ## The screen, mouse and keyboard
 
 On Windows a model can use any program the way you do. It reads what a window shows as a numbered list, then clicks, types, presses keys and scrolls. Because it works from that list, models that can't see pictures can do it too. Models that can see also get a picture of the window.

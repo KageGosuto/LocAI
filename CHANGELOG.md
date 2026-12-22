@@ -6,6 +6,11 @@
 - Models can build in a 3D scene with the same tools while you watch. Every step shows who made it and can be undone.
 - Blender, the full 3D program, comes with LocAI and has its own page. Models can build, animate and make finished pictures and films in it while you watch live. LocAI asks before a model uses it, unless you allow it for good, and **Take over** gives you Blender's own window until you hand it back. LocAI includes the official Blender 5.3.1 unchanged, as a separate program under the GNU GPL. Its exact source code: https://download.blender.org/source/blender-5.3.1.tar.xz
 - A scene from the 3D page can go on in Blender, and models from both pages can be put into a Godot game.
+- A Godot page. The Godot game engine now comes with LocAI, so there is nothing else to install. Start a game there or open a Godot project of your own.
+- Models can make games in Godot: scenes, nodes, scripts, keys and settings. They play what they built, read the errors and fix them. You watch live beside the chat, take over in Godot's own window and hand it back.
+- Models ask before they use Godot. You can allow it for one answer or always, on the question itself or on the Access page.
+- Games play sealed off from your files, LocAI and the internet. Export them for the web or as a Windows program.
+- Two small original games to start from, and a skill that helps models make games of their own.
 
 ## 0.4.0
 
