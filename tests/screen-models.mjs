@@ -6,6 +6,8 @@ import fs from "node:fs";
 import { startServer } from "../dist-test/testing.mjs";
 
 const name = process.argv[2], sleep = (n) => new Promise((r) => setTimeout(r, n));
+// Bigger thinking models would spend all the time they get on thinking when there is no graphics card.
+const calm = name === "qwen3:4b" ? { thinking: false } : {};
 let wins, state, focus, caret;
 const thing = (kind, name, more = {}) => ({ kind, name, x: 10, w: 200, h: 20, ...more });
 /** What each program shows now. Every row is 30 pixels high. */
@@ -47,7 +49,7 @@ const jobs = [
 const done = [];
 for (const [job, text, open, ok, good] of jobs) {
   start(...open);
-  const began = Date.now(), c = await api("POST", "chats", { model: `local:${m.id}`, options: { sampling: { temperature: 0.2, max_tokens: 1500 } } }), { run } = await api("POST", `chats/${c.id}/send`, { text }), asked = [];
+  const began = Date.now(), c = await api("POST", "chats", { model: `local:${m.id}`, options: { ...calm, sampling: { temperature: 0.2, max_tokens: 1500 } } }), { run } = await api("POST", `chats/${c.id}/send`, { text }), asked = [];
   const limit = setTimeout(() => void api("POST", `runs/${run}/stop`, {}).catch(() => {}), 300000);
   const r = await fetch(`http://127.0.0.1:${s.port}/api/runs/${run}`, { headers: { cookie: "locai=tok" }, signal: AbortSignal.timeout(360000) });
   let left = ""; const seen = new Set();
