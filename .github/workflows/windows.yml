@@ -1,0 +1,29 @@
+# Tests LocAI on Windows and keeps the installer for each update as a download on the run's page.
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", ".github/workflows/models.yml", "tests/models.mjs"]
+  pull_request:
+permissions:
+  contents: read
+concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: choco install nsis -y --no-progress
+      - run: npm run dist:win
+        env: { MAKENSIS: "C:\\Program Files (x86)\\NSIS\\makensis.exe", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - name: Install it, open it and remove it
+        run: node tests/windows-install.mjs
+      - uses: actions/upload-artifact@v6
+        with: { name: LocAI-windows, path: "release/LocAI-*.*", if-no-files-found: error }

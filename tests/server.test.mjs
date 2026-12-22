@@ -9,7 +9,7 @@ import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 import { mockSources } from "./mock-sources.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-")));
-const files = path.join(root, "files");
+const files = path.join(root, "files"), win = process.platform === "win32";
 let s, base, llm, hub, src, ref;
 const H = { cookie: "locai=tok" };
 const api = async (m, p, b) => {
@@ -34,7 +34,7 @@ before(async () => {
   fs.writeFileSync(path.join(root, "hub/demo/m/config.json"), '{"model_type":"llama","max_position_embeddings":2048}');
   hub = await mockHub(path.join(root, "hub"));
   src = await mockSources(tinyGguf());
-  Object.assign(process.env, { LOCAI_GITHUB: src.url, LOCAI_GITHUB_RAW: `${src.url}/raw`, LOCAI_GITHUB_LFS: `${src.url}/lfs`, LOCAI_OLLAMA: src.url, LOCAI_PYTHON: process.env.LOCAI_PYTHON || "/usr/bin/python3" });
+  Object.assign(process.env, { LOCAI_GITHUB: src.url, LOCAI_GITHUB_RAW: `${src.url}/raw`, LOCAI_GITHUB_LFS: `${src.url}/lfs`, LOCAI_OLLAMA: src.url, ...(win ? {} : { LOCAI_PYTHON: process.env.LOCAI_PYTHON || "/usr/bin/python3" }) });
   const { startServer, kvSet } = await import("../dist-test/testing.mjs");
   s = await startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" });
   base = `http://127.0.0.1:${s.port}`;
@@ -44,13 +44,13 @@ before(async () => {
   fs.writeFileSync(path.join(files, "notes.txt"), "first line\nsecond line\n");
   fs.writeFileSync(path.join(files, "sub/plan.md"), "buy apples");
   fs.writeFileSync(path.join(root, "outside.txt"), "outside words");
-  fs.symlinkSync(root, path.join(files, "escape"));
+  fs.symlinkSync(root, path.join(files, "escape"), "junction");
   fs.mkdirSync(path.join(root, "mine")); fs.writeFileSync(path.join(root, "mine/mock.gguf"), tinyGguf());
   await api("PATCH", "/api/settings", { hfEndpoint: hub.url, searchOtherApps: false });
   await api("POST", "/api/models/file", { path: path.join(root, "mine/mock.gguf") });
   ref = `local:${(await api("GET", "/api/models"))[0].id}`;
 });
-after(async () => { await s.close(); hub.close(); src.close(); fs.rmSync(root, { recursive: true, force: true }); setTimeout(() => process.exit(), 200).unref(); });
+after(async () => { await s.close(); hub.close(); src.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); setTimeout(() => process.exit(), 200).unref(); });
 
 test("only LocAI's own window gets in", async () => {
   assert.equal(await raw({ path: "/api/status" }), 401);
@@ -86,7 +86,7 @@ test("reading works and never asks", async () => {
   const p = await use({ access: "read" }, [call("list_folder", {}), call("read_file", { path: "notes.txt" }), call("find_files", { text: "APPLES" }), call("find_files", { name: "*.txt" })].join("\n"));
   assert.equal(p.asked, 0);
   assert.deepEqual(p.map((x) => x.status), ["done", "done", "done", "done"]);
-  assert.match(p[0].result, /sub\//); assert.match(p[1].result, /second line/); assert.match(p[2].result, /plan\.md, line 1/); assert.ok(!p[3].result.includes("outside"));
+  assert.match(p[0].result, /sub[\\/]/); assert.match(p[1].result, /second line/); assert.match(p[2].result, /plan\.md, line 1/); assert.ok(!p[3].result.includes("outside"));
 });
 test("nothing outside the chosen folders opens", async () => {
   fs.mkdirSync(path.join(files, ".ssh"), { recursive: true }); fs.writeFileSync(path.join(files, ".ssh/id"), "key words");
@@ -119,12 +119,12 @@ test("the questions follow the setting", async () => {
   assert.equal((await use({ access: "edit" }, [w(1), w(2), d(1)].join("\n"), true, true)).asked, 2, "one yes covers the same tool for this answer");
 });
 test("programs run only with whole computer access", async () => {
-  const text = [call("run_python", {}).replace("{}", '{"code": "print(6*7)",}'), call("run_command", { command: "echo $((40+2)); echo ${MY_TOKEN:-none}" })].join("\n");
+  const text = [call("run_python", {}).replace("{}", '{"code": "print(6*7)",}'), call("run_command", { command: win ? 'Write-Output (40+2); if ($env:MY_TOKEN) { "leak" } else { "none" }; Write-Output "é $PWD".Length' : "echo $((40+2)); echo ${MY_TOKEN:-none}" })].join("\n");
   process.env.MY_TOKEN = "secret";
   const no = await use({ access: "edit" }, text);
   assert.deepEqual(no.map((x) => x.status), ["failed", "failed"]);
   const p = await use({ access: "full" }, text);
-  assert.equal(p.asked, 2); assert.deepEqual(p.map((x) => x.result), ["42", "42\nnone"]);
+  assert.equal(p.asked, 2); assert.deepEqual(p.map((x) => x.result), ["42", win ? p[1].result : "42\nnone"]); assert.match(p[1].result, /^42\r?\nnone/);
 });
 test("lowering the level stops what is running", async () => {
   await api("PATCH", "/api/settings", { access: "full", accessAsk: "never" });

@@ -1,0 +1,63 @@
+// Asks a real local model to do one job with each tool and checks the result on disk, not only what the model says.
+// node tests/models.mjs qwen3:4b   (any name from the Ollama library)
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startServer } from "../dist-test/testing.mjs";
+
+const name = process.argv[2], root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-models-"))), files = path.join(root, "Papers");
+const s = await startServer({ dataDir: process.env.LOCAI_DATA || path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}`, H = { cookie: "locai=tok" };
+const api = async (m, p, b) => { const raw = b instanceof Buffer, r = await fetch(base + p, { method: m, headers: { ...H, ...(b && !raw ? { "content-type": "application/json" } : {}) }, body: raw ? b : b && JSON.stringify(b) }); const j = await r.json(); if (!r.ok) throw new Error(`${p}: ${j.error}`); return j; };
+const until = async (f, min, what) => { for (const t = Date.now(); Date.now() - t < min * 60000; ) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 1000)); } throw new Error(`Timed out: ${what}`); };
+const has = (p) => fs.existsSync(path.join(files, p)), read = (p) => (has(p) ? fs.readFileSync(path.join(files, p), "utf8") : "");
+
+const job = await api("POST", "/api/engine/install");
+const engine = await until(async () => { const j = await api("GET", `/api/jobs/${job.id}`); return j.status !== "running" && j; }, 10, "engine");
+if (engine.status !== "done") throw new Error(engine.error);
+await api("PATCH", "/api/settings", { searchOtherApps: false, contextSize: 8192 });
+if (!(await api("GET", "/api/models?fresh")).length) {
+  await api("POST", "/api/ollama/download", { name });
+  const d = await until(async () => { const x = (await api("GET", "/api/downloads"))[0]; return x.status !== "running" && x; }, 25, "download");
+  if (d.status !== "done") throw new Error(d.error);
+}
+const m = (await api("GET", "/api/models?fresh"))[0];
+fs.mkdirSync(files);
+const reset = () => { for (const f of fs.readdirSync(files)) fs.rmSync(path.join(files, f), { recursive: true }); fs.writeFileSync(path.join(files, "shopping.txt"), "milk\neggs\n"); fs.writeFileSync(path.join(files, "old.txt"), "throw this away\n"); fs.mkdirSync(path.join(files, "Letters")); fs.writeFileSync(path.join(files, "Letters", "ann.txt"), "Dear Ann, the boiler code is 7341.\n"); };
+await api("POST", "/api/mcp", { name: "Pinger", type: "command", target: `"${process.execPath}" "${path.resolve("tests/mcp-server.mjs")}"`, secrets: { WORD: "marmalade" } });
+const col = await api("POST", "/api/collections", { name: "Manual" });
+await api("POST", `/api/collections/${col.id}/documents?name=manual.md`, Buffer.from("The spare key hangs behind the blue kettle."));
+
+const jobs = [
+  ["list_folder", "What files are in my folder?", (a) => /shopping/i.test(a)],
+  ["read_file", "Read shopping.txt and tell me what is on it.", (a) => /milk/i.test(a) && /egg/i.test(a)],
+  ["find_files", "One of my files mentions a boiler code. Find the file and tell me the code.", (a) => /7341/.test(a)],
+  ["write_file", "Create a file called hello.txt that contains the words good morning.", () => /good morning/i.test(read("hello.txt"))],
+  ["edit_file", "In shopping.txt, change milk to bread.", () => /bread/.test(read("shopping.txt")) && !/milk/.test(read("shopping.txt")) && /eggs/.test(read("shopping.txt"))],
+  ["create_folder", "Make a new folder called Photos.", () => has("Photos")],
+  ["move_file", "Rename shopping.txt to groceries.txt.", () => has("groceries.txt") && !has("shopping.txt")],
+  ["delete_file", "Delete old.txt.", () => !has("old.txt")],
+  ["run_python", "Use Python to work out 123457 times 7919.", (a) => /977,?655,?983/.test(a)],
+  ["run_command", process.platform === "win32" ? "Run the command: Write-Output (6*111)" : "Run the command: echo $((6*111))", (a) => /666/.test(a)],
+  ["read_page", "Open https://example.com and tell me the heading on the page.", (a) => /example domain/i.test(a)],
+  ["search_documents", "Look in my documents. Where does the spare key hang?", (a) => /kettle/i.test(a), { collections: [col.id] }],
+  ["Pinger__ping", "Use the ping tool and tell me what it answers.", (a) => /marmalade|pong/i.test(a)],
+];
+const rows = [];
+for (const [tool, text, good, options = {}] of jobs) {
+  reset();
+  await api("PATCH", "/api/settings", { access: "full", accessFolders: [files], accessAsk: "never", mcpAsk: false, webAccess: true });
+  const began = Date.now(), c = await api("POST", "/api/chats", { model: `local:${m.id}`, options: { sampling: { temperature: 0.2, max_tokens: 1500 }, ...options } });
+  const { run } = await api("POST", `/api/chats/${c.id}/send`, { text });
+  const limit = setTimeout(() => void api("POST", `/api/runs/${run}/stop`, {}).catch(() => {}), 240000);
+  await until(async () => !(await api("GET", `/api/chats/${c.id}`)).run, 6, "answer");
+  clearTimeout(limit);
+  const a = (await api("GET", `/api/chats/${c.id}`)).messages.at(-1), used = a.parts.filter((p) => p.type === "tool"), said = a.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+  const row = { tool, ok: !!good(said) && used.some((p) => p.status === "done"), used: used.map((p) => `${p.name}:${p.status}`).join(" "), seconds: Math.round((Date.now() - began) / 1000), said: said.replace(/\s+/g, " ").slice(0, 160), error: a.meta.error || used.find((p) => p.status === "failed")?.result?.slice(0, 160) };
+  rows.push(row); console.log(JSON.stringify(row));
+}
+const won = rows.filter((r) => r.ok).length, bad = rows.filter((r) => !r.ok);
+console.log(`${name}: ${won} of ${rows.length}`);
+if (process.env.GITHUB_ACTIONS) for (const r of [{ tool: `${name}: ${won} of ${rows.length}`, native: m.info?.tools }, ...bad]) console.log(`::notice title=${name}::${JSON.stringify(r).replace(/%/g, "%25").replace(/\n/g, " ")}`);
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${name}: ${won} of ${rows.length}\n\n| Tool | Works | Used | Seconds |\n|---|---|---|---|\n${rows.map((r) => `| ${r.tool} | ${r.ok ? "yes" : "no"} | ${r.used} | ${r.seconds} |`).join("\n")}\n`);
+await s.close();
+process.exit(0);

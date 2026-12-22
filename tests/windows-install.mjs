@@ -1,0 +1,22 @@
+// Installs the finished setup file silently, opens LocAI, checks that it answers, then removes it.
+import { execFileSync, spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
+const at = path.join(process.env.LOCALAPPDATA, "Programs", "LocAI"), exe = path.join(at, "LocAI.exe");
+const wait = async (f, s, what) => { for (let i = 0; i < s * 2; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 500)); } throw new Error(`Timed out: ${what}`); };
+execFileSync(path.resolve(`release/LocAI-${version}-setup.exe`), ["/S"], { stdio: "inherit" });
+await wait(() => fs.existsSync(exe), 60, "install");
+const data = fs.mkdtempSync(path.join(os.tmpdir(), "locai-"));
+const app = spawn(exe, ["--no-sandbox"], { env: { ...process.env, LOCAI_DATA: data }, stdio: "inherit" });
+await wait(() => fs.existsSync(path.join(data, "locai.db")), 60, "the app's database");
+await new Promise((r) => setTimeout(r, 5000));
+assert.equal(app.exitCode, null, "LocAI closed by itself");
+execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "inherit" });
+const remove = fs.readdirSync(at).find((f) => /^uninst.*\.exe$/i.test(f));
+execFileSync(path.join(at, remove), ["/S"], { stdio: "inherit" });
+await wait(() => !fs.existsSync(exe), 60, "removal");
+console.log("Installed, opened and removed.");
+process.exit();

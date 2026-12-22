@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for llama.cpp's llama-server, started by LocAI like the real one. What it answers depends on the last
 // message, so tests are repeatable. "call <tool> <json>" makes it use a tool, and several calls go on separate lines.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -9,8 +10,14 @@ import { fileURLToPath } from "node:url";
 /** Installs the stand-in as the engine and writes an empty model for it. seen() lists every request it got. */
 export function mockEngine(folder) {
   fs.mkdirSync(folder, { recursive: true });
-  const self = path.join(folder, "llama-server"), log = path.join(folder, "seen.jsonl");
+  const win = process.platform === "win32", self = path.join(folder, win ? "llama-server.mjs" : "llama-server"), log = path.join(folder, "seen.jsonl");
   fs.copyFileSync(fileURLToPath(import.meta.url), self); fs.chmodSync(self, 0o755); fs.writeFileSync(path.join(folder, "package.json"), '{"type":"module"}');
+  if (win) {
+    // Windows can't start a script as a program, so a few lines of C# start Node with it.
+    const cs = path.join(folder, "start.cs"), q = (x) => `@"${x}"`;
+    fs.writeFileSync(cs, `using System.Diagnostics; class P { static int Main(string[] a) { var s = new ProcessStartInfo(${q(process.execPath)}, "\\"" + ${q(self)} + "\\" \\"" + string.Join("\\" \\"", a) + "\\""); s.UseShellExecute = false; var p = Process.Start(s); p.WaitForExit(); return p.ExitCode; } }`);
+    execFileSync(path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), ["/nologo", `/out:${path.join(folder, "llama-server.exe")}`, cs]);
+  }
   const seen = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
   return { engine: { tag: "test", variant: "cpu", folder }, seen };
 }
