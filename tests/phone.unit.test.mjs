@@ -14,7 +14,7 @@ const port = 8791;
 process.env.LOCAI_PHONE_PORT = String(port);
 // No relay and no internet: the test device is told where the computer listens.
 process.env.LOCAI_RELAY = "none";
-const { addresses, Gestures, isNear, farPorts, makeCert, phoneMay, Program, startServer, typed } = await import("../dist-test/testing.mjs");
+const { addresses, Gestures, isNear, farPorts, kvGet, kvSet, makeCert, phoneMay, Program, startServer, typed } = await import("../dist-test/testing.mjs");
 let s, cookie;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "locai-phone-")), views = [];
 const screen = { problem: () => "", open: (o) => { const v = { ...o, got: [], closed: false }; views.push(v); o.send(JSON.stringify({ t: "screens", list: [] })); return { message: (m) => v.got.push(m), close: () => { v.closed = true; } }; } };
@@ -159,6 +159,19 @@ test("a phone gets in from anywhere, and a stranger doesn't", async () => {
   await api("PUT", "phone", { far: false }); assert.equal((await old.request("GET", "/hello")).json.far, undefined); assert.equal(readLink((await api("POST", "phone/pair")).link).far, undefined);
   await api("PUT", "phone", { far: true }); await api("DELETE", "phone/pair");
   await Promise.all([mine, other, later, again].map((d) => d.close())); p.close(); old.close();
+});
+test("an update doesn't open an older link to the internet by itself", async () => {
+  // The link that these tests turned on for the first time has it on.
+  const first = await api("GET", "phone"); assert.deepEqual([first.far.on, first.far.isNew], [true, false]);
+  // Now as 0.4.0 left it: on, and without a word about this.
+  const again = async () => { await s.close(); s = await startServer({ dataDir: dir, port: 0, screen, desk }); cookie = `locai=${new URL(s.url).searchParams.get("token")}`; await wait(async () => (await api("GET", "phone")).running); return (await api("GET", "phone")).far; };
+  const { far, farNew, ...old } = kvGet("link"); kvSet("link", old);
+  let now = await again(); assert.deepEqual([now.on, now.isNew], [false, true]); assert.deepEqual(farPorts(), []);
+  assert.equal(readLink((await api("POST", "phone/pair")).link).far, undefined); await api("DELETE", "phone/pair");
+  // Turning the link off and on, or starting again, doesn't change it. Only the person does.
+  await api("PUT", "phone", { on: false }); await api("PUT", "phone", { on: true }); assert.deepEqual(farPorts(), []);
+  now = await again(); assert.deepEqual([now.on, now.isNew], [false, true]);
+  await api("PUT", "phone", { far: true }); now = await again(); assert.deepEqual([now.on, now.isNew], [true, false]); await wait(() => farPorts().length);
 });
 test("touches become mouse actions", async () => {
   const log = [], g = new Gestures({ by: (x, y) => log.push(["by", x, y]), to: (x, y) => log.push(["to", x, y]), click: (b, n) => log.push([b, n]), hold: (d) => log.push(["hold", d]), scroll: (x, y) => log.push(["scroll", x, y]), zoom: (k) => log.push(["zoom", k]) });

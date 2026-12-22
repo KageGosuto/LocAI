@@ -15,7 +15,7 @@ export { readChart, toNumber } from "./charts.ts";
 export { split } from "./knowledge.ts";
 export { fit } from "./hardware.ts";
 export { checkConfig, fromYaml, toYaml } from "./training.ts";
-export { db, kvSet, settings } from "./core.ts";
+export { db, kvGet, kvSet, settings } from "./core.ts";
 export { nextTime, checkSchedule } from "./agents.ts";
 export { githubFiles, ollamaName, fileAddress } from "./sources.ts";
 export { powershellScript } from "./tools.ts";

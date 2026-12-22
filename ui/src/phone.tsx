@@ -51,6 +51,7 @@ export function PhonePage() {
       {s.screenProblem && <p className="fair"><Monitor size={14} /> {s.screenProblem}</p>}</section>}
     {s.running && <section className="card"><h2>Away from home</h2>
       <Switch label="Let paired phones connect from anywhere" help="Over mobile data or any other Wi-Fi, without another app or an account. Phones you didn't let in are turned away." on={s.far.on} set={(far) => { if (!busy) void act(async () => { await call("PUT", "phone", { far }); await reload(); }); }} />
+      {s.far.isNew && <p className="fair" role="status"><Globe size={14} /> This is new. It stays off until you turn it on, because you set up the phone link before it could do this.</p>}
       <Problem text={s.far.problem} />
       {s.far.on && !s.far.problem && <p className="fair" role="status"><Globe size={14} /> {s.far.ready ? "Ready. Phones can connect from anywhere." : "Looking for a relay server. This needs the internet."}</p>}
       {s.far.on && s.phones.some((p: any) => !p.far) && <p className="help">{s.phones.filter((p: any) => !p.far).map((p: any) => p.name).join(", ")}: update the app and connect once on this Wi-Fi. After that it works from anywhere.</p>}

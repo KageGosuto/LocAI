@@ -27,8 +27,8 @@ export interface ScreenSource {
 }
 
 const PORT = Number(process.env.LOCAI_PHONE_PORT) || 8790, PAIR_TIME = 3 * 60_000;
-interface Saved { on: boolean; awake: boolean; far: boolean; port: number; phones: Phone[] }
-const saved = (): Saved => ({ on: false, awake: true, far: true, port: PORT, phones: [], ...kvGet<Partial<Saved>>("link", {}) });
+interface Saved { on: boolean; awake: boolean; /** Not there until it is decided once, see openLink and setLink. */ far?: boolean; farNew?: boolean; port: number; phones: Phone[] }
+const saved = (): Saved => ({ on: false, awake: true, port: PORT, phones: [], ...kvGet<Partial<Saved>>("link", {}) });
 const tell = () => { announce("phone"); source?.connected?.(saved().phones.filter((p) => lines.get(p.id)?.size).map((p) => p.name)); };
 const save = (b: Partial<Saved>) => { kvSet("link", { ...saved(), ...b }); sortFar(); tell(); };
 
@@ -211,11 +211,16 @@ function stop() {
   void closeFar();
 }
 
-export function openLink(at: { port: number; token: string }, screen?: ScreenSource) { local = at; source = screen; if (saved().on) void start(); }
+export function openLink(at: { port: number; token: string }, screen?: ScreenSource) { 
+  local = at; source = screen;
+  // Whoever set the link up before it could reach over the internet chose one that couldn't. An update doesn't change that by itself.
+  if (saved().far === undefined && (saved().on || saved().phones.length)) save({ far: false, farNew: true });
+  if (saved().on) void start();
+}
 export const closeLink = stop;
 
 export const linkState = () => ({
-  on: saved().on, awake: saved().awake, far: { on: saved().far, ...farState() }, running: !!server, problem, port: saved().port, addresses: addresses(), away: addresses().some((a) => a.startsWith("100.")), screenProblem: source ? source.problem() : "LocAI runs without a window here, so phones can only chat.",
+  on: saved().on, awake: saved().awake, far: { on: !!saved().far, isNew: !!saved().farNew, ...farState() }, running: !!server, problem, port: saved().port, addresses: addresses(), away: addresses().some((a) => a.startsWith("100.")), screenProblem: source ? source.problem() : "LocAI runs without a window here, so phones can only chat.",
   phones: saved().phones.map(({ far, ...p }) => ({ ...p, far: !!far, online: !!lines.get(p.id)?.size, watching: view?.phone === p.id })),
   pairing: pairing ? { until: pairing.until } : null, asking: asking && { name: asking.name, code: asking.code },
 });
@@ -223,10 +228,10 @@ export const linkState = () => ({
 export const expected = () => saved().on && saved().phones.length > 0;
 export const wakeful = () => expected() && saved().awake;
 export const setWakeful = (awake: boolean) => save({ awake });
-export async function setFar(far: boolean) { save({ far }); await startFar(); announce("phone"); }
+export async function setFar(far: boolean) { save({ far, farNew: false }); await startFar(); announce("phone"); }
 export async function setLink(on: boolean) {
   if (on === saved().on && !!server === on) return;
-  save({ on });
+  save({ on, ...(on && saved().far === undefined ? { far: true } : {}) });
   stop();
   if (on) await start();
 }
