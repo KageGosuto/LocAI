@@ -54,8 +54,10 @@ await start(); assert.ok(value(approved).endsWith(no), "a no in Windows' own set
 await new Promise((r) => setTimeout(r, 6000)); assert.equal(main(), undefined, "after a normal end it stays closed");
 
 // LocAI updates itself. The installed copy is made to believe that it is an older version, and a made-up release page offers this one.
-const asar = path.join(at, "resources", "app.asar"), blob = fs.readFileSync(asar), old = version.replace(/\d/g, "0"), said = `VERSION = "${version}"`, spot = blob.indexOf(said);
-assert.ok(spot > 0, "the version is in the program"); fs.writeFileSync(asar, Buffer.concat([blob.subarray(0, spot), Buffer.from(`VERSION = "${old}"`), blob.subarray(spot + said.length)]));
+const asar = path.join(at, "resources", "app.asar"), blob = fs.readFileSync(asar), old = version.replace(/\d/g, "0"), said = `VERSION = "${version}"`, aged = `VERSION = "${old}"`;
+// The program is in there twice, for the window and for running without one. Both get the older number, which is just as long.
+let spots = 0; for (let i = blob.indexOf(said); i >= 0; i = blob.indexOf(said, i + 1)) { blob.write(aged, i); spots++; }
+assert.ok(spots > 0, "the version is in the program"); fs.writeFileSync(asar, blob);
 const read = (f) => JSON.parse(fs.readFileSync(f, "utf8")), pack = (kind) => { const name = `LocAI-${version}-${kind}.exe`, b = fs.readFileSync(`release/${name}`); return { name, size: b.length, sha256: createHash("sha256").update(b).digest("hex") }; };
 const small = pack("update"), asked = [];
 console.log(`Update file ${Math.round(small.size / 1e6)} MB.`);
@@ -63,7 +65,13 @@ const web = http.createServer((q, r) => { asked.push(q.url); if (q.url.endsWith(
 await new Promise((ok) => web.listen(0, "127.0.0.1", ok));
 Object.assign(env, { LOCAI_UPDATES: `http://127.0.0.1:${web.address().port}`, LOCAI_UPDATE_QUIET: "1000" });
 const updating = Date.now(); await start(); const before = main();
-await wait(() => !fs.readFileSync(asar).includes(`VERSION = "${old}"`), 240, `the update to go in, after ${asked}`);
+// While the files are being swapped there is a moment without this one.
+const swapped = () => { try { return !fs.readFileSync(asar).includes(aged); } catch { return false; } };
+await wait(swapped, 240, "the update to go in").catch((e) => {
+  const d = new DatabaseSync(path.join(data, "locai.db"), { readOnly: true });
+  console.log({ asked, running: main(), before, notes: d.prepare("SELECT key,value FROM kv WHERE key IN ('updating','updated')").all(), files: fs.readdirSync(path.join(data, "updates"), { recursive: true }), folder: fs.readdirSync(at) });
+  throw e;
+});
 await wait(() => { const p = main(); return p && p !== before; }, 60, "LocAI to open again after the update"); took("Updated itself", updating);
 await new Promise((r) => setTimeout(r, 6000)); assert.ok(main(), "it stays open");
 assert.ok(fs.readFileSync(asar).includes(said)); assert.deepEqual(asked.map((u) => path.basename(u)).slice(0, 2), ["latest.json", small.name]);
