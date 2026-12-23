@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- For updating this app itself, and nothing else. Android asks the person. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Nothing is backed up, because the key in this phone's secure store can't move to another phone. -->
     <application android:label="LocAI" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false" android:dataExtractionRules="@xml/no_backup" android:fullBackupContent="false" android:usesCleartextTraffic="false" android:supportsRtl="true">

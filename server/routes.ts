@@ -43,6 +43,7 @@ import * as skill from "./skills.ts";
 import { keepPage, sendPage } from "./pages.ts";
 import * as rec from "./recipes.ts";
 import * as train from "./training.ts";
+import * as updates from "./updates.ts";
 
 export const router = new Router();
 /** Opening another game or closing Godot would pull it out from under a model that is working. */
@@ -81,6 +82,12 @@ router
     secretSet("hf", String(token || "").trim());
     if (token) try { return { name: (await hf("/api/whoami-v2")).name }; } catch (e) { secretSet("hf", old); throw (e as any).status === 502 ? e : new AppError("Hugging Face didn't accept this token."); }
   })
+  .on("GET /api/updates", () => updates.updateState())
+  .on("POST /api/updates/check", async () => { await updates.checkUpdates(true); return updates.updateState(); })
+  .on("POST /api/updates/get", () => updates.getUpdate())
+  .on("POST /api/updates/stop", () => updates.stopUpdate())
+  .on("POST /api/updates/install", () => updates.installNow())
+  .on("POST /api/updates/seen", () => updates.seenUpdate())
   // Engine and models
   .on("POST /api/engine/install", () => installEngine())
   .on("GET /api/models", (c) => { const t = toolScores(); return localModels(c.query.has("fresh")).map((m) => ({ ...m, score: t[m.id] })); })

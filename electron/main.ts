@@ -10,16 +10,19 @@ import { createBrowser, shortcut } from "./browser.ts";
 import { canFrame, createFrame, tuckAway } from "./frame.ts";
 import { createHands } from "./hands.ts";
 import { createRemote } from "./remote.ts";
+import { createUpdater } from "./updater.ts";
 import { createPlayer } from "./player.ts";
 import { createSealed, nameScheme } from "./sandbox.ts";
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let server: { port: number; url: string; phones: { on(): boolean; off(): Promise<void> }; programs: { window(id: string): string; leave(): void }; close(): Promise<void> } | null = null;
+let server: { port: number; url: string; phones: { on(): boolean; off(): Promise<void> }; programs: { window(id: string): string; leave(): void }; leaving(): Promise<void>; close(): Promise<void> } | null = null;
 let quitting = false;
 let noticed = "";
 // Somebody opened LocAI while it was still starting out of sight.
 let wanted = false;
+// "LocAI --quit" only ends it. Quitting by hand also puts in an update that is ready.
+let justEnd = false;
 
 /** Says that an agent finished or needs an answer. Skipped while the person is looking at LocAI. */
 function notify(n: { title: string; text: string; agent: string }) {
@@ -99,14 +102,16 @@ nameScheme();
 const ends = (args: string[]) => args.includes("--quit");
 if (!app.requestSingleInstanceLock() || ends(process.argv)) app.quit();
 else {
-  app.on("second-instance", (_e, args) => { if (ends(args)) return app.quit(); if (hidden(args)) return; if (server) open(); else wanted = true; });
+  app.on("second-instance", (_e, args) => { if (ends(args)) { justEnd = true; return app.quit(); } if (hidden(args)) return; if (server) open(); else wanted = true; });
   app.on("window-all-closed", () => { /* Training and agents keep going. Quit from the tray. */ });
   app.on("activate", () => open());
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault();
     quitting = true;
-    void Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))]).finally(() => { goodbye(); browser.shutdown(); app.quit(); });
+    // Starting the setup file comes first. It waits until this program has ended.
+    void (justEnd ? Promise.resolve() : Promise.race([server?.leaving(), new Promise((r) => setTimeout(r, 15000))]))
+      .then(() => Promise.race([server?.close(), new Promise((r) => setTimeout(r, 6000))])).finally(() => { goodbye(); browser.shutdown(); app.quit(); });
   });
   void app.whenReady().then(async () => {
     try {
@@ -118,6 +123,7 @@ else {
         notify,
         print,
         desk,
+        updater: createUpdater(() => !win),
         player: createPlayer(() => `http://127.0.0.1:${server!.port}`),
         sealed: createSealed(() => path.join(__dirname, "pyodide")),
         dataDir: dataDir(),

@@ -2,8 +2,8 @@ import groovy.json.JsonSlurper
 
 plugins { id("com.android.application") }
 
-// The app carries the same version as the desktop program.
-val release = (JsonSlurper().parse(rootDir.resolve("../package.json")) as Map<*, *>)["version"].toString()
+// The app carries the same version as the desktop program. The test of the update builds one with another number.
+val release = findProperty("locaiVersion")?.toString() ?: (JsonSlurper().parse(rootDir.resolve("../package.json")) as Map<*, *>)["version"].toString()
 val pages = rootDir.resolve("../dist-phone")
 
 android {

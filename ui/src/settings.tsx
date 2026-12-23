@@ -4,6 +4,7 @@ import { call, patch, post, size, useData } from "./api";
 import { KeepGoing } from "./agents";
 import { ThisComputer } from "./check";
 import { Notes } from "./projects";
+import { Updates } from "./updates";
 import { Bar, Button, Field, Icon, Num, Page, Problem, Switch, Tabs, useAction, useApp } from "./ui";
 
 function Memory() {
@@ -49,7 +50,7 @@ function General() {
   <ThisComputer />
   <KeepGoing />
   <section className="card"><h2>Hugging Face token</h2><p className="help">{status.hasHfToken ? "A token is saved on this computer." : "Needed only for models that ask you to accept terms first."}</p><form className="row filters" onSubmit={(e) => { e.preventDefault(); void act(async () => { await call("PUT", "hf-token", { token }); setToken(""); reload(); }, "Token saved"); }}><input type="password" autoComplete="off" aria-label="Hugging Face token" placeholder="hf_..." value={token} onChange={(e) => setToken(e.target.value)} /><Button type="submit" busy={busy} disabled={!token}>Save token</Button>{status.hasHfToken && <Button onClick={() => act(async () => { await call("PUT", "hf-token", { token: "" }); reload(); }, "Token removed")}>Remove</Button>}</form></section>
-  <section className="card"><h2>Your data</h2><p>Chats, datasets and settings are in <code>{status.dataDir}</code></p>{window.desktop && <Button onClick={() => void window.desktop!.showFolder(status.dataDir)}>Open folder</Button>}<p className="help">LocAI sends no usage data. It goes online only to get models and their parts, and for web tools if you turn them on.</p></section></>;
+  <section className="card"><h2>Your data</h2><p>Chats, datasets and settings are in <code>{status.dataDir}</code></p>{window.desktop && <Button onClick={() => void window.desktop!.showFolder(status.dataDir)}>Open folder</Button>}<p className="help">LocAI sends no usage data. It goes online only to get models and their parts, to look for new versions of itself, and for web tools if you turn them on. You can stop it from looking for new versions under Updates.</p></section></>;
 }
 
 const repo = "https://github.com/KageGosuto/LocAI";
@@ -66,5 +67,5 @@ export function SettingsPage() {
   const [tab, setTab] = useState(arg || "general");
   useEffect(() => { if (arg) setTab(arg); }, [arg]);
   if (!status) return null;
-  return <Page title="Settings"><Tabs value={tab} set={setTab} items={[["general", "General"], ["memory", "Memory"], ["engine", "Engine"], ["about", "About"]]} />{tab === "engine" ? <Engine /> : tab === "memory" ? <Memory /> : tab === "about" ? <About /> : <General />}</Page>;
+  return <Page title="Settings"><Tabs value={tab} set={setTab} items={[["general", "General"], ["memory", "Memory"], ["engine", "Engine"], ["updates", "Updates"], ["about", "About"]]} />{tab === "engine" ? <Engine /> : tab === "memory" ? <Memory /> : tab === "updates" ? <Updates /> : tab === "about" ? <About /> : <General />}</Page>;
 }
