@@ -15,6 +15,9 @@ var watched := false
 var pictured := 0
 var stale := true
 var showing := false
+## The person uses Godot on its page in LocAI. LocAI puts the window there.
+var inside := false
+var viewed := false
 var busy := false
 var waiting: Array = []
 var heard: Heard
@@ -84,7 +87,10 @@ func _process(_delta: float) -> void:
 		ready_at = Time.get_ticks_msec()
 		line.set_no_delay(true)
 		# While LocAI shows the pictures, nothing here may lie outside the one window.
-		say({"key": key, "version": Engine.get_version_info().string})
+		var hello := {"key": key, "version": Engine.get_version_info().string}
+		# As text, because it can be larger than what JSON keeps exactly.
+		if DisplayServer.get_name() == "Windows": hello.window = str(DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE))
+		say(hello)
 	var n := line.get_available_bytes()
 	if n > 0: inbox.append_array(line.get_data(n)[1])
 	while inbox.size() >= 4:
@@ -144,7 +150,7 @@ func _do(r: Dictionary) -> Variant:
 			stale = true
 			if watched: EditorInterface.get_base_control().queue_redraw()
 			return {}
-		"show": return await _show(r.on)
+		"show": return await _show(r.on, r.get("inside", false))
 		"about": return _about()
 		"tree": return await _tree(r)
 		"scene": return await _new_scene(r)
@@ -164,11 +170,42 @@ func _do(r: Dictionary) -> Variant:
 	return _bad("LocAI asked for something this version doesn't know.")
 
 
-func _show(on: bool) -> Dictionary:
+## Godot's own play button would open one more window. On the page, LocAI plays the game itself.
+func _build() -> bool:
+	if not inside: return true
+	print("LocAI plays the game in the Play tab beside the editor. The message about a build callback only means that Godot didn't open a window for it.")
+	say({"play": true})
+	return false
+
+
+## Keeps the whole editor visible in a small space.
+func _fit() -> void:
+	var w := get_tree().root
+	var room := Vector2(w.size) / (Vector2(1150, 640) * EditorInterface.get_editor_scale())
+	w.content_scale_factor = clampf(minf(room.x, room.y), 0.6, 1.0) if inside else 1.0
+
+
+func _show(on: bool, there: bool) -> Dictionary:
 	showing = on
 	if DisplayServer.get_name() == "headless": return {}
 	var w := get_tree().root
-	if on:
+	var was := inside
+	inside = on and there
+	if not w.size_changed.is_connected(_fit): w.size_changed.connect(_fit)
+	if inside:
+		if w.mode != Window.MODE_WINDOWED: w.mode = Window.MODE_WINDOWED
+		w.borderless = true
+		w.min_size = Vector2i.ZERO
+		_fit()
+		# Godot starts in the 3D view, whatever the scene is.
+		var root := EditorInterface.get_edited_scene_root()
+		if root and not viewed: viewed = true; EditorInterface.set_main_screen_editor("3D" if root is Node3D else "2D")
+	elif was:
+		w.position = AWAY
+		w.size = Vector2i(1500, 900)
+		_fit()
+	elif on:
+		w.borderless = false
 		w.mode = Window.MODE_WINDOWED
 		var room := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
 		w.size = Vector2i(Vector2(room.size) * 0.9)

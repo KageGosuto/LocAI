@@ -5,10 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../../ui/src/ui";
 import { Gestures } from "./gestures";
 
-export interface Watched { id: string; name: string; running: boolean; starting: boolean; project: string; by: "model" | "you"; chat: string; chatTitle: string; model: string; working: boolean; doing: string; waiting: boolean; window: boolean; asks: string }
+export interface Watched { id: string; name: string; running: boolean; starting: boolean; project: string; by: "model" | "you"; lent?: boolean; chat: string; chatTitle: string; model: string; working: boolean; doing: string; waiting: boolean; window: boolean; asks: string }
 
 /** One line about what is going on. */
-export const news = (s: Watched) => (s.asks ? "A model asks for your OK" : s.starting ? "Opening" : !s.running ? "Not open" : s.by === "you" ? "Someone is using it at the computer" : s.doing || (s.working ? "A model is working in it" : "Open, nobody is working in it"));
+export const news = (s: Watched) => (s.asks ? "A model asks for your OK" : s.starting ? "Opening" : !s.running ? "Not open" : s.by === "you" ? (s.lent ? "Open on the computer" : "Someone is using it at the computer") : s.doing || (s.working ? "A model is working in it" : "Open, nobody is working in it"));
 
 export function WatchPage({ id, close, open }: { id: string; close: () => void; open: (chat: string) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null), stage = useRef<HTMLDivElement>(null), look = useRef({ k: 1, x: 0, y: 0 });
