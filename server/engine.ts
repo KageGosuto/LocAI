@@ -96,7 +96,7 @@ export function installEngine() {
         await fetchFile({ url: a.browser_download_url, name: a.name, size: a.size, sha256: a.digest?.replace("sha256:", "") }, tmp, new AbortController().signal, (n) => {
           got += n;
           if (Date.now() - last > 300) { last = Date.now(); patchJob(job.id, { state: { phase: "Downloading", received: got, total } }); }
-        });
+        }, () => patchJob(job.id, { state: { phase: "Reconnecting", received: got, total } }));
         patchJob(job.id, { state: { phase: "Unpacking", received: total, total } });
         await unpack(path.join(tmp, a.name), folder);
       }
