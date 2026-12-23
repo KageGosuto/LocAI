@@ -41,6 +41,7 @@ it("the page asks for a yes, then shows the model at work", async () => {
   const [p] = tools(await answered(answer.id)); assert.equal(p.status, "done", p.result);
   // On a computer whose graphics driver is too old for the window, the page says so and the model works all the same.
   windowless = (await blender()).state.window === false; console.log(windowless ? "Blender has no window here" : "Blender has a window here");
+  assert.ok(!windowless || !process.env.NEEDS_WINDOW, "Blender has a window here");
   if (windowless) { await win.getByText("can't open its window on this computer").waitFor(); assert.ok(await win.getByRole("button", { name: "Take over" }).isDisabled()); await shot("windowless"); return; }
   // It opens beside the chat by itself.
   const img = win.locator(".stage.live img"); await img.waitFor(); await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture", 30000); await shot("beside");
