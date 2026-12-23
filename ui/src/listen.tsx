@@ -15,7 +15,7 @@ async function toWav(f: Blob) {
   return new Blob([out], { type: "audio/wav" });
 }
 /** Writes down what is said. The model runs on this computer. */
-export const hear = async (f: Blob, model = "") => (await call<{ text: string }>("POST", `listen${model ? `?model=${model}` : ""}`, await toWav(f))).text;
+export const hear = async (f: Blob, model = "", language = "") => (await call<{ text: string }>("POST", `listen${model ? `?${new URLSearchParams({ model, language })}` : ""}`, await toWav(f))).text;
 export const isSound = (f: File) => /^(audio|video)\//.test(f.type) || /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|webm|mp4|mov|mkv)$/i.test(f.name);
 
 /** Records from the microphone until stopped. */
@@ -49,11 +49,11 @@ function Speak({ write }: { write: (text: string) => void }) {
 }
 
 /** The part of the Create page that turns speech into text. */
-export function Listen({ model }: { model: string }) {
+export function Listen({ model, language }: { model: string; language?: string }) {
   const { go } = useApp();
   const [text, setText] = useState(""), [name, setName] = useState(""), [error, setError] = useState(""), [began, setBegan] = useState(0), [, tick] = useState(0), pick = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!began) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [began]);
-  const work = async (f: Blob, called: string) => { setError(""); setBegan(Date.now()); try { const t = await hear(f, model); setText(t); setName(called); if (!t) setError("No words were heard in it."); } catch (e) { setError((e as Error).message); } finally { setBegan(0); } };
+  const work = async (f: Blob, called: string) => { setError(""); setBegan(Date.now()); try { const t = await hear(f, model, language); setText(t); setName(called); if (!t) setError("No words were heard in it."); } catch (e) { setError((e as Error).message); } finally { setBegan(0); } };
   const mic = useMic((s) => void work(s, "Recording")), [, act] = useAction();
   return <section className="card" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && !began) void work(f, f.name); }}>
     <p>Record yourself, or choose a sound or video file. You can also drop one here.</p>

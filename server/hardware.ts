@@ -4,13 +4,16 @@ import os from "node:os";
 import { isWin } from "./core.ts";
 
 export interface Gpu { name: string; vendor: string; total: number; used: number; load?: number; temp?: number; power?: number }
-export interface Hardware { cpu: string; cores: number; ram: number; ramFree: number; cpuLoad: number; gpus: Gpu[]; cuda: number; platform: string; arch: string }
+export interface Hardware { cpu: string; cores: number; ram: number; ramFree: number; cpuLoad: number; gpus: Gpu[]; cuda: number; platform: string; arch: string;
+  /** An NVIDIA card that Windows knows but whose driver doesn't answer. */
+  silent?: string }
 
 export const run = (file: string, args: string[], timeout = 8000) =>
   new Promise<string>((ok) => execFile(file, args, { timeout, windowsHide: true, maxBuffer: 16e6 }, (e, out) => ok(e && !out ? "" : out)));
 
 let cudaVersion = -1;
 let otherGpus: Gpu[] | null = null;
+let known = "";
 
 async function nvidia(): Promise<Gpu[]> {
   const out = await run("nvidia-smi", ["--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw", "--format=csv,noheader,nounits"]);
@@ -36,6 +39,7 @@ async function others(): Promise<Gpu[]> {
   } else if (process.platform === "darwin" && process.arch === "arm64") {
     list = [{ name: "Apple GPU", vendor: "apple", total: os.totalmem() * 0.7, used: 0 }];
   }
+  known = list.find((g) => g.vendor === "nvidia")?.name || "";
   return (otherGpus = list.filter((g) => ["amd", "intel", "apple"].includes(g.vendor)));
 }
 
@@ -56,7 +60,7 @@ export async function hardware(): Promise<Hardware> {
   const [nv, rest] = await Promise.all([nvidia(), others()]);
   return {
     cpu: os.cpus()[0]?.model.trim() || "Unknown processor", cores: os.cpus().length, ram: os.totalmem(), ramFree: os.freemem(), cpuLoad: cpuLoad(),
-    gpus: [...nv, ...rest], cuda: Math.max(0, cudaVersion), platform: process.platform, arch: process.arch,
+    gpus: [...nv, ...rest], cuda: Math.max(0, cudaVersion), platform: process.platform, arch: process.arch, ...(known && !nv.length ? { silent: known } : {}),
   };
 }
 

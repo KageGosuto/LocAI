@@ -7,14 +7,19 @@ import { engineReleases, findUp, pickAssets, publicLoaded, unloadModel, unpack }
 import { hardware } from "./hardware.ts";
 import { asFile, tree } from "./hub.ts";
 import { addLog, createJob, getJob, listJobs, patchJob, runLines, type Job } from "./jobs.ts";
-import { makers, needsText, programBuilds, programs, suits, type Kind, type Maker, type Program } from "./makers.ts";
+import { ensureCheck } from "./check.ts";
+import { licenses } from "./licenses.ts";
+import { none, others } from "./makerlist.ts";
+import { blocks, makers, needsText, programBuilds, programs, suits, type Kind, type Maker, type MakerFile, type Program } from "./makers.ts";
 
 const weights = () => dir("create", "models");
 const made = () => dir("create", "made");
 export const getMaker = (id: string) => { const m = makers.find((x) => x.id === id); if (!m) throw notFound("That model"); return m; };
 
 // The programs that run these models. They are installed on first use, like the chat engine.
-interface Installed { tag: string; variant: string; folder: string }
+interface Installed { tag: string; variant: string; folder: string; edition?: number }
+/** Goes up when the list gains models that older versions of these programs can't run. */
+const EDITION = 2;
 const programInfo = (p: Program) => {
   const i = kvGet<Installed | null>(`program:${p}`, null);
   return i && fs.existsSync(path.join(i.folder, exe(programs[p].exe))) ? i : null;
@@ -44,6 +49,10 @@ export function installProgram(p: Program) {
       const total = files.reduce((s, f) => s + f.size, 0), folder = path.join(dir("create", "programs"), `${p}-${tag}-${pick.variant}`);
       let got = 0, last = 0;
       const old = programInfo(p);
+      if (old && old.tag === tag && old.variant === pick.variant) {
+        kvSet(`program:${p}`, { ...old, edition: EDITION });
+        return void patchJob(job.id, { status: "done", state: { phase: "Already up to date", tag, variant: pick.variant } });
+      }
       if (old?.folder.startsWith(folder)) kvSet(`program:${p}`, null);
       fs.rmSync(folder, { recursive: true, force: true });
       for (const f of files) {
@@ -57,8 +66,9 @@ export function installProgram(p: Program) {
       if (fs.existsSync(speech)) fs.renameSync(path.join(speech, "espeak-ng-data"), path.join(root, "espeak-ng-data"));
       if (isWin) for (const f of fs.readdirSync(folder, { recursive: true }) as string[]) if (/\.dll$/i.test(f) && path.dirname(path.join(folder, f)) !== root) fs.renameSync(path.join(folder, f), path.join(root, path.basename(f)));
       await runLines(path.join(root, exe(about.exe)), ["--list-devices"], { cwd: root, env: libs(root), onLine: (l) => addLog(job.id, l) });
-      kvSet(`program:${p}`, { tag, variant: pick.variant, folder: root });
-      if (old && !old.folder.startsWith(folder)) fs.rmSync(path.join(dir("create", "programs"), path.relative(dir("create", "programs"), old.folder).split(path.sep)[0]), { recursive: true, force: true });
+      kvSet(`program:${p}`, { tag, variant: pick.variant, folder: root, edition: EDITION });
+      // Windows keeps the old version while it is making something. It is only leftover space then.
+      if (old && !old.folder.startsWith(folder)) try { fs.rmSync(path.join(dir("create", "programs"), path.relative(dir("create", "programs"), old.folder).split(path.sep)[0]), { recursive: true, force: true }); } catch { /* in use */ }
       patchJob(job.id, { status: "done", state: { phase: "Installed", tag, variant: pick.variant } });
     } catch (e) {
       patchJob(job.id, { status: "failed", error: errText(e) });
@@ -72,39 +82,48 @@ export function installProgram(p: Program) {
 }
 const libs = (folder: string): NodeJS.ProcessEnv => (isWin ? { ESPEAK_DATA_PATH: folder } : { LD_LIBRARY_PATH: [folder, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") });
 
-const fileOf = (f: { path: string }) => path.join(weights(), path.basename(f.path));
+const saveAs = (f: MakerFile) => f.as || path.basename(f.path);
+const fileOf = (f: MakerFile) => path.join(weights(), saveAs(f));
 const hasFiles = (m: Maker) => m.files.every((f) => fs.existsSync(fileOf(f)));
+/** Every file that is here. Looking for each model's files one by one takes a second on Windows, because the list is long. */
+const filesHere = () => new Set((fs.readdirSync(weights(), { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")));
+const among = (seen: Set<string>, m: Maker) => m.files.every((f) => seen.has(saveAs(f)));
 const download = (m: Maker) => listDownloads().find((d) => d.folder === weights() && d.title === m.name && d.status !== "done");
 export const ready = (m: Maker) => hasFiles(m) && !!programInfo(m.program);
 /** The model to use when nobody names one: the last one used for this kind, or any that is ready. */
-export function usual(kind: Kind, need: (m: Maker) => boolean = () => true) {
-  const list = makers.filter((m) => m.kind === kind && need(m) && ready(m));
+export function usual(kind: Kind, need: (m: Maker) => boolean = (m) => !m.only) {
+  const seen = filesHere(), list = makers.filter((m) => m.kind === kind && need(m) && among(seen, m) && !!programInfo(m.program));
   return list.find((m) => m.id === kvGet<Record<string, string>>("usualMakers", {})[kind]) || list[0];
 }
 
 export async function overview() {
-  const hw = await hardware(), jobs = listJobs("engine");
+  const hw = await hardware(), jobs = listJobs("engine"), seen = filesHere(), first = new Map<Kind, string | undefined>();
+  for (const m of makers) if (!first.has(m.kind)) first.set(m.kind, usual(m.kind)?.id);
   return {
     programs: Object.fromEntries((Object.keys(programs) as Program[]).map((p) => {
       const j = jobs.find((x) => x.config.program === p), i = programInfo(p);
-      return [p, { ...programs[p], installed: i && { tag: i.tag, variant: i.variant }, job: j && (j.status === "running" || (j.status === "failed" && !i)) ? { id: j.id, status: j.status, state: j.state, error: j.error } : null }];
+      return [p, { ...programs[p], installed: i && { tag: i.tag, variant: i.variant, old: (i.edition || 1) < EDITION }, job: j && (j.status === "running" || (j.status === "failed" && !i)) ? { id: j.id, status: j.status, state: j.state, error: j.error } : null }];
     })),
+    // The well known models that LocAI can't run, with the reason, so that nobody has to wonder.
+    others: others.map((o) => ({ ...o, terms: licenses[o.license], suits: { level: "poor", ...blocks[o.block] } })), none,
     makers: makers.filter((m) => !m.held || process.env.LOCAI_HELD).map((m) => ({
-      ...m, files: m.files.map((f) => ({ name: path.basename(f.path), size: f.size, repo: f.repo, here: fs.existsSync(fileOf(f)) })), size: m.files.reduce((s, f) => s + f.size, 0),
-      left: m.files.filter((f) => !fs.existsSync(fileOf(f))).reduce((s, f) => s + f.size, 0), here: hasFiles(m), ready: ready(m), download: download(m)?.id, needs: needsText(m), suits: suits(m, hw), usual: usual(m.kind)?.id === m.id,
+      ...m, files: m.files.map((f) => ({ name: path.basename(saveAs(f)), size: f.size, repo: f.repo, here: seen.has(saveAs(f)) })), size: m.files.reduce((s, f) => s + f.size, 0),
+      left: m.files.filter((f) => !seen.has(saveAs(f))).reduce((s, f) => s + f.size, 0), here: among(seen, m), ready: among(seen, m) && !!programInfo(m.program), download: download(m)?.id, needs: needsText(m), suits: suits(m, hw), usual: first.get(m.kind) === m.id, terms: licenses[m.license], seeded: m.program === "pictures" || m.run.includes("{seed}"), language: m.kind === "listen" ? spoken(m) : undefined,
     })),
   };
 }
 
 export async function getMakerFiles(id: string) {
   const m = getMaker(id);
-  if (!programInfo(m.program) && !installing.has(m.program)) installProgram(m.program);
+  // What a model needs is judged against this computer, so that has to be known first.
+  await ensureCheck();
+  if ((programInfo(m.program)?.edition || 1) < EDITION && !installing.has(m.program)) installProgram(m.program);
   if (hasFiles(m)) return;
   // Sizes and checksums come from the site at download time, in case a file was replaced.
   const files = await Promise.all(m.files.map(async (f) => {
     const hit = (await tree(f.repo)).find((x) => x.path === f.path);
     if (!hit) throw new AppError(`${path.basename(f.path)} is no longer at ${f.repo}. An update of LocAI may know where it went.`, 404);
-    return asFile(f.repo, hit);
+    return { ...asFile(f.repo, hit), name: saveAs(f) };
   }));
   return startDownload(m.name, weights(), files);
 }
@@ -113,8 +132,12 @@ export async function removeMaker(id: string) {
   if (current?.maker === id) throw new AppError("This model is making something. Stop it first.");
   if (d) await removeDownload(d.id);
   // Some parts are shared, so a part stays while another model on this computer needs it.
-  const shared = new Set(makers.filter((x) => x.id !== id && (hasFiles(x) || download(x))).flatMap((x) => x.files.map(fileOf)));
-  for (const f of m.files) if (!shared.has(fileOf(f))) fs.rmSync(fileOf(f), { force: true });
+  const seen = filesHere();
+  const shared = new Set(makers.filter((x) => x.id !== id && (among(seen, x) || download(x))).flatMap((x) => x.files.map(fileOf)));
+  for (const f of m.files) if (!shared.has(fileOf(f))) {
+    fs.rmSync(fileOf(f), { force: true });
+    if (f.as?.includes("/")) try { fs.rmdirSync(path.dirname(fileOf(f))); } catch { /* other parts are still in it */ }
+  }
   announce("create");
 }
 
@@ -141,7 +164,7 @@ export function deleteCreation(id: string) {
 
 export interface Order {
   kind: Kind; maker?: string; prompt: string; shape?: string; detail?: string; seconds?: number; seed?: number;
-  voice?: string; speed?: number; style?: string; lyrics?: string;
+  voice?: string; speed?: number; style?: string; lyrics?: string; language?: string;
   /** A picture to start from: the id of an earlier one, or the bytes of a new one. */
   source?: string; picture?: Buffer; chat?: string;
 }
@@ -153,17 +176,22 @@ export function pictureInfo(b: Buffer): { ext: string; width: number; height: nu
   throw new AppError("Use a PNG or JPEG picture.");
 }
 /** Width and height for a shape and an amount of detail. The models work in blocks of 32. */
-export function frame(kind: Kind, shape = "square", detail = "normal", like?: { width: number; height: number }) {
-  const area = kind === "video" ? (detail === "low" ? 480 * 288 : 832 * 480) : detail === "low" ? 512 * 512 : detail === "high" ? 1280 * 1280 : 1024 * 1024;
+export function frame(kind: Kind, shape = "square", detail = "normal", like?: { width: number; height: number }, native = 1024) {
+  const area = kind === "video" ? (detail === "low" ? 480 * 288 : 832 * 480) : native < 1024 ? native * native : detail === "low" ? 512 * 512 : detail === "high" ? 1280 * 1280 : 1024 * 1024;
   const ratio = like && like.width && like.height ? Math.min(2.4, Math.max(1 / 2.4, like.width / like.height)) : ({ wide: 16 / 9, tall: 9 / 16, square: 1 } as Record<string, number>)[shape] || 1;
   const side = (n: number) => Math.max(256, Math.round(n / 32) * 32);
   return { width: side(Math.sqrt(area * ratio)), height: side(Math.sqrt(area / ratio)) };
 }
 const between = (v: unknown, low: number, high: number, usually: number) => (Number.isFinite(Number(v)) && v !== undefined && v !== null && v !== "" ? Math.min(high, Math.max(low, Number(v))) : usually);
 
+/** The language asked for, by code or name, or the first one the model lists. */
+const tongueOf = (m: Maker, want = "") => m.tongues!.find(([code, name]) => code === want || name.toLowerCase() === want.toLowerCase()) || m.tongues![0];
+/** The language a listening model was last told to expect. */
+const spoken = (m: Maker) => m.tongues && tongueOf(m, kvGet<Record<string, string>>("listenLanguage", {})[m.id])[0];
+
 /** Checks what was asked for and fills in the rest, before it waits in line. */
 function settle(o: Order) {
-  const m = o.maker ? getMaker(o.maker) : usual(o.kind, (x) => !(o.source || o.picture) || !!x.from);
+  const m = o.maker ? getMaker(o.maker) : usual(o.kind, (x) => (o.source || o.picture ? !!x.from : !x.only));
   if (!m) throw new AppError(o.source || o.picture ? "No model that can start from a picture is ready. Get one on the Create page." : "No model for this is ready. Get one on the Create page.");
   if (m.kind !== o.kind || m.kind === "listen") throw new AppError(`${m.name} can't make that.`);
   if (!ready(m)) throw new AppError(`${m.name} isn't ready yet. Get it on the Create page.`);
@@ -174,47 +202,49 @@ function settle(o: Order) {
   let picture = o.picture;
   if (o.source) { const c = getCreation(o.source); if (c.kind !== "image") throw new AppError("That isn't a picture."); picture = fs.readFileSync(creationFile(c.id)); }
   if (picture && !m.from) throw new AppError(`${m.name} can't start from a picture.`);
+  if (!picture && m.only) throw new AppError(`${m.name} works from a picture. Choose one to start from.`);
   const like = picture && pictureInfo(picture);
-  if (m.kind === "image") return { m, prompt, picture, like, x: { ...frame("image", o.shape, o.detail, like), shape: o.shape || "square", detail: o.detail || "normal", seed, source: o.source, edited: !!picture } };
-  if (m.fullSize) o = { ...o, detail: "normal" };
+  if (m.fullSize) o = { ...o, detail: "normal", shape: m.square ? "square" : o.shape };
+  if (m.kind === "image") return { m, prompt, picture, like, x: { ...frame("image", o.shape, o.detail, m.square ? undefined : like, m.side), shape: o.shape || "square", detail: o.detail || "normal", seed, source: o.source, edited: !!picture } };
   if (m.kind === "video") return { m, prompt, picture, like, x: { ...frame("video", o.shape || "wide", o.detail, like), shape: o.shape || "wide", detail: o.detail || "normal", seconds: between(o.seconds, m.shortest || 1, m.longest!, 3), seed, source: o.source, edited: !!picture } };
   if (m.kind === "speech") {
-    if (m.describe) return { m, prompt, x: { style: String(o.style || "A clear, friendly voice at an easy pace").slice(0, 500), seed } };
-    const voice = m.voices!.find((v) => v.id === o.voice || v.name.toLowerCase() === String(o.voice || "").toLowerCase()) || m.voices![0];
-    return { m, prompt, x: { voice: voice.id, voiceName: voice.name, speed: between(o.speed, 0.5, 2, 1) } };
+    const x: Record<string, any> = m.run.includes("{seed}") ? { seed } : {};
+    if (m.describe) x.style = String(o.style || "A clear, friendly voice at an easy pace").slice(0, 500);
+    if (m.voices) { const v = m.voices.find((v) => v.id === o.voice || v.name.toLowerCase() === String(o.voice || "").toLowerCase()) || m.voices[0]; x.voice = v.id; x.voiceName = v.name; }
+    if (m.tongues) [x.language, x.languageName] = tongueOf(m, o.language);
+    if (m.paced) x.speed = between(o.speed, 0.5, 2, 1);
+    return { m, prompt, x };
   }
-  if (m.kind === "music") return { m, prompt, x: { lyrics: String(o.lyrics || "").slice(0, 5000), seconds: Math.round(between(o.seconds, 10, m.longest!, 60)), seed } };
+  if (m.kind === "music") return { m, prompt, x: { ...(m.sings ? { lyrics: String(o.lyrics || "").slice(0, 5000) } : {}), seconds: Math.round(between(o.seconds, 10, m.longest!, 60)), seed } };
   return { m, prompt, x: { seconds: Math.round(between(o.seconds, 1, m.longest!, 8)), seed } };
 }
 type Settled = ReturnType<typeof settle>;
 
+/** Splits the words at their spaces first and fills in the marks after, so that no value can turn into another option. */
+const fill = (words = "", x: Record<string, string>) => words.split(" ").filter(Boolean).map((w) => w.replace(/\{([\w.]+)\}/g, (all, k) => x[k] ?? all));
+/** The files, each after the word its program knows it by. */
+const parts = (m: Maker) => m.files.flatMap((f) => (!f.role ? [] : f.role === "folder" ? ["--model", path.dirname(fileOf(f))] : [`--${f.role}`, fileOf(f)]));
+
 /** The command line for one creation. */
 export function commandFor(m: Maker, prompt: string, x: any, i: { variant: string }, out: string, picture?: string): string[] {
-  const at = (role: string) => fileOf(m.files.find((f) => f.role === role)!);
+  if (m.wrap) prompt = prompt.split(/\s*\n\s*/).filter(Boolean).map((l) => m.wrap!.join(l)).join("\n");
+  const slow = i.variant === "cpu" ? m.slowRun : "";
   if (m.program === "pictures") {
-    const a = m.files.flatMap((f) => [`--${f.role}`, fileOf(f)]);
-    a.push("-p", prompt, "-W", String(x.width), "-H", String(x.height), "-s", String(x.seed), "-o", out);
+    const a = [...parts(m), "-p", prompt, "-W", String(x.width), "-H", String(x.height), "-s", String(x.seed), "-o", out, ...fill(m.run, {}), ...fill(slow, {})];
     // Parts move to the card only while they work, which is what makes these models fit home cards.
     if (i.variant !== "cpu") a.push("--offload-to-cpu");
     if (m.kind === "image") {
-      a.push("--cfg-scale", "1.0", "--steps", m.id === "z-image-turbo" ? "8" : "4");
-      if (picture) a.push("-r", picture, "--sampling-method", "euler");
+      if (picture) a.push("-r", picture, ...(a.includes("--sampling-method") ? [] : ["--sampling-method", "euler"]));
       return a;
     }
-    // These models count frames as a multiple of four, plus one.
-    a.push("-M", "vid_gen", "--fps", "16", "--video-frames", String(Math.round((x.seconds * 16) / 4) * 4 + 1), "--flash-attn", "off,diffusion=on", "--vae-tiling", "--vae-tile-size", "256x256");
-    if (m.id === "fastwan-5b") a.push("--sampling-method", "lcm", "--steps", "3", "--cfg-scale", "1", "--sigmas", "1,0.757,0.522,0");
-    else a.push("--sampling-method", "euler", "--steps", "20", "--cfg-scale", "6.0", "--flow-shift", "3.0");
+    // These models count frames in blocks, plus one: blocks of four, or of eight for the ones at 24 a second.
+    const fps = m.fps || 16, block = fps === 24 ? 8 : 4;
+    a.push("-M", "vid_gen", "--fps", String(fps), "--video-frames", String(Math.round((x.seconds * fps) / block) * block + 1), "--flash-attn", "off,diffusion=on", "--vae-tiling", "--vae-tile-size", "256x256");
     if (picture) a.push("-i", picture);
     return a;
   }
-  const a = ["--model", at("model"), "--backend", m.processor ? "cpu" : i.variant, "--text", prompt, "--out", out, "--log"];
-  if (m.id === "kokoro") {
-    a.push("--task", "tts", "--family", "kokoro_tts", "--language", m.voices!.find((v) => v.id === x.voice)!.language, "--voice-id", x.voice, "--speaking-rate", String(x.speed));
-  } else if (m.id === "qwen3-voice") a.push("--task", "vdes", "--family", "qwen3_tts", "--instruct", x.style, "--seed", String(x.seed));
-  else if (m.id === "ace-step") a.push("--task", "gen", "--family", "ace_step", "--task-route", "text2music", "--lyrics", x.lyrics || "[Instrumental]", "--duration-seconds", String(x.seconds), "--seed", String(x.seed));
-  else a.push("--task", "gen", "--family", "moss_soundeffect", "--request-option", `duration_sec=${x.seconds}`, "--request-option", `seed=${x.seed}`, ...(i.variant === "cpu" ? ["--request-option", "num_steps=30"] : []));
-  return a;
+  const marks = { ...Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v)])), tongue: x.language || "", lyrics: x.lyrics || "[Instrumental]", "voice.language": m.voices?.find((v) => v.id === x.voice)?.language || "" };
+  return [...parts(m), "--backend", m.processor ? "cpu" : i.variant, "--text", prompt, "--out", out, "--log", ...fill(m.run, marks), ...fill(slow, marks)];
 }
 
 /** Turns the last words of a failed run into something a person can act on. */
@@ -301,24 +331,61 @@ export function progress(l: string): { at: number; of: number } | null {
   return m && Number(m[2]) > 0 ? { at: Number(m[1]), of: Number(m[2]) } : null;
 }
 
+/** Cuts a recording into pieces of at most `most` seconds, each time at the quietest moment of the last quarter, so words stay whole. In one go, a long recording would also need far too much memory. */
+export function cutSound(wav: Buffer, most: number): Buffer[] {
+  let from = 12;
+  while (from + 8 <= wav.length && wav.toString("latin1", from, from + 4) !== "data") from += 8 + wav.readUInt32LE(from + 4) + wav.readUInt32LE(from + 4) % 2;
+  if (from + 8 > wav.length) return [wav];
+  const start = from + 8, stop = Math.min(wav.length, start + (wav.readUInt32LE(from + 4) || wav.length));
+  const rate = wav.readUInt32LE(24), step = Math.max(1, wav.readUInt16LE(32)), wide = wav.readUInt16LE(34) === 16, room = most * rate * step, tick = Math.max(1, Math.round(rate / 20)) * step, out: Buffer[] = [];
+  for (let at = start; at < stop;) {
+    let end = stop;
+    if (end - at > room) {
+      end = at + room;
+      if (wide) for (let t = at + Math.ceil(room * 0.75 / tick) * tick, least = Infinity; t + tick <= at + room; t += tick) {
+        let loud = 0;
+        for (let i = t; i + 1 < t + tick; i += step) loud += Math.abs(wav.readInt16LE(i));
+        if (loud < least) { least = loud; end = t + Math.floor(tick / step / 2) * step; }
+      }
+    }
+    const head = Buffer.from(wav.subarray(0, start));
+    head.writeUInt32LE(start - 8 + end - at, 4); head.writeUInt32LE(end - at, from + 4);
+    out.push(Buffer.concat([head, wav.subarray(at, end)])); at = end;
+  }
+  return out;
+}
+
+/** One model writes "[0.12][S01] Hello.[1.90]". The times go, and each change of speaker starts a line. With one speaker only the words stay. */
+export function tellApart(text: string): string {
+  const parts = text.replace(/\[\d+(?:\.\d+)?\]/g, " ").split(/\[S(\d+)\]/);
+  if (parts.length < 3) return text;
+  const turns: { who: number; words: string }[] = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const who = Number(parts[i]), words = parts[i + 1].replace(/\s+/g, " ").trim(), last = turns.at(-1);
+    if (last?.who === who) last.words = `${last.words} ${words}`.trim(); else if (words) turns.push({ who, words });
+  }
+  const first = parts[0].trim(), all = new Set(turns.map((t) => t.who)).size > 1 ? turns.map((t) => `Speaker ${t.who}: ${t.words}`).join("\n") : turns.map((t) => t.words).join(" ");
+  return first ? `${first} ${all}` : all;
+}
+
 /** Turns speech into text. The sound is a plain WAV file. It runs on the processor, so it needn't wait for a picture or a video to finish. */
-export async function listen(wav: Buffer, id: string, signal: AbortSignal): Promise<{ text: string; model: string }> {
+export async function listen(wav: Buffer, id: string, signal: AbortSignal, language = ""): Promise<{ text: string; model: string }> {
   if (wav.length < 46 || wav.toString("latin1", 0, 4) !== "RIFF" || wav.toString("latin1", 8, 12) !== "WAVE") throw new AppError("That isn't sound LocAI can read.");
   const m = id ? getMaker(id) : usual("listen");
   if (!m) throw new AppError("Get a model that writes down speech first. It's on the Create page, under Speech to text.");
   if (m.kind !== "listen") throw new AppError(`${m.name} can't write down speech.`);
   if (!ready(m)) throw new AppError(`${m.name} isn't ready yet. Get it on the Create page.`);
   kvSet("usualMakers", { ...kvGet("usualMakers", {}), listen: m.id });
-  const p = programInfo(m.program)!, name = newId(), sound = path.join(dir("create", "tmp"), `${name}.wav`), out = path.join(dir("create", "tmp"), `${name}.txt`), words: string[] = [];
-  const seconds = (wav.length - 44) / Math.max(1, wav.readUInt32LE(28));
+  if (language && m.tongues) kvSet("listenLanguage", { ...kvGet("listenLanguage", {}), [m.id]: tongueOf(m, language)[0] });
+  const p = programInfo(m.program)!, name = newId(), sound = path.join(dir("create", "tmp"), `${name}.wav`), out = path.join(dir("create", "tmp"), `${name}.txt`), words: string[] = [], said: string[] = [];
   try {
-    fs.writeFileSync(sound, wav);
-    const a = ["--task", "asr", "--family", m.id === "parakeet" ? "parakeet_tdt" : "qwen3_asr", "--model", fileOf(m.files[0]), "--backend", "cpu", "--audio", sound, "--text-out", out];
-    // Read in one go, a long recording would need far too much memory.
-    if (m.id === "parakeet" && seconds > 60) a.push("--session-option", "parakeet_tdt.offline_mode=long_form");
-    if (m.id === "qwen3-listen") a.push("--text", "");
-    await runLines(path.join(p.folder, exe(programs[m.program].exe)), a, { cwd: p.folder, env: libs(p.folder), signal, noInput: true, onLine: (l) => { words.push(l); if (words.length > 80) words.shift(); } });
-    return { text: fs.existsSync(out) ? fs.readFileSync(out, "utf8").trim() : "", model: m.name };
+    for (const piece of m.atMost ? cutSound(wav, m.atMost) : [wav]) {
+      fs.writeFileSync(sound, piece); fs.rmSync(out, { force: true });
+      const a = ["--task", "asr", ...parts(m), "--backend", "cpu", "--audio", sound, "--text-out", out, ...fill(m.run, { tongue: spoken(m) || "", empty: "", ask: "Transcribe the speech." })];
+      await runLines(path.join(p.folder, exe(programs[m.program].exe)), a, { cwd: p.folder, env: libs(p.folder), signal, noInput: true, onLine: (l) => { words.push(l); if (words.length > 80) words.shift(); } });
+      if (fs.existsSync(out)) said.push(fs.readFileSync(out, "utf8").trim());
+    }
+    return { text: tellApart(said.filter(Boolean).join(" ")), model: m.name };
   } catch (e) {
     if (signal.aborted) throw new AppError("It was stopped.");
     throw new AppError(/memory|alloc/i.test(words.join(" ")) ? "There wasn't enough memory. Close other programs, or try a shorter recording." : `${m.name} stopped before it finished. ${words.filter((l) => /error|fail/i.test(l)).at(-1) || errText(e)}`);
