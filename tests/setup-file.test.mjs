@@ -39,9 +39,10 @@ test("the setup file installs, updates without Blender and Godot, and puts the o
   assert.ok(fs.existsSync(desktop)); fs.rmSync(desktop);
 
   // LocAI is still closing when the update starts.
-  const old = spawn(path.join(at, "LocAI.exe"), ["/d", "/c", "ping -n 6 127.0.0.1"], { stdio: "ignore" }); await new Promise((r) => old.once("spawn", r));
+  const from = Date.now(), old = spawn(path.join(at, "LocAI.exe"), ["/d", "/c", "ping -n 6 127.0.0.1"], { stdio: "ignore" }); let over = false; old.once("exit", () => { over = true; }); await new Promise((r) => old.once("spawn", r));
   assert.equal(run(two, ["/S", "/UPDATE"], { LOCAI_REOPEN: says("two") }), 0);
-  assert.notEqual(old.exitCode, null, "it waited");
+  // The ping takes five seconds, and this test hears of its end only after the setup file is done.
+  assert.ok(Date.now() - from > 4500, "it waited"); await until(() => over, "the old one to have ended", 1);
   for (const f of ["resources/app.asar", "locales/en.pak", "only2.dll", "resources/only2.md"]) assert.equal(read(f), "version 2", f);
   assert.equal(read("resources/only1.md"), "", "what the new version doesn't have is gone");
   assert.equal(read("resources/godot/version.txt"), "version 1"); assert.equal(read("resources/blender/blender.exe"), "blender");

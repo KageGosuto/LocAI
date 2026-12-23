@@ -72,7 +72,7 @@ test("an update that doesn't take is tried twice by itself, and by hand after th
   await start();
   for (const n of [1, 2]) { await api("POST", "updates/check"); await ready(); await s.leaving(); assert.equal(host.ran.length, n); await s.close(); await start(); assert.match((await state()).problem, /didn't go through/); }
   await api("POST", "updates/check"); const x = await ready(); assert.ok(x.stuck); await s.leaving(); assert.equal(host.ran.length, 2);
-  await api("POST", "updates/install"); assert.equal(host.ran.length, 3);
+  await api("POST", "updates/install"); assert.equal(host.ran.length, 3); await until(() => host.ended === 1);
 });
 test("a damaged or refused setup file never ends LocAI", async () => {
   await start(); await api("POST", "updates/check"); await ready();
