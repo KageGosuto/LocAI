@@ -24,6 +24,7 @@ Var aside
 Var name
 Var bad
 Var back
+Var half
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey ProductName "LocAI"
 VIAddVersionKey FileDescription "LocAI setup"
@@ -189,6 +190,7 @@ Section
   StrCpy $bad 0
   !insertmacro MOVEALL "$INSTDIR\resources" "$INSTDIR\old\resources" "$INSTDIR\old\aside"
   ${If} $bad != 1
+    StrCpy $half 1
     !insertmacro MOVEALL "$INSTDIR\new\resources" "$INSTDIR\resources" "$INSTDIR\old\aside"
   ${EndIf}
   ${If} $bad != 1
@@ -199,6 +201,11 @@ Section
     StrCpy $bad 0
     StrCpy $back 1
     CreateDirectory "$INSTDIR\new\aside\resources"
+    ; By then only new files are in resources, unless it stopped while the old ones were still being moved out.
+    ${If} $half == 1
+      CreateDirectory "$INSTDIR\new\aside\taken"
+      !insertmacro MOVEALL "$INSTDIR\resources" "$INSTDIR\new\aside\taken" "$INSTDIR\new\aside\resources"
+    ${EndIf}
     !insertmacro MOVEALL "$INSTDIR\old\resources" "$INSTDIR\resources" "$INSTDIR\new\aside\resources"
     !insertmacro MOVEALL "$INSTDIR\old" "$INSTDIR" "$INSTDIR\new\aside"
     MessageBox MB_ICONSTOP "LocAI's files are in use, so the version you have was kept. Restart Windows, then try again." /SD IDOK
