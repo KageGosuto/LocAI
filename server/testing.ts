@@ -24,7 +24,7 @@ export { blocks, makers, programBuilds, suits } from "./makers.ts";
 export { others } from "./makerlist.ts";
 export { checkFits } from "./check.ts";
 export { licenses } from "./licenses.ts";
-export { commandFor, cutSound, frame, pictureInfo, progress, whyFailed } from "./create.ts";
+export { commandFor, cutSound, frame, pictureInfo, progress, tellApart, whyFailed } from "./create.ts";
 export { asDataUrl } from "./media.ts";
 export { carries, isSecretField, pageResult, parts, shortenPage, weighEnter, weighPress } from "./browse-tools.ts";
 export { again, listWindow, readKeys, shortenWindow } from "./screen-tools.ts";

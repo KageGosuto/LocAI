@@ -28,7 +28,7 @@ LocAI goes online for models and the parts it needs to run them. Web search, pag
 
 ## Make pictures, video and sound
 
-Open **Create**, choose a kind and pick from 135 models. A green, yellow or red light says how each one would do on your computer, and pointing at it tells you why. A small title under the name says what its license lets you do.
+Open **Create**, choose a kind and pick from 133 models. A green, yellow or red light says how each one would do on your computer, and pointing at it tells you why. A small title under the name says what its license lets you do.
 
 | Kind | Ready to get | A good first choice | Without a graphics card |
 |---|---|---|---|

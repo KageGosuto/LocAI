@@ -2,7 +2,7 @@
 
 ## Next
 
-- **Many more models on the Create page.** 55 for pictures, 10 for video, 31 for speech, 10 for music, 3 for sound effects and 26 for speech to text, up from ten in all. New ones that nobody has tried in LocAI yet say so. You can search and sort the lists.
+- **Many more models on the Create page.** 55 for pictures, 10 for video, 29 for speech, 10 for music, 3 for sound effects and 26 for speech to text, up from ten in all. Recordings longer than half a minute are cut at quiet moments for models that lose words in them. New ones that nobody has tried in LocAI yet say so. You can search and sort the lists.
 - **A light for every model.** Green means it works well on your PC, yellow that it works slowly or may fail, and red that it is too much. Point at the light, or move to it with the keyboard, to see why.
 - **What each license means.** A small title under every model says whether it is free for any use, free under a certain income, or not for business. Point at it for the details.
 - Well known models that can't run on a home computer are listed in red with the reason, including those from OpenAI, Google and SpaceXSI that exist only online. LocAI doesn't connect to them.
