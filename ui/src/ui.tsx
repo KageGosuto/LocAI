@@ -57,6 +57,10 @@ export function Page({ title, about, actions, children, wide }: { title: string;
 let covers = 0;
 const cover = (n: number) => { covers += n; dispatchEvent(new Event("covered")); };
 export const covered = () => covers > 0;
+// Menus are small, so only what covers the page completely needs to know about them.
+let menus = 0;
+const menu = (n: number) => { menus += n; dispatchEvent(new Event("covered")); };
+export const menuOpen = () => menus > 0;
 export function Dialog({ title, close, children, foot }: { title: string; close: () => void; children: ReactNode; foot?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -73,9 +77,11 @@ export function Popover({ button, children, className = "", align = "left" }: { 
   useEffect(() => {
     if (!open) return;
     const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    // Pressing into another window, such as Godot's on its page, leaves the menu too.
+    const away = () => { if (!document.hasFocus()) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); ref.current?.querySelector("button")?.focus(); } };
-    document.addEventListener("mousedown", off); document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", key); };
+    document.addEventListener("mousedown", off); document.addEventListener("keydown", key); addEventListener("blur", away); menu(1);
+    return () => { removeEventListener("blur", away); menu(-1); document.removeEventListener("mousedown", off); document.removeEventListener("keydown", key); };
   }, [open]);
   return <div className={`pop ${className}`} ref={ref}>{button(() => setOpen((o) => !o), open)}{open && <div className={`panel ${align}`}>{children(() => setOpen(false))}</div>}</div>;
 }

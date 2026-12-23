@@ -15,13 +15,21 @@ export interface ProgramState {
   doing: string; waiting: boolean; ask: ProgramAsk | null;
   /** The native window, for a program that has one worth capturing. */
   handle?: string;
+  /** The person uses it right on its page in LocAI, not in a window of its own. */
+  inside: boolean;
+  /** Its window can be shown on its page. The desktop app on Windows does that. */
+  embeds: boolean;
+  /** They got it by opening its page, so it goes back when they leave. */
+  lent: boolean;
   /** False when it runs here without a window, so there is nothing to take over. */
   window?: boolean;
   problem: string;
 }
 interface Hooks {
-  /** Brings the program's own window up for the person, or puts it away again. */
-  show(on: boolean): Promise<void>;
+  /** Brings the program's own window up for the person, or puts it away again. Inside, LocAI places the window on its page. */
+  show(on: boolean, inside: boolean): Promise<void>;
+  /** The program copes with a window that has no frame and any size, so its page can hold it. */
+  embeds?: boolean;
   /** Somebody looks at the pictures, or nobody does any more. */
   watch?(on: boolean): void;
 }
@@ -38,7 +46,7 @@ export class Program {
   private hooks: Hooks;
   private queued: NodeJS.Timeout | null = null;
   constructor(id: string, name: string, hooks: Hooks) {
-    this.state = { id, name, running: false, starting: false, project: "", by: "model", chat: "", run: "", model: "", doing: "", waiting: false, ask: null, problem: "" };
+    this.state = { id, name, running: false, starting: false, project: "", by: "model", chat: "", run: "", model: "", doing: "", waiting: false, ask: null, problem: "", inside: false, lent: false, embeds: !!hooks.embeds };
     this.hooks = hooks;
     all.set(id, this);
   }
@@ -81,16 +89,21 @@ export class Program {
   }
 
   // Taking turns
-  async take() {
+  async take(inside = false, lent = false) {
     if (!this.state.running) throw new AppError(`${this.state.name} isn't running.`);
     if (this.state.window === false) throw new AppError(`${this.state.name} can't open its window on this computer, so only models can use it.`);
-    this.update({ by: "you", doing: "" });
-    await this.hooks.show(true);
+    // Opening a page never takes a program out of a model's hands.
+    if (lent && (this.state.run || this.state.by === "you")) return;
+    this.update({ by: "you", doing: "", lent });
+    await this.hooks.show(true, inside);
+    if (this.state.by === "you") this.update({ inside });
   }
   async give() {
     if (this.state.by === "model") return;
-    if (this.state.running) await this.hooks.show(false);
-    this.update({ by: "model" });
+    const { inside } = this.state;
+    this.update({ inside: false });
+    if (this.state.running) await this.hooks.show(false, inside);
+    this.update({ by: "model", lent: false });
     this.turns.emit("turn");
   }
   /** Waits while the person has the program. True when there was something to wait for, so what a model knew may be out of date. */
@@ -120,7 +133,7 @@ export class Program {
   rest(run: string) { if (this.state.run === run) this.update({ run: "", doing: "", waiting: false, ask: null }); }
   ended(problem = "") {
     this.last = null;
-    this.update({ running: false, starting: false, project: "", by: "model", doing: "", problem });
+    this.update({ running: false, starting: false, project: "", by: "model", doing: "", problem, inside: false, lent: false, handle: undefined });
     this.turns.emit("turn");
   }
 }

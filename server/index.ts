@@ -14,7 +14,8 @@ import { closeLink, cutLink, linkState, openLink, type ScreenSource } from "./li
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
 import { closeBlender } from "./blender.ts";
-import { sendGame, shutGodot } from "./godot.ts";
+import { sendGame, setTuck, shutGodot } from "./godot.ts";
+import { programs } from "./programs.ts";
 import { setPlayer, type Player } from "./godot-tools.ts";
 import { openHands, type Hands } from "./screen-tools.ts";
 import { setPrinter } from "./office.ts";
@@ -23,7 +24,7 @@ import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; player?: Player; desk?: Desk & { children?(pids: number[]): void } }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; player?: Player; tuckAway?: (handle: string) => void; desk?: Desk & { children?(pids: number[]): void } }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
@@ -32,6 +33,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
   openBrowser(o.browser);
   openHands(o.hands);
   setPlayer(o.player);
+  setTuck(o.tuckAway);
   if (o.desk?.children) bus.on("children", () => o.desk!.children!(childPids()));
   startAgents(o.notify, o.desk);
   const token = o.token || randomBytes(24).toString("hex");
@@ -64,6 +66,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
   openLink({ port, token }, o.screen);
   return {
     phones: { on: () => linkState().on, off: cutLink },
+    programs: { window: (id: string) => programs().find((p) => p.state.id === id)?.state.handle || "", leave: () => { for (const p of programs()) if (p.state.inside) void p.give().catch(() => {}); } },
     port, url: `http://127.0.0.1:${port}/open?token=${token}`,
     async close() {
       closeLink();

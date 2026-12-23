@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 
 import { desk, goodbye, hidden } from "./background.ts";
 import { createBrowser, shortcut } from "./browser.ts";
+import { canFrame, createFrame, tuckAway } from "./frame.ts";
 import { createHands } from "./hands.ts";
 import { createRemote } from "./remote.ts";
 import { createPlayer } from "./player.ts";
@@ -14,7 +15,7 @@ import { createSealed, nameScheme } from "./sandbox.ts";
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let server: { port: number; url: string; phones: { on(): boolean; off(): Promise<void> }; close(): Promise<void> } | null = null;
+let server: { port: number; url: string; phones: { on(): boolean; off(): Promise<void> }; programs: { window(id: string): string; leave(): void }; close(): Promise<void> } | null = null;
 let quitting = false;
 let noticed = "";
 // Somebody opened LocAI while it was still starting out of sight.
@@ -61,6 +62,7 @@ async function print(html: string) {
 
 const dataDir = () => process.env.LOCAI_DATA || path.join(process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "LocAI") : app.getPath("userData"), "data");
 const browser = createBrowser({ window: () => win, folder: dataDir });
+const frame = createFrame(() => win);
 
 function open(page = "") {
   if (win) { win.show(); win.focus(); if (page) void win.loadURL(`http://127.0.0.1:${server!.port}/#/${page}`); return; }
@@ -72,7 +74,7 @@ function open(page = "") {
   if (s.maximized) win.maximize();
   win.once("ready-to-show", () => win?.show());
   // The pages outlive the window, so a model can finish what it is doing.
-  win.on("close", () => { browser.place(null); if (win) fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); });
+  win.on("close", () => { browser.place(null); frame.release(); server?.programs.leave(); if (win) fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); });
   win.on("closed", () => { win = null; });
   const mine = `http://127.0.0.1:${server!.port}/`;
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: "deny" }; });
@@ -87,8 +89,8 @@ function open(page = "") {
     const c = shortcut(k);
     if (c) { e.preventDefault(); win.webContents.send("browser-key", c); }
   });
-  win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) browser.place(null); });
-  win.webContents.on("render-process-gone", (_e, d) => { if (d.reason !== "clean-exit" && !quitting) setTimeout(() => win?.webContents.reload(), 1000); });
+  win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) { browser.place(null); frame.release(); } });
+  win.webContents.on("render-process-gone", (_e, d) => { frame.release(); if (d.reason !== "clean-exit" && !quitting) setTimeout(() => win?.webContents.reload(), 1000); });
   void win.loadURL(server!.url + (page ? `#/${page}` : ""));
 }
 
@@ -121,6 +123,7 @@ else {
         dataDir: dataDir(),
         browser: browser.driver,
         screen: createRemote(trayMenu),
+        tuckAway,
         hands: createHands(() => win, dataDir),
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
@@ -129,6 +132,8 @@ else {
       ipcMain.handle("show-folder", (_e, p: string) => { if (typeof p === "string" && fs.existsSync(p) && fs.statSync(p).isDirectory()) void shell.openPath(p); });
       const box = (r: any) => (r && ["x", "y", "width", "height"].every((k) => Number.isFinite(r[k])) ? r : undefined);
       ipcMain.on("browser-place", (e, id, r) => { if (e.sender === win?.webContents) browser.place(typeof id === "string" ? id : null, box(r)); });
+      ipcMain.on("can-frame", (e) => { e.returnValue = canFrame(); });
+      ipcMain.on("program-place", (e, id, r, covered) => { if (e.sender === win?.webContents) frame.place(typeof id === "string" ? server!.programs.window(id) : "", box(r) || null, covered === true); });
       ipcMain.on("browser-focus", (e) => { if (e.sender === win?.webContents) browser.focus(); });
       if (!hidden() || wanted) open();
       tray = new Tray(icon().resize({ width: 16, height: 16 }));
