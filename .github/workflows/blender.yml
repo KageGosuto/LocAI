@@ -1,0 +1,35 @@
+# Temporary, never for main: looks at Blender's own window on its page on Windows, drawn by Mesa's software graphics.
+name: Blender page
+on: { push: { branches: ["claude/project-thread-sk2ez0"] } }
+permissions: { contents: read }
+jobs:
+  page:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build && npx install-electron
+      - uses: actions/cache@v5
+        with: { path: vendor/downloads, key: "blender-${{ hashFiles('blender/version.json') }}" }
+      - run: node scripts/blender.mjs win
+      - name: Get Mesa, for this test only
+        shell: pwsh
+        run: |
+          $r = Invoke-RestMethod https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest
+          $r.tag_name; $r.assets | ForEach-Object { "$($_.name) $($_.size) $($_.digest)" }
+          $a = $r.assets | Where-Object name -like 'mesa3d-*-release-msvc.7z' | Select-Object -First 1
+          New-Item -ItemType Directory D:\mesa, D:\shots | Out-Null
+          Invoke-WebRequest $a.browser_download_url -OutFile D:\mesa\m.7z
+          (Get-FileHash D:\mesa\m.7z).Hash
+          7z x D:\mesa\m.7z -oD:\mesa\out -y | Select-Object -Last 3
+          Copy-Item vendor/blender/win D:\blender -Recurse
+          Get-ChildItem D:\mesa\out\x64 -File | ForEach-Object { "$($_.Name) $($_.Length)" }
+          Copy-Item D:\mesa\out\x64\opengl32.dll, D:\mesa\out\x64\libgallium_wgl.dll D:\blender
+      - run: node --test tests/blender-app.test.mjs
+        env: { LOCAI_BLENDER: 'D:\blender\blender.exe', GALLIUM_DRIVER: llvmpipe, SHOTS: 'D:\shots' }
+      - if: always()
+        shell: pwsh
+        run: Get-ChildItem D:\shots\*.jpg, D:\shots\beside.png -ErrorAction SilentlyContinue | ForEach-Object { "PIC $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName), "InsertLineBreaks"); "END" }
