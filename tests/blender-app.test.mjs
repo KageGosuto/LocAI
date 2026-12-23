@@ -65,7 +65,7 @@ it("Blender's own window sits on its page, and a person can use it there", async
   // A model that needs Blender gets it, and the person has it again after that.
   let { answer } = await say(call("blender_change", { objects: [{ name: "Moon", at: [4, 3, 3] }] })), [p] = tools(await answered(answer.id)); assert.equal(p.status, "done", p.result); await until(async () => (await blender()).state.inside, "Blender to come back to the person"); await v.onPage(h, "Blender after the model");
   // Real keys: over the 3D view, A picks everything and Delete removes it.
-  const r = v.rect(h); await v.press(r.x + r.width * 0.4, r.y + r.height * 0.5); await v.key(0x41); await v.key(0x2e); await v.sleep(1000); await v.photo("deleted");
+  await v.calm(h); const r = v.rect(h); await v.press(r.x + r.width * 0.4, r.y + r.height * 0.5); await v.calm(h); await v.key(0x41); await v.calm(h); await v.key(0x2e); await v.calm(h); await v.photo("deleted");
   await go("/access"); await until(async () => (await blender()).state.by === "model", "Blender to go back to the models"); await v.away(h, "Blender out of sight"); assert.equal(v.owner(h), "0");
   ({ answer } = await say(call("blender_look"))); [p] = tools(await answered(answer.id)); assert.doesNotMatch(p.result, /Moon/, "what the person did in Blender is there");
   await go(`/blender/${encodeURIComponent((await blender()).open)}`); await v.onPage(h, "Blender on the page again");

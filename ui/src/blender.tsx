@@ -14,7 +14,7 @@ export function ToGame({ path, close }: { path: string; close: () => void }) {
 }
 
 function Project({ p, data }: { p: any; data: any }) {
-  const { go, status } = useApp(), [busy, act] = useAction(), s = data.state, open = data.open === p.name, path = `blender/projects/${enc(p.name)}`, taken = !open && s.run, held = !!s.run || (s.by === "you" && !s.inside);
+  const { go, status } = useApp(), [busy, act] = useAction(), s = data.state, open = data.open === p.name, path = `blender/projects/${enc(p.name)}`, taken = !open && s.run, held = !!s.run || (s.by === "you" && !s.inside && !s.lent);
   useInside(s, open);
   return <main className="browser-page"><section className="browser scene" aria-label={p.name}>
     <div className="bar2 row"><Icon label="All projects" onClick={() => go("blender")}><ArrowLeft size={17} /></Icon>
