@@ -33,7 +33,7 @@ jobs:
           # The newest release doesn't always have a Windows build yet.
           for t in $(gh release list -R ggml-org/whisper.cpp -L 15 --json tagName -q '.[].tagName'); do gh release download $t -R ggml-org/whisper.cpp -p whisper-bin-x64.zip && break; done
           /c/Windows/System32/tar.exe -xf whisper-bin-x64.zip
-          curl -sSfL -o ear.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+          curl -sSfL --retry 8 --retry-delay 15 -o ear.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
           echo "WHISPER=$(cygpath -w "$(find . -name whisper-cli.exe | head -1 | xargs realpath)")" >> "$GITHUB_ENV"
           echo "WHISPER_MODEL=$(cygpath -w "$PWD/ear.bin")" >> "$GITHUB_ENV"
       - run: node tests/${{ matrix.model == 'meaning' && 'meaning.mjs' || matrix.model == 'links' && 'links.mjs' || format('media.mjs {0}', matrix.model) }}
