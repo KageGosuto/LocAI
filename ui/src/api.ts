@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-declare global { interface Window { desktop?: { pickFolder(): Promise<string | null>; pickModel(): Promise<string | null>; showFolder(p: string): Promise<void>; placeBrowser(id: string | null, box?: { x: number; y: number; width: number; height: number }): void; focusBrowser(): void; onBrowserKey(f: (key: string) => void): () => void } } }
+declare global { interface Window { desktop?: { pickFolder(): Promise<string | null>; pickModel(): Promise<string | null>; showFolder(p: string): Promise<void>; placeBrowser(id: string | null, box?: { x: number; y: number; width: number; height: number }): void; focusBrowser(): void; /** Whether a program such as Godot can show its window inside LocAI's. */ canFrame: boolean; placeProgram(id: string, box: { x: number; y: number; width: number; height: number } | null, covered?: boolean): void; onBrowserKey(f: (key: string) => void): () => void } } }
 
 /** The Android app shows the same chat, without the parts that belong to the computer. */
 export const onPhone = !!(window as any).phone;

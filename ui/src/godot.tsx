@@ -1,7 +1,7 @@
 import { ArrowLeft, FolderOpen, MessageSquare, Play, Plus, Power, RotateCw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { del, patch, post, useData, when } from "./api";
-import { Live, ProgramAccess, ProgramBar } from "./program";
+import { Live, ProgramAccess, ProgramBar, useInside } from "./program";
 import { Button, Confirm, Dialog, Empty, Field, Icon, JobLog, Page, Popover, Problem, Tabs, useAction, useApp } from "./ui";
 
 /** What is being exported, and how the last ones went. */
@@ -47,6 +47,10 @@ function Game({ g, data }: { g: any; data: any }) {
   const { go } = useApp(), [busy, act] = useAction();
   const [tab, setTab] = useState("edit");
   const s = data.state, open = data.open === g.id, taken = !open && s.run;
+  const plays = useRef(data.plays);
+  useInside(s, open && tab === "edit");
+  // Godot's own play button leads to the Play tab.
+  useEffect(() => { if (data.plays > plays.current && open) setTab("play"); plays.current = data.plays; }, [data.plays, open]);
   const start = () => act(() => post(`godot/games/${g.id}/open`));
   const exportTo = (to: string) => act(() => post(`godot/games/${g.id}/export`, { to }), "Building the game. It shows up under Exports on the Godot page.");
   return <main className="browser-page"><section className="browser" aria-label={g.name}>
@@ -55,8 +59,8 @@ function Game({ g, data }: { g: any; data: any }) {
       <Popover align="right" button={(o, is) => <Button aria-expanded={is} onClick={o}>Export</Button>}>{(close) => <><Button kind="quiet" onClick={() => { close(); void exportTo("web"); }}>For the web</Button><Button kind="quiet" onClick={() => { close(); void exportTo("windows"); }}>For Windows</Button></>}</Popover>
       {open && <Icon label="Save and close Godot" disabled={busy || !!s.run} onClick={() => act(() => post("godot/close"))}><Power size={16} /></Icon>}</div>
     <Tabs value={tab} set={setTab} items={[["edit", "Editor"], ["play", "Play"]]} />
-    {tab === "play" ? <Playing id={g.id} /> : open ? <><ProgramBar s={s} note="A game you start with Godot's own play button can reach this whole computer. The Play tab in LocAI keeps it sealed off." /><Live id="godot" name="Godot" on={data.pictures} /></>
-      : <div className="places"><Problem text={s.problem} />{s.starting ? <Empty title="Opening Godot"><p>This takes a few seconds.</p></Empty> : <Empty title="This game isn't open in Godot"><p>{taken ? `A model is working on "${s.project}" now. You can open this one when it is done.` : s.running ? `Godot saves and closes "${s.project}" first.` : "Open it to watch models build it, or to take over and build it yourself."}</p>{!taken && <Button kind="main" busy={busy} onClick={start}>Open in Godot</Button>}</Empty>}</div>}
+    {tab === "play" ? <Playing id={g.id} /> : open ? <><ProgramBar s={s} note={s.inside ? "" : "A game you start with Godot's own play button can reach this whole computer. The Play tab in LocAI keeps it sealed off."} /><Live id="godot" name="Godot" on={data.pictures} s={s} /></>
+      : <div className="places"><Problem text={s.problem} />{s.starting ? <Empty title="Opening Godot"><p>This takes a few seconds.</p></Empty> : <Empty title="This game isn't open in Godot"><p>{taken ? `A model is working on "${s.project}" now. You can open this one when it is done.` : s.running ? `Godot saves and closes "${s.project}" first.` : "Open it to build it yourself, or to watch models build it."}</p>{!taken && <Button kind="main" busy={busy} onClick={start}>Open in Godot</Button>}</Empty>}</div>}
   </section></main>;
 }
 

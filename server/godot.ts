@@ -131,9 +131,15 @@ export async function addToGame(id: string, name: string, data: Buffer) {
 interface Now { game: Game; child: ChildProcess; line: net.Socket | null; up: boolean; tail: string[]; asked: Map<number, { ok(v: any): void; no(e: Error): void }>; closing: boolean }
 let now: Now | null = null, starting: Promise<void> | null = null, count = 0;
 export const program = new Program("godot", "Godot", {
-  show: async (on) => { await ask({ do: "show", on }).catch(() => {}); },
+  embeds: true,
+  show: async (on, inside) => { await ask({ do: "show", on, inside }).catch(() => {}); },
   watch: (on) => { if (now?.up) void ask({ do: "watch", on }).catch(() => {}); },
 });
+/** Takes Godot's window out of the taskbar, where the desktop app can do that. */
+let tuck: ((handle: string) => void) | undefined;
+export const setTuck = (f?: (handle: string) => void) => { tuck = f; };
+/** How often somebody pressed Godot's own play button. The page answers with its Play tab. */
+let plays = 0;
 export const openGame = () => (now?.up ? now.game : null);
 
 /** Adds LocAI's part to a project and turns it on. It stays idle when somebody opens the project without LocAI. */
@@ -184,9 +190,11 @@ async function launch(g: Game) {
           // The first message has to carry the key, so no other program can pass for Godot.
           if (m.key !== key) return line.destroy();
           me.line = line; me.up = true; clearTimeout(late);
+          if (m.window) { program.update({ handle: String(m.window) }); tuck?.(String(m.window)); }
           return ok();
         }
         if (m.touched) void program.take().catch(() => {});
+        if (m.play) { plays++; announce("godot"); }
         const f = me.asked.get(m.id);
         if (f) { me.asked.delete(m.id); m.result?.error ? f.no(new AppError(m.result.error)) : f.ok(m.result); }
       }));
@@ -352,7 +360,7 @@ const stops = new Map<string, AbortController>();
 export const stopExport = (job: string) => stops.get(job)?.abort();
 
 export function godotState() {
-  return { ready: godotReady(), version: godot.version, source: godot.source, state: program.seen(), open: openGame()?.id || "", pictures: !blind(), watched: program.watched, games: games(), starters };
+  return { ready: godotReady(), version: godot.version, source: godot.source, state: program.seen(), open: openGame()?.id || "", plays, pictures: !blind(), watched: program.watched, games: games(), starters };
 }
 /** For when LocAI closes. */
 export async function shutGodot() { for (const c of stops.values()) c.abort(); await closeGodot(); fs.rmSync(path.join(dir("godot"), "play"), { recursive: true, force: true }); playing.clear(); }
