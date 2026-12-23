@@ -86,7 +86,7 @@ LocAI asks before every change, deletion and command unless you choose otherwise
 LocAI comes with the official [Blender](https://www.blender.org), unchanged, as a separate program. The **Blender** page keeps your projects and shows live what a model does in them.
 
 - **Models ask first.** One yes covers one answer. Choose **Always allow** if they needn't ask, or turn it off on the Access page. Running a script of their own inside Blender still needs whole computer access.
-- **Take over** brings up Blender's own window. The model waits until you hand it back.
+- On the Blender page you use Blender itself, right inside LocAI. While a model works, you watch it live. **Take over** makes the model wait until you hand Blender back.
 - **What models can do there**: build and shape objects, add lights and cameras, animate, add skeletons, and make finished pictures and films. Small models manage simple scenes.
 
 Blender is free software under the GNU GPL and belongs to its own makers. Its exact source code is at the address in [blender/version.json](blender/version.json). The script in `blender/` that connects it to LocAI is under the GPL too. The rest of LocAI is under the MIT license.

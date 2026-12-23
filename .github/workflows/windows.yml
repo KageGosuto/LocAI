@@ -34,6 +34,34 @@ jobs:
         run: node tests/windows-install.mjs
       - uses: actions/upload-artifact@v6
         with: { name: LocAI-windows, path: "release/LocAI-*.*", if-no-files-found: error }
+  # GitHub's machine has no graphics card, so Blender's window needs Mesa's software drawing here. It is fetched in this job alone,
+  # which packs nothing, so it can't end up in LocAI.
+  blender-window:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx install-electron
+      - uses: actions/cache@v5
+        with: { path: vendor/downloads, key: "blender-${{ hashFiles('blender/version.json') }}" }
+      - run: node scripts/blender.mjs win
+      - name: Give a copy of Blender software drawing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory D:\mesa | Out-Null
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -OutFile D:\mesa\mesa.7z
+          if ((Get-FileHash D:\mesa\mesa.7z).Hash -ne "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08") { throw "Mesa isn't the file that was expected." }
+          7z x D:\mesa\mesa.7z -oD:\mesa\out -y | Select-Object -Last 1
+          Copy-Item vendor/blender/win D:\blender -Recurse
+          Copy-Item D:\mesa\out\x64\opengl32.dll, D:\mesa\out\x64\libgallium_wgl.dll D:\blender
+      - run: node --test tests/blender-app.test.mjs
+        env: { LOCAI_BLENDER: 'D:\blender\blender.exe', GALLIUM_DRIVER: llvmpipe, NEEDS_WINDOW: "1" }
   android:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/android.yml

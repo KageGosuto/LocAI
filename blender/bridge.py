@@ -809,6 +809,10 @@ def prepare():
     p = bpy.context.preferences
     p.filepaths.use_scripts_auto_execute = False
     p.view.show_splash = False
+    # Blender sits inside LocAI's page, so what it would open in windows of their own stays in that one window.
+    for name, how in (("filebrowser_display_type", "SCREEN"), ("preferences_display_type", "SCREEN"), ("render_display_type", "AREA")):
+        if hasattr(p.view, name):
+            setattr(p.view, name, how)
     # Blender locks this switch in its off position when it is started with --offline-mode, as LocAI does.
     if hasattr(p.system, "use_online_access") and not p.system.is_property_readonly("use_online_access"):
         p.system.use_online_access = False
@@ -924,6 +928,9 @@ def view_picture(w):
     return i
 
 
+first = []
+
+
 def handle(_a):
     """The number that Windows knows this window by."""
     if sys.platform != "win32":
@@ -931,6 +938,9 @@ def handle(_a):
     import ctypes
     from ctypes import wintypes
     found, user = [], ctypes.windll.user32
+    # The person can open more windows. The first one stays the one that LocAI shows.
+    if first and user.IsWindow(ctypes.c_void_p(first[0])):
+        return {"window": first[0]}
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def each(h, _):
@@ -942,6 +952,7 @@ def handle(_a):
             found.append(h)
         return True
     user.EnumWindows(each, 0)
+    first[:] = found[:1]
     return {"window": found[0]} if found else {}
 
 
@@ -954,6 +965,13 @@ def stage(a):
     if not h:
         return {}
     h, front = ctypes.c_void_p(h), bool(a.get("front"))
+    if not front:
+        for w in list(bpy.context.window_manager.windows)[1:]:
+            with bpy.context.temp_override(window=w):
+                bpy.ops.wm.window_close()
+    if a.get("inside"):
+        # LocAI puts the window on its page and away again, and the size of the page stays.
+        return {"window": h.value}
     user.GetWindowLongPtrW.restype = ctypes.c_ssize_t
     user.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
     user.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]

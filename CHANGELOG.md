@@ -2,6 +2,7 @@
 
 ## Next
 
+- Blender opens right on its page in LocAI, with no window of its own and nothing extra in the taskbar. You can use it as soon as the page opens. A model that needs it takes over on the page, and you get it back after that. **Keep models out for now** makes models wait until you hand it back.
 - Godot opens right on its page in LocAI, not in a window of its own, and you can use it there at once. A model that needs it takes over on the page, and you get it back after that.
 - Godot's own play button plays the game in the Play tab, sealed off from your files and the internet, instead of opening one more window.
 
