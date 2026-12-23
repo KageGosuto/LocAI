@@ -85,16 +85,20 @@ const libs = (folder: string): NodeJS.ProcessEnv => (isWin ? { ESPEAK_DATA_PATH:
 const saveAs = (f: MakerFile) => f.as || path.basename(f.path);
 const fileOf = (f: MakerFile) => path.join(weights(), saveAs(f));
 const hasFiles = (m: Maker) => m.files.every((f) => fs.existsSync(fileOf(f)));
+/** Every file that is here. Looking for each model's files one by one takes a second on Windows, because the list is long. */
+const filesHere = () => new Set((fs.readdirSync(weights(), { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")));
+const among = (seen: Set<string>, m: Maker) => m.files.every((f) => seen.has(saveAs(f)));
 const download = (m: Maker) => listDownloads().find((d) => d.folder === weights() && d.title === m.name && d.status !== "done");
 export const ready = (m: Maker) => hasFiles(m) && !!programInfo(m.program);
 /** The model to use when nobody names one: the last one used for this kind, or any that is ready. */
 export function usual(kind: Kind, need: (m: Maker) => boolean = (m) => !m.only) {
-  const list = makers.filter((m) => m.kind === kind && need(m) && ready(m));
+  const seen = filesHere(), list = makers.filter((m) => m.kind === kind && need(m) && among(seen, m) && !!programInfo(m.program));
   return list.find((m) => m.id === kvGet<Record<string, string>>("usualMakers", {})[kind]) || list[0];
 }
 
 export async function overview() {
-  const hw = await hardware(), jobs = listJobs("engine");
+  const hw = await hardware(), jobs = listJobs("engine"), seen = filesHere(), first = new Map<Kind, string | undefined>();
+  for (const m of makers) if (!first.has(m.kind)) first.set(m.kind, usual(m.kind)?.id);
   return {
     programs: Object.fromEntries((Object.keys(programs) as Program[]).map((p) => {
       const j = jobs.find((x) => x.config.program === p), i = programInfo(p);
@@ -103,8 +107,8 @@ export async function overview() {
     // The well known models that LocAI can't run, with the reason, so that nobody has to wonder.
     others: others.map((o) => ({ ...o, terms: licenses[o.license], suits: { level: "poor", ...blocks[o.block] } })), none,
     makers: makers.filter((m) => !m.held || process.env.LOCAI_HELD).map((m) => ({
-      ...m, files: m.files.map((f) => ({ name: path.basename(saveAs(f)), size: f.size, repo: f.repo, here: fs.existsSync(fileOf(f)) })), size: m.files.reduce((s, f) => s + f.size, 0),
-      left: m.files.filter((f) => !fs.existsSync(fileOf(f))).reduce((s, f) => s + f.size, 0), here: hasFiles(m), ready: ready(m), download: download(m)?.id, needs: needsText(m), suits: suits(m, hw), usual: usual(m.kind)?.id === m.id, terms: licenses[m.license], seeded: m.program === "pictures" || m.run.includes("{seed}"), language: m.kind === "listen" ? spoken(m) : undefined,
+      ...m, files: m.files.map((f) => ({ name: path.basename(saveAs(f)), size: f.size, repo: f.repo, here: seen.has(saveAs(f)) })), size: m.files.reduce((s, f) => s + f.size, 0),
+      left: m.files.filter((f) => !seen.has(saveAs(f))).reduce((s, f) => s + f.size, 0), here: among(seen, m), ready: among(seen, m) && !!programInfo(m.program), download: download(m)?.id, needs: needsText(m), suits: suits(m, hw), usual: first.get(m.kind) === m.id, terms: licenses[m.license], seeded: m.program === "pictures" || m.run.includes("{seed}"), language: m.kind === "listen" ? spoken(m) : undefined,
     })),
   };
 }
@@ -128,7 +132,8 @@ export async function removeMaker(id: string) {
   if (current?.maker === id) throw new AppError("This model is making something. Stop it first.");
   if (d) await removeDownload(d.id);
   // Some parts are shared, so a part stays while another model on this computer needs it.
-  const shared = new Set(makers.filter((x) => x.id !== id && (hasFiles(x) || download(x))).flatMap((x) => x.files.map(fileOf)));
+  const seen = filesHere();
+  const shared = new Set(makers.filter((x) => x.id !== id && (among(seen, x) || download(x))).flatMap((x) => x.files.map(fileOf)));
   for (const f of m.files) if (!shared.has(fileOf(f))) {
     fs.rmSync(fileOf(f), { force: true });
     if (f.as?.includes("/")) try { fs.rmdirSync(path.dirname(fileOf(f))); } catch { /* other parts are still in it */ }
