@@ -14,7 +14,7 @@ import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 const adb = (...a) => execFileSync("adb", a, { maxBuffer: 5e7 }), sh = (c) => adb("shell", c).toString(), pkg = "app.locai.phone", out = process.env.SHOTS || "shots";
 fs.mkdirSync(out, { recursive: true });
 const shot = (n) => fs.writeFileSync(path.join(out, `${n}.png`), adb("exec-out", "screencap", "-p"));
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-android-")), step = (t) => console.log(`- ${t}`);
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-android-")), step = (t) => console.log(`- ${t}`), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // This one does use the public relays.
 process.env.LOCAI_RELAY = "";
 let live;
@@ -38,7 +38,14 @@ try {
   const start = () => sh(`am start -W -n ${pkg}/.MainActivity`);
   start();
   const [device] = await _android.devices();
-  const pages = async () => { const v = await device.webView({ pkg }, { timeout: 60000 }), p = await v.page(); p.setDefaultTimeout(45000); return p; };
+  const pages = async () => {
+    // Right after a restart the list can still lead to the page of the app that has ended, so one counts once it stays open.
+    for (let i = 0; i < 12; i++) try {
+      const v = await device.webView({ pkg }, { timeout: 60000 }), p = await Promise.race([v.page(), wait(10000).then(() => null)]);
+      await wait(2000); if (p && !p.isClosed()) { p.setDefaultTimeout(45000); return p; }
+    } catch { await wait(1000); }
+    throw new Error("The app shows no page.");
+  };
   let p = await pages();
   step(`Android ${sh("getprop ro.build.version.release").trim()}, ${await p.evaluate(() => navigator.userAgent.match(/Chrome\/\S+/)[0])}`);
   await p.waitForSelector("text=Scan the code"); shot("1-start");
