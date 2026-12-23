@@ -44,13 +44,17 @@ async function make(order) {
 if (m.kind === "listen") {
   const text = "The train to the coast leaves at nine in the morning. Please bring warm clothes and something to eat.", file = path.join(root, "said.wav");
   const speak = (t) => execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono'); $s.SetOutputToWaveFile('${file}', $f); $s.Speak('${t}'); $s.Dispose()`]);
-  for (const times of [1, 20]) {
-    speak(Array(times).fill(text).join(" "));
+  // Two minutes of different sentences: said over and over, one sentence makes models skip or loop in a way real speech doesn't.
+  const more = ["My sister planted three apple trees behind the old barn.", "The museum closes early on Monday because of the repairs.", "He forgot his umbrella and came home completely wet.", "We need two kilos of flour and a bottle of milk.", "The doctor said the wound should heal within a week.", "Nobody knew who had left the window open during the storm.", "Our neighbor plays the violin every evening after dinner.", "The bridge was painted green to match the hills.", "Children ran across the field to catch the yellow kite.", "Please send the letter before the office closes on Friday.", "The soup tastes better when it rests for an hour.", "A small boat crossed the lake without making a sound.", "They moved the meeting because the manager was ill.", "The library bought several books about birds and fish.", "Turn left at the church and walk down to the river.", "The baker opens his shop while the town is still asleep.", "I found your keys under the cushion of the blue chair.", "The mountain road is covered with snow until April.", "She learned to swim when she was already fifty.", "The dog waited at the door until everyone was home.", "Farmers hope for rain because the ground is very dry.", "He wrote down the number and called the garage.", "The concert was short, but the audience loved it.", "Our train stopped in a tunnel for almost an hour."];
+  for (const said of [text, [text, ...more].join(" ")]) {
+    speak(said);
     const at = Date.now(), r = await fetch(`${base}/api/listen?model=${id}`, { method: "POST", headers: { cookie: "locai=tok" }, body: fs.readFileSync(file) }), j = await r.json();
     if (!r.ok) throw new Error(j.error);
-    const seconds = (fs.statSync(file).size - 44) / 32000, words = j.text.toLowerCase().replace(/\b9\b(:00)?/g, "nine").match(/[a-z]+/g) || [], want = text.toLowerCase().match(/[a-z]+/g);
-    say(`Heard ${Math.round(seconds)} s of speech in ${Math.round((Date.now() - at) / 1000)} s: ${j.text.slice(0, 300)}`);
-    assert.ok(want.filter((w) => words.includes(w)).length >= want.length * 0.85, "the words were understood"); assert.ok(words.length > want.length * times * 0.85, "nothing was left out");
+    const list = (t) => t.toLowerCase().replace(/\b9\b(:00)?/g, "nine").match(/[a-z]+/g) || [], seconds = (fs.statSync(file).size - 44) / 32000, words = list(j.text), left = [...words];
+    const missed = list(said).filter((w) => { const i = left.indexOf(w); if (i < 0) return true; left.splice(i, 1); return false; });
+    say(`Heard ${Math.round(seconds)} s of speech in ${Math.round((Date.now() - at) / 1000)} s: ${j.text.slice(0, 2500)}`);
+    say(`${missed.length} of ${list(said).length} words missed (${missed.slice(0, 40).join(" ")}), ${left.length} added`);
+    assert.ok(missed.length <= list(said).length * 0.15, "nothing was left out"); assert.ok(left.length <= list(said).length * 0.2, "nothing was made up");
   }
   await s.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); say("Everything passed."); process.exit(0);
 }
