@@ -28,7 +28,14 @@ jobs:
           Copy-Item vendor/blender/win D:\blender -Recurse
           Get-ChildItem D:\mesa\out\x64 -File | ForEach-Object { "$($_.Name) $($_.Length)" }
           Copy-Item D:\mesa\out\x64\opengl32.dll, D:\mesa\out\x64\libgallium_wgl.dll D:\blender
-      - run: node --test tests/blender-app.test.mjs
+      - name: The page
+        shell: pwsh
+        run: |
+          $w = Start-Job { $n = 0; $s = 0; $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"; "cdb: $(Test-Path $cdb)" | Out-File D:\shots\watch.txt
+            while ($true) { Start-Sleep 4; foreach ($p in Get-Process blender -ErrorAction SilentlyContinue) { "$(Get-Date -Format T) $($p.Id) responding=$($p.Responding) cpu=$([int]$p.CPU)" | Out-File D:\shots\watch.txt -Append; if ($p.Responding) { $n = 0 } elseif (++$n -ge 3 -and $s -lt 2 -and (Test-Path $cdb)) { $s++; $n = 0; & $cdb -pv -p $p.Id -c "~*k 40;qd" | Out-File "D:\shots\stack$s.txt" } } } }
+          node --test tests/blender-app.test.mjs; $code = $LASTEXITCODE
+          Stop-Job $w; Get-Content D:\shots\watch.txt; Get-ChildItem D:\shots\stack*.txt | ForEach-Object { $_.Name; Get-Content $_ | Select-Object -First 220 }
+          exit $code
         env: { LOCAI_BLENDER: 'D:\blender\blender.exe', GALLIUM_DRIVER: llvmpipe, SHOTS: 'D:\shots' }
       - if: always()
         shell: pwsh

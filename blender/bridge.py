@@ -965,13 +965,13 @@ def stage(a):
     if not h:
         return {}
     h, front = ctypes.c_void_p(h), bool(a.get("front"))
-    if front and a.get("inside"):
-        # LocAI puts the window on its page and sizes it there.
-        return {"window": h.value}
     if not front:
         for w in list(bpy.context.window_manager.windows)[1:]:
             with bpy.context.temp_override(window=w):
                 bpy.ops.wm.window_close()
+    if a.get("inside"):
+        # LocAI puts the window on its page and away again, and the size of the page stays.
+        return {"window": h.value}
     user.GetWindowLongPtrW.restype = ctypes.c_ssize_t
     user.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
     user.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
