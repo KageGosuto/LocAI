@@ -17,7 +17,6 @@ export const licenses = {
   stability: l("Stability AI Community License", "limits", "Free under $1M a year", "Free for people, and for businesses that earn less than $1 million a year. Larger ones need a paid license from Stability AI."),
   ltx: l("LTX-2 Community License", "limits", "Free under $10M a year", "Free for people, and for businesses that earn less than $10 million a year. Say that what you made came from AI."),
   lfm: l("LFM Open License 1.0", "limits", "Free under $10M a year", "Free for people, and for businesses that earn less than $10 million a year."),
-  neutts: l("NeuTTS Open License 1.0", "limits", "Free under $5M a year", "Free for people, and for businesses that earn less than $5 million a year."),
   niagara: l("Applied Brain Research Open License 1.1", "limits", "Free under $1M a year", "Free for people, and for businesses that earn less than $1 million a year. Above that, only for research that isn't for business."),
   krea: l("Krea 2 Community License", "limits", "Free under $1M a year", "Free for people, and for businesses that earn less than $1 million a year. What you make is yours."),
   stellon: l("Stellon Labs Community License", "limits", "Business use has conditions", "Free for people. A business has to register, name the model, and stay under a limit on what it earns."),
