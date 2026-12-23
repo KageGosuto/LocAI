@@ -93,7 +93,9 @@ try {
     const web = http.createServer((q, r) => { asked.push(q.url); if (q.url === "/latest/download/latest.json") r.end(JSON.stringify({ version: "99.0.0", android: { name, size: b.length, sha256: createHash("sha256").update(b).digest("hex") } })); else if (q.url === `/download/v99.0.0/${name}`) { r.writeHead(200, { "content-length": b.length }); r.end(b); } else { r.writeHead(404); r.end(); } });
     await new Promise((ok) => web.listen(0, "127.0.0.1", ok)); adb("reverse", "tcp:8791", `tcp:${web.address().port}`);
     const number = () => sh(`dumpsys package ${pkg}`).match(/versionCode=(\d+)/)?.[1]; assert.notEqual(number(), "99000000");
-    sh(`appops set ${pkg} REQUEST_INSTALL_PACKAGES allow`); sh(`am force-stop ${pkg}`); sh(`am start -W -n ${pkg}/.MainActivity --es updates http://127.0.0.1:8791`);
+    sh(`appops set ${pkg} REQUEST_INSTALL_PACKAGES allow`);
+    // The page of the app that was ended can still be on the list for a moment.
+    sh(`am force-stop ${pkg}`); await until(() => p.isClosed(), "the old page to go"); sh(`am start -W -n ${pkg}/.MainActivity --es updates http://127.0.0.1:8791`);
     p = await pages(); await p.waitForSelector("text=App version 99.0.0 is out"); shot("10-update"); await p.click(".live-now >> text=Update >> nth=-1");
     // Android may ask. Its button is pressed where it is on the screen.
     let asks = false;
@@ -106,7 +108,7 @@ try {
       await new Promise((r) => setTimeout(r, 1000));
     }, `the update, after ${asked}`, 120000);
     step(`the app updated itself${asks ? " after a yes to Android" : " without a question"}`);
-    start(); p = await pages(); await p.waitForSelector("text=no longer knows this phone", { timeout: 60000 }); step("and kept what it knew"); shot("12-updated"); web.close();
+    await until(() => p.isClosed(), "the old page to go"); start(); p = await pages(); await p.waitForSelector("text=no longer knows this phone", { timeout: 60000 }); step("and kept what it knew"); shot("12-updated"); web.close();
   }
   console.log("Passed.");
 } catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
