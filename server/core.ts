@@ -59,6 +59,8 @@ export interface Settings {
   systemPrompt: string;
   theme: "system" | "light" | "dark";
   hfEndpoint: string;
+  /** Look for newer versions of LocAI, fetch them and put them in. */
+  autoUpdate: boolean;
 }
 const defaults: Settings = {
   modelFolders: [],
@@ -88,6 +90,7 @@ const defaults: Settings = {
   systemPrompt: "",
   theme: "system",
   hfEndpoint: process.env.HF_ENDPOINT || "https://huggingface.co",
+  autoUpdate: true,
 };
 
 export let dataDir = "";

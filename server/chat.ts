@@ -243,6 +243,8 @@ export function reply(id: string, call: string, r: Reply) {
   if (!f) throw new AppError("That question was already answered.");
   f({ action: ["accept", "decline"].includes(r.action) ? r.action : "cancel", values: r.values });
 }
+/** Whether any answer is still being written, also one of an agent. */
+export const getRunning = () => [...runs.values()].some((r) => !r.done);
 export const stopAllRuns = () => runs.forEach((r) => r.ctl.abort());
 
 export interface Attachment { name: string; type: string; data: string }

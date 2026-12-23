@@ -1,12 +1,15 @@
 // Installs the finished setup file silently, opens LocAI, checks that it answers, starts at sign-in and comes back after a
-// crash, then removes it.
+// crash, lets it update itself, then removes it.
 import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { partsId } from "../server/parts.ts";
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const at = path.join(process.env.LOCALAPPDATA, "Programs", "LocAI"), exe = path.join(at, "LocAI.exe");
 const wait = async (f, s, what) => { for (let i = 0; i < s * 2; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 500)); } throw new Error(`Timed out: ${what}`); };
@@ -49,9 +52,28 @@ const no = "030000000000000000000000";
 execFileSync("reg", ["add", approved, "/v", "LocAI", "/t", "REG_BINARY", "/d", no, "/f"], { stdio: "ignore" });
 await start(); assert.ok(value(approved).endsWith(no), "a no in Windows' own settings is kept"); await quit();
 await new Promise((r) => setTimeout(r, 6000)); assert.equal(main(), undefined, "after a normal end it stays closed");
+
+// LocAI updates itself. The installed copy is made to believe that it is an older version, and a made-up release page offers this one.
+const asar = path.join(at, "resources", "app.asar"), blob = fs.readFileSync(asar), old = version.replace(/\d/g, "0"), said = `VERSION = "${version}"`, spot = blob.indexOf(said);
+assert.ok(spot > 0, "the version is in the program"); fs.writeFileSync(asar, Buffer.concat([blob.subarray(0, spot), Buffer.from(`VERSION = "${old}"`), blob.subarray(spot + said.length)]));
+const read = (f) => JSON.parse(fs.readFileSync(f, "utf8")), pack = (kind) => { const name = `LocAI-${version}-${kind}.exe`, b = fs.readFileSync(`release/${name}`); return { name, size: b.length, sha256: createHash("sha256").update(b).digest("hex") }; };
+const small = pack("update"), asked = [];
+console.log(`Update file ${Math.round(small.size / 1e6)} MB.`);
+const web = http.createServer((q, r) => { asked.push(q.url); if (q.url.endsWith("latest.json")) r.end(JSON.stringify({ version, notes: "- Newer.", parts: partsId(read("blender/version.json"), read("godot/version.json")), setup: { ...small, name: `LocAI-${version}-setup.exe` }, update: small })); else fs.createReadStream(`release/${path.basename(q.url)}`).pipe(r); });
+await new Promise((ok) => web.listen(0, "127.0.0.1", ok));
+Object.assign(env, { LOCAI_UPDATES: `http://127.0.0.1:${web.address().port}`, LOCAI_UPDATE_QUIET: "1000" });
+const updating = Date.now(); await start(); const before = main();
+await wait(() => !fs.readFileSync(asar).includes(`VERSION = "${old}"`), 240, `the update to go in, after ${asked}`);
+await wait(() => { const p = main(); return p && p !== before; }, 60, "LocAI to open again after the update"); took("Updated itself", updating);
+await new Promise((r) => setTimeout(r, 6000)); assert.ok(main(), "it stays open");
+assert.ok(fs.readFileSync(asar).includes(said)); assert.deepEqual(asked.map((u) => path.basename(u)).slice(0, 2), ["latest.json", small.name]);
+assert.ok(execFileSync(blender, ["--version"], { encoding: "utf8" }).includes(`Blender ${pinned}`), "Blender is still there");
+for (const d of ["new", "old"]) assert.ok(!fs.existsSync(path.join(at, d)), `${d} is cleared away`);
+await quit();
+const kept = new DatabaseSync(path.join(data, "locai.db")); assert.equal(JSON.parse(kept.prepare("SELECT value FROM kv WHERE key='updated'").get().value).from, old, "it knows that it was updated"); assert.equal(kept.prepare("SELECT name FROM agents").get().name, "Ann"); kept.close(); web.close(); web.closeAllConnections();
 const leaving = Date.now(), remove = fs.readdirSync(at).find((f) => /^uninst.*\.exe$/i.test(f));
 execFileSync(path.join(at, remove), ["/S"], { stdio: "inherit" });
 await wait(() => !fs.existsSync(at), 180, "removal"); took("Removed", leaving);
 assert.equal(value(run), "", "nothing is left that starts LocAI");
-console.log("Installed, opened, brought back and removed.");
+console.log("Installed, opened, brought back, updated and removed.");
 process.exit();

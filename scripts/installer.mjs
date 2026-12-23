@@ -15,6 +15,10 @@ const head = Buffer.alloc(22); head.writeUInt16LE(1, 2); head.writeUInt16LE(1, 4
 fs.writeFileSync("release/icon.ico", Buffer.concat([head, png]));
 const abs = (p) => path.resolve(p), blender = JSON.parse(fs.readFileSync("blender/version.json", "utf8")).win.file, pack = `vendor/downloads/${blender}`;
 if (fs.existsSync("release/win-unpacked/resources/blender") && !fs.existsSync(pack)) throw new Error("Run node scripts/blender.mjs win first.");
-const out = abs(`release/LocAI-${version}-setup.exe`);
-execFileSync(nsis, ["-V2", `-DVERSION=${version}`, `-DOUT=${out}`, `-DAPP=${abs("release/win-unpacked")}`, ...(fs.existsSync("release/win-unpacked/resources/blender") ? [`-DBLENDER=${abs(pack)}`] : []), `-DSEP=${path.sep}`, `-DICON=${abs("release/icon.ico")}`, abs("electron/installer.nsi")], { stdio: "inherit", env: { ...process.env, ...(process.env.MAKENSIS ? {} : { NSISDIR: home }) } });
-console.log(`${out}, ${Math.round(fs.statSync(out).size / 1e6)} MB`);
+const godot = fs.existsSync("release/win-unpacked/resources/godot"), full = fs.existsSync("release/win-unpacked/resources/blender");
+// The small file is for updates. It leaves out Blender and Godot, which stay as they are.
+for (const [kind, more] of [["setup", full ? [`-DBLENDER=${abs(pack)}`] : []], ...(full && godot ? [["update", ["-DPARTS_KEPT"]]] : [])]) {
+  const out = abs(`release/LocAI-${version}-${kind}.exe`);
+  execFileSync(nsis, ["-V2", `-DVERSION=${version}`, `-DOUT=${out}`, `-DAPP=${abs("release/win-unpacked")}`, ...more, `-DSEP=${path.sep}`, `-DICON=${abs("release/icon.ico")}`, abs("electron/installer.nsi")], { stdio: "inherit", env: { ...process.env, ...(process.env.MAKENSIS ? {} : { NSISDIR: home }) } });
+  console.log(`${out}, ${Math.round(fs.statSync(out).size / 1e6)} MB`);
+}
