@@ -56,13 +56,19 @@ if (m.kind === "listen") {
 }
 
 const list = [];
-if (m.kind === "image") {
+if (m.only) {
+  // A plain drawing to start from: a red ball on a blue wall.
+  const page0 = await (await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : {})).newPage({ viewport: { width: 512, height: 512 } });
+  await page0.setContent('<body style="margin:0;background:linear-gradient(#bcd,#789)"><div style="position:absolute;left:150px;top:180px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f88,#a11)">');
+  const picture = (await page0.screenshot()).toString("base64"); await page0.context().browser().close();
+  list.push(await make({ prompt: m.kind === "image" ? "Make the ball green" : "The ball rolls to the right", picture, detail: "low", seconds: m.shortest || 1 }));
+} else if (m.kind === "image") {
   list.push(await make({ prompt: id === "z-image-turbo" ? "A bakery window with a hand painted sign that says OPEN" : "A red bicycle leaning on a stone wall in morning light", detail: "low" }));
   if (m.from) list.push(await make({ prompt: "Make the bicycle blue", source: list[0].id, detail: "low" }));
 } else if (m.kind === "video") list.push(await make({ prompt: "Waves roll onto an empty beach", detail: "low", seconds: m.shortest || 1 }));
 else if (m.kind === "speech") {
   const text = "The train to the coast leaves at nine in the morning.";
-  for (const o of m.describe ? [{ style: "A calm older man with a deep voice" }] : [{ voice: "af_heart" }, { voice: "bm_george", speed: 1.2 }]) list.push({ ...(await make({ prompt: text, ...o })), text });
+  for (const o of m.describe ? [{ style: "A calm older man with a deep voice" }] : id === "kokoro" ? [{ voice: "af_heart" }, { voice: "bm_george", speed: 1.2 }] : m.voices?.length > 1 ? [m.voices[0], m.voices.at(-1)].map((v) => ({ voice: v.id })) : [{}]) list.push({ ...(await make({ prompt: text, ...o })), text });
 } else list.push(await make(m.kind === "music" ? { prompt: "Slow warm piano with soft strings", seconds: 10 } : { prompt: "Heavy rain on a tin roof", seconds: 3 }));
 
 // The browser that LocAI's window is built on has to be able to play what was made.

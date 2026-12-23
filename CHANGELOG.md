@@ -1,5 +1,14 @@
 # Changes
 
+## Next
+
+- **Many more models on the Create page.** 55 for pictures, 10 for video, 31 for speech, 10 for music, 3 for sound effects and 26 for speech to text, up from ten in all. New ones that nobody has tried in LocAI yet say so. You can search and sort the lists.
+- **A light for every model.** Green means it works well on your PC, yellow that it works slowly or may fail, and red that it is too much. Point at the light, or move to it with the keyboard, to see why.
+- **What each license means.** A small title under every model says whether it is free for any use, free under a certain income, or not for business. Point at it for the details.
+- Well known models that can't run on a home computer are listed in red with the reason, including those from OpenAI, Google and SpaceXSI that exist only online. LocAI doesn't connect to them.
+- **A check of your PC comes first.** Everyone goes through it once, also after updating to this version. LocAI checks again when a part of the computer changes, and you can repeat it under **Settings**. Nothing about your computer leaves it.
+- Models that change a picture, speak in a language you choose, or listen for one language now ask for what they need.
+
 ## 0.6.0
 
 Godot and Blender are now used right inside LocAI. This has been tested on Windows without a graphics card, but not yet with one.

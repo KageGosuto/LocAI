@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, patch, post, size, useData } from "./api";
 import { KeepGoing } from "./agents";
+import { ThisComputer } from "./check";
 import { Notes } from "./projects";
 import { Bar, Button, Field, Icon, Num, Page, Problem, Switch, Tabs, useAction, useApp } from "./ui";
 
@@ -45,6 +46,7 @@ function General() {
   <section className="card"><h2>Model folders</h2><ul className="rows tight">{s.modelFolders.map((f: string) => <li key={f}><code className="grow">{f}</code><Icon label={`Remove ${f}`} onClick={() => save({ modelFolders: s.modelFolders.filter((x: string) => x !== f) }, "Folder removed. Its files are untouched.")}><Trash2 size={15} /></Icon></li>)}</ul>
     {window.desktop ? <Button onClick={async () => { const f = await window.desktop!.pickFolder(); if (f) void add(f); }}>Add a folder</Button> : <form className="row filters" onSubmit={(e) => { e.preventDefault(); void add(folder); }}><input aria-label="Folder path" placeholder="Full path to a folder" value={folder} onChange={(e) => setFolder(e.target.value)} /><Button type="submit">Add folder</Button></form>}
     <Switch label="Find models from other apps" help="Looks in the Hugging Face cache, LM Studio and Ollama. LocAI never changes their files." on={s.searchOtherApps} set={(searchOtherApps) => save({ searchOtherApps })} /></section>
+  <ThisComputer />
   <KeepGoing />
   <section className="card"><h2>Hugging Face token</h2><p className="help">{status.hasHfToken ? "A token is saved on this computer." : "Needed only for models that ask you to accept terms first."}</p><form className="row filters" onSubmit={(e) => { e.preventDefault(); void act(async () => { await call("PUT", "hf-token", { token }); setToken(""); reload(); }, "Token saved"); }}><input type="password" autoComplete="off" aria-label="Hugging Face token" placeholder="hf_..." value={token} onChange={(e) => setToken(e.target.value)} /><Button type="submit" busy={busy} disabled={!token}>Save token</Button>{status.hasHfToken && <Button onClick={() => act(async () => { await call("PUT", "hf-token", { token: "" }); reload(); }, "Token removed")}>Remove</Button>}</form></section>
   <section className="card"><h2>Your data</h2><p>Chats, datasets and settings are in <code>{status.dataDir}</code></p>{window.desktop && <Button onClick={() => void window.desktop!.showFolder(status.dataDir)}>Open folder</Button>}<p className="help">LocAI sends no usage data. It goes online only to get models and their parts, and for web tools if you turn them on.</p></section></>;

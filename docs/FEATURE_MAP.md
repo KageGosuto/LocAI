@@ -21,7 +21,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Other training | Vision, audio, embeddings, reinforcement learning, image models | No | All of it |
 | Export | GGUF, merged weights, adapter, upload to Hugging Face | GGUF in eight sizes, merged weights, adapter | Hugging Face upload, compressed formats for vLLM |
 | API and cloud models | Both | Left out on purpose | |
-| Images and video | Create and edit | Create and edit pictures, short clips from words or a picture | Other models, editing part of a picture, sound in video |
+| Images and video | Create and edit | Create and edit pictures, short clips from words or a picture, with many models to choose from | Editing part of a picture |
 | Audio | Speech to text, text to speech, voices, music | Speech to text, dictation, text to speech, voices from a description, music, sound effects | Voice cloning is left out on purpose |
 | Research and browser | Deep research, built-in browser | Research with a cited report, and a Chromium browser shared by the person and their models | |
 | Making games | No | The Godot engine on its own page, shared by the person and their models, with sealed play and export for the web and Windows | Export for phones |
@@ -52,7 +52,8 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 | Desktop shell | Electron window, tray, folder picker, encryption of saved keys | `electron/` |
 | Local server | Node and TypeScript with a SQLite database, open only to LocAI's own window | `server/` |
 | Inference | Downloads the llama.cpp build that fits the graphics card and runs one process per loaded model | `server/engine.ts` |
-| Pictures, video and sound | Downloads stable-diffusion.cpp and audio.cpp and runs one of them for each request, one at a time | `server/create.ts`, `server/makers.ts` |
+| Pictures, video and sound | Downloads stable-diffusion.cpp and audio.cpp and runs one of them for each request, one at a time | `server/create.ts`, `server/makers.ts`, `server/makerlist.ts`, `server/licenses.ts` |
+| First check of the computer | Looks at the hardware once for each person and again when it changes, and stores the result only on that computer | `server/check.ts`, `ui/src/check.tsx` |
 | Training and export | A private Python setup, made on first use | `python/`, `server/training.ts`, `server/exporter.ts` |
 | Agents | Instructions, memory, tasks, background work and handing work over, on top of the same chat loop and access checks | `server/agents.ts` |
 | Interface | React | `ui/src` |

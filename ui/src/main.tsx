@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { post, size, useData } from "./api";
 import { App, Button, Icon, Toasts, toast, useAction } from "./ui";
 import { ChatList, ChatPage } from "./chat";
+import { FirstCheck } from "./check";
 import { AgentsPage } from "./agents";
 import { BrowserPage } from "./browser";
 import { BlenderPage } from "./blender";
@@ -74,8 +75,12 @@ function Root() {
   const ctx = useMemo(() => ({ status, go, arg: route.arg, reload }), [status, go, route.arg, reload]);
   const [tune, setTune] = useState(tuning.includes(route.page));
   useEffect(() => { if (tuning.includes(route.page)) setTune(true); }, [route.page]);
+  // The check comes before everything else. Its result stays until the person goes on, though it is saved by then.
+  const [checking, setChecking] = useState(false);
+  useEffect(() => { if (status && !status.check) setChecking(true); }, [status]);
   const link = ([k, l, I]: (typeof pages)[number]) => <li key={k}><a href={`#/${k}`} aria-current={route.page === k ? "page" : undefined}><I size={17} /><span>{l}</span>{k === "agents" && news > 0 && <b className="count" aria-label={`${news} waiting for you`}>{news}</b>}{k === "phone" && phones.length > 0 && <i className="lamp" title={`Connected: ${phones.map((p: any) => p.name).join(", ")}`} />}</a></li>;
   const Now = pages.find((p) => p[0] === route.page)![3];
+  if (checking || (!status && !error) || (status && !status.check)) return <App.Provider value={ctx}><div className="first">{status && <><div className="brand"><img src="/icon.png" alt="" width={26} height={26} />LocAI</div><FirstCheck done={() => setChecking(false)} /></>}</div><Toasts /></App.Provider>;
   return <App.Provider value={ctx}>
     <nav className="side">
       <div className="brand"><img src="/icon.png" alt="" width={26} height={26} />LocAI</div>

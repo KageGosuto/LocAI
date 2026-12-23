@@ -5,7 +5,7 @@ on:
     inputs:
       models: { description: "Models to test, as a list", default: '["flux2-klein","z-image-turbo","fastwan-5b","wan-1.3b","kokoro","qwen3-voice","ace-step","moss-sound","parakeet","qwen3-listen","meaning"]' }
   push:
-    paths: [".github/workflows/media.yml", "tests/media.mjs", "tests/meaning.mjs", "server/create.ts", "server/makers.ts", "server/meaning.ts"]
+    paths: [".github/workflows/media.yml", "tests/media.mjs", "tests/meaning.mjs", "server/create.ts", "server/makers.ts", "server/makerlist.ts", "server/meaning.ts"]
 permissions:
   contents: read
 concurrency: { group: "media-${{ github.sha }}" }
@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
       - run: npm run build:server
       - name: Get a program that listens to speech
-        if: matrix.model == 'kokoro' || matrix.model == 'qwen3-voice'
+        if: matrix.model != 'meaning'
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

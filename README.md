@@ -28,18 +28,22 @@ LocAI goes online for models and the parts it needs to run them. Web search, pag
 
 ## Make pictures, video and sound
 
-Open **Create**, choose a kind and get a model. Every model shows its license, its size and what it needs before you download it, and how it would do on your computer.
+Open **Create**, choose a kind and pick from 135 models. A green, yellow or red light says how each one would do on your computer, and pointing at it tells you why. A small title under the name says what its license lets you do.
 
-| Kind | Models | Without a graphics card |
-|---|---|---|
-| Pictures | FLUX.2 klein 4B (also changes pictures), Z-Image Turbo | Minutes for a small picture |
-| Video | FastWan 2.2 5B (also starts from a picture), Wan 2.1 1.3B | Can take hours. Use a card with 8 GB or more |
-| Speech | Kokoro 82M (seven languages), Qwen3 TTS VoiceDesign (describe a voice) | Kokoro takes seconds |
-| Music | ACE-Step 1.5 Turbo, with or without singing | Minutes for a short piece |
-| Sound effects | MOSS-SoundEffect v2 | Close to an hour, however short |
-| Speech to text | Parakeet TDT 0.6B v3 (25 European languages), Qwen3 ASR 0.6B (30 languages) | Both run on the processor |
+| Kind | Ready to get | A good first choice | Without a graphics card |
+|---|---|---|---|
+| Pictures | 55, such as FLUX.2, FLUX.3 klein, Qwen-Image, Z-Image and Stable Diffusion | FLUX.2 klein 4B, which also changes pictures | Minutes for a small picture |
+| Video | 10, such as Wan 2.2, LTX-2.5 and HunyuanVideo 1.5 | FastWan 2.2 5B, which also starts from a picture | Can take hours. Use a card with 8 GB or more |
+| Speech | 31, such as Kokoro, Qwen3 TTS and Supertonic | Kokoro 82M | Kokoro takes seconds |
+| Music | 10, such as ACE-Step, Stable Audio 3 and Google's Magenta RealTime | ACE-Step 1.5 Turbo, with or without singing | Minutes for a short piece |
+| Sound effects | 3, from OpenMOSS, Stability AI and Xiaomi | MOSS-SoundEffect v2 | Close to an hour, however short |
+| Speech to text | 26, such as Parakeet, OpenAI's Whisper and Cohere Transcribe | Parakeet TDT 0.6B v3 | All run on the processor |
 
-Clips are silent and up to five seconds long. LocAI can't copy a real person's voice. Chat models can make all of these as well, and you can turn that off on the **Access** page.
+Models that nobody has tried in LocAI yet say so. Well known models that can't run here are listed too, with the reason. That includes the ones from OpenAI, Google and SpaceXSI that exist only as online services: LocAI never connects to those. Some licenses don't allow business use, so look at the title before you earn money with a result.
+
+The first time you open LocAI, it checks your PC: processor, memory, graphics card and free disk space. It takes a few seconds, everyone has to do it once, and nothing about your computer leaves it.
+
+Clips are up to five seconds long, and only the LTX models add sound. LocAI can't copy a real person's voice. Chat models can make all of these as well, and you can turn that off on the **Access** page.
 
 ## What models can do in a chat
 

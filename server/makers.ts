@@ -1,94 +1,57 @@
-// The models that make pictures, video and sound. Each entry says what it costs before anything is downloaded.
+// The models that make pictures, video and sound, and how each would do on a computer. The list itself is in makerlist.ts.
 import type { Hardware } from "./hardware.ts";
+import type { LicenseId } from "./licenses.ts";
+import { makers as listed } from "./makerlist.ts";
 
 export type Kind = "image" | "video" | "speech" | "music" | "sound" | "listen";
 export type Program = "pictures" | "audio";
-export interface MakerFile { role: string; repo: string; path: string; size: number }
+/** role is the word its program knows the file by, "folder" when the program wants the folder it is in, or empty when the program finds it by itself. as is another name to save it under, for files with a common name. */
+export interface MakerFile { role: string; repo: string; path: string; size: number; as?: string }
 export interface Voice { id: string; name: string; language: string }
-export interface Maker {
-  id: string; kind: Kind; name: string; by: string; about: string; license: string; page: string; program: Program;
-  /** Graphics memory for comfortable use, and main memory without a card, in GB. */
-  vram: number; ram: number;
-  /** What to expect without a suitable graphics card. */
-  slow: string;
+export interface Listed {
+  id: string; kind: Kind; name: string; by: string; about: string; license: LicenseId; page: string; program: Program;
   files: MakerFile[];
-  /** Whether it can start from a picture: change it, or bring it to life. */
-  from?: boolean;
+  /** The words its program needs. {prompt}-like marks are filled in after they are split at the spaces. */
+  run: string;
+  /** Added without a graphics card, and for recordings of more than a minute. */
+  slowRun?: string; longRun?: string;
+  /** Graphics memory for comfortable use, and main memory without a card, in GB. Worked out from the files when left out. */
+  vram?: number; ram?: number;
+  /** Whether it can start from a picture: change it, or bring it to life. only: it can't do without one. */
+  from?: boolean; only?: boolean;
   /** Always runs on the processor, because it is small enough. */
   processor?: boolean;
   /** The voice is described in words. */
   describe?: boolean;
   voices?: Voice[];
+  /** Languages to choose from, for models that don't recognize them. */
+  tongues?: [string, string][];
+  /** Can speak faster or slower. */
+  paced?: boolean;
+  /** Can sing words. */
+  sings?: boolean;
   longest?: number;
   /** In seconds. Shorter clips come out as smeared color. */
   shortest?: number;
+  fps?: number;
   /** Makes clean pictures only at its full size, so there is no quicker, smaller choice. */
   fullSize?: boolean;
+  /** The size of the pictures it learned from, when that isn't 1024. */
+  side?: number; square?: boolean;
+  /** Text it wants around the description. */
+  wrap?: [string, string];
+  /** Someone has made something real with it in LocAI. */
+  tested?: boolean;
   /** Not offered yet, because its results aren't good enough. LOCAI_HELD=1 shows it for testing. */
   held?: boolean;
 }
+export type Maker = Listed & { vram: number; ram: number };
 
-const qwen = { role: "llm", repo: "unsloth/Qwen3-4B-GGUF", path: "Qwen3-4B-Q4_K_M.gguf", size: 2497281312 };
-const umt5 = { role: "t5xxl", repo: "city96/umt5-xxl-encoder-gguf", path: "umt5-xxl-encoder-Q5_K_M.gguf", size: 4145878880 };
-const sound = "audio-cpp/audio.cpp-gguf";
-
-// Left out on purpose: voices that share a name with another company's voices, and the French one, which was made from one real person.
-const languages: Record<string, [string, string]> = { a: ["en-us", "American English"], b: ["en-gb", "British English"], e: ["es", "Spanish"], h: ["hi", "Hindi"], i: ["it", "Italian"], p: ["pt-br", "Brazilian Portuguese"], z: ["zh", "Mandarin Chinese"] };
-const packs = "af_heart af_bella af_nicole af_sarah am_michael am_adam bf_emma bf_isabella bf_alice bf_lily bm_george bm_lewis bm_daniel ef_dora em_alex hf_alpha hf_beta hm_omega hm_psi if_sara im_nicola pf_dora pm_alex zf_xiaobei zf_xiaoni zf_xiaoxiao zf_xiaoyi zm_yunjian zm_yunxi zm_yunxia zm_yunyang".split(" ");
-const voices: Voice[] = packs.map((id) => ({ id, name: `${languages[id[0]][1]}, ${id[1] === "f" ? "woman" : "man"} ${packs.filter((p) => p.slice(0, 2) === id.slice(0, 2)).indexOf(id) + 1}`, language: languages[id[0]][0] }));
-
-export const makers: Maker[] = [
-  {
-    id: "flux2-klein", kind: "image", name: "FLUX.2 klein 4B", by: "Black Forest Labs", license: "Apache-2.0", page: "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B", program: "pictures", from: true,
-    about: "Makes pictures in four steps and can change a picture you give it.", vram: 6, ram: 12, slow: "Without a graphics card, one picture takes several minutes.",
-    files: [{ role: "diffusion-model", repo: "leejet/FLUX.2-klein-4B-GGUF", path: "flux-2-klein-4b-Q4_0.gguf", size: 2460378560 }, qwen, { role: "vae", repo: "black-forest-labs/FLUX.2-small-decoder", path: "full_encoder_small_decoder.safetensors", size: 249519092 }],
-  },
-  {
-    id: "z-image-turbo", kind: "image", name: "Z-Image Turbo", by: "Tongyi Lab", license: "Apache-2.0", page: "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo", program: "pictures",
-    about: "More detail, and better at writing words inside a picture. It can't change existing pictures.", vram: 6, ram: 14, slow: "Without a graphics card, one picture takes many minutes.",
-    files: [{ role: "diffusion-model", repo: "leejet/Z-Image-Turbo-GGUF", path: "z_image_turbo-Q4_K.gguf", size: 3864250304 }, qwen, { role: "vae", repo: "Comfy-Org/z_image_turbo", path: "split_files/vae/ae.safetensors", size: 335304388 }],
-  },
-  {
-    id: "fastwan-5b", kind: "video", name: "FastWan 2.2 5B", by: "FastVideo and Wan", license: "Apache-2.0", page: "https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers", program: "pictures", from: true, shortest: 2, longest: 5, fullSize: true,
-    about: "Makes short silent clips from words, or brings a picture to life. Quicker than most, because it needs only three steps.", vram: 8, ram: 24, slow: "A graphics card with 8 GB or more is close to a must. Without one, a few seconds of video can take hours.",
-    files: [{ role: "diffusion-model", repo: "Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF", path: "FastWan2.2-TI2V-5B-q6_k.gguf", size: 4210247200 }, umt5, { role: "vae", repo: "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", path: "split_files/vae/wan2.2_vae.safetensors", size: 1409400960 }],
-  },
-  {
-    id: "wan-1.3b", kind: "video", name: "Wan 2.1 1.3B", by: "Wan", license: "Apache-2.0", page: "https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B", program: "pictures", longest: 5,
-    about: "A smaller video model for silent clips from words only. Expect simple motion and soft detail.", vram: 6, ram: 16, slow: "Without a graphics card, a few seconds of video can take hours.",
-    files: [{ role: "diffusion-model", repo: "Comfy-Org/Wan_2.1_ComfyUI_repackaged", path: "split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors", size: 2838303560 }, umt5, { role: "vae", repo: "Comfy-Org/Wan_2.1_ComfyUI_repackaged", path: "split_files/vae/wan_2.1_vae.safetensors", size: 253815318 }],
-  },
-  {
-    id: "kokoro", kind: "speech", name: "Kokoro 82M", by: "hexgrad", license: "Apache-2.0", page: "https://huggingface.co/hexgrad/Kokoro-82M", program: "audio", processor: true, voices,
-    about: "Reads text aloud in seven languages. Quick on any computer, with no graphics card.", vram: 0, ram: 4, slow: "",
-    files: [{ role: "model", repo: sound, path: "Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf", size: 189550976 }],
-  },
-  {
-    id: "qwen3-voice", kind: "speech", name: "Qwen3 TTS VoiceDesign", by: "Qwen", license: "Apache-2.0", page: "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", program: "audio", describe: true,
-    about: "Invents a voice from your description, such as age, mood and accent, then speaks in it.", vram: 6, ram: 10, slow: "Without a graphics card, it takes several times as long as the speech lasts.",
-    files: [{ role: "model", repo: sound, path: "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf", size: 2817000064 }],
-  },
-  {
-    id: "ace-step", kind: "music", name: "ACE-Step 1.5 Turbo", by: "ACE Studio and StepFun", license: "MIT", page: "https://huggingface.co/ACE-Step/Ace-Step1.5", program: "audio", longest: 240,
-    about: "Makes songs and instrumental music, with sung lyrics if you write some.", vram: 8, ram: 16, slow: "Without a graphics card, a song takes many minutes.",
-    files: [{ role: "model", repo: sound, path: "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf", size: 6185468096 }],
-  },
-  {
-    id: "moss-sound", kind: "sound", name: "MOSS-SoundEffect v2", by: "OpenMOSS", license: "Apache-2.0", page: "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0", program: "audio", longest: 30,
-    about: "Makes sound effects and background noise, up to 30 seconds. Describe the sound in English or Chinese.", vram: 6, ram: 12, slow: "Without a graphics card, one sound takes close to an hour, however short it is.",
-    files: [{ role: "model", repo: sound, path: "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf", size: 4001175520 }],
-  },
-  {
-    id: "parakeet", kind: "listen", name: "Parakeet TDT 0.6B v3", by: "NVIDIA", license: "CC BY 4.0", page: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3", program: "audio", processor: true,
-    about: "Writes down speech in 25 European languages, English included, and tells them apart by itself. Very quick, even without a graphics card.", vram: 0, ram: 4, slow: "",
-    files: [{ role: "model", repo: sound, path: "Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf", size: 915735472 }],
-  },
-  {
-    id: "qwen3-listen", kind: "listen", name: "Qwen3 ASR 0.6B", by: "Qwen", license: "Apache-2.0", page: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B", program: "audio", processor: true,
-    about: "Writes down speech in 30 languages, including Chinese, Japanese, Korean, Arabic and Hindi. Slower than Parakeet.", vram: 0, ram: 6, slow: "",
-    files: [{ role: "model", repo: sound, path: "Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf", size: 1151279968 }],
-  },
-];
+const GB = 1073741824;
+const total = (m: Listed) => m.files.reduce((s, f) => s + f.size, 0) / GB, largest = (m: Listed) => Math.max(...m.files.map((f) => f.size)) / GB;
+// Pictures and video move one part at a time to the card, so the largest part decides. Sound models are there as a whole.
+const card = (m: Listed) => Math.ceil(m.program === "audio" ? total(m) * 1.1 + 1.5 : largest(m) + (m.kind === "video" ? 3 : 2));
+export const makers: Maker[] = listed.map((m) => ({ ...m, fullSize: m.fullSize || !!m.side, vram: m.processor ? 0 : m.vram ?? card(m), ram: m.ram ?? Math.ceil(total(m) * (m.program === "audio" ? 1.2 : 1) + (m.processor ? 2 : 4)) }));
 
 export const programs: Record<Program, { name: string; license: string; page: string; repo: string; exe: string }> = {
   pictures: { name: "stable-diffusion.cpp", license: "MIT", page: "https://github.com/leejet/stable-diffusion.cpp", repo: "leejet/stable-diffusion.cpp", exe: "sd-cli" },
@@ -108,13 +71,45 @@ export function programBuilds(p: Program, hw: Hardware, wanted: string): { varia
   return hw.gpus.length ? [vulkan, cpu] : [cpu];
 }
 
-/** Says plainly how a model would do on this computer. */
-export function suits(m: Maker, hw: Hardware): { level: "good" | "fair" | "poor"; text: string } {
-  if (m.processor) return { level: "good", text: "Runs well on this computer" };
-  const card = Math.max(0, ...hw.gpus.filter((g) => g.vendor !== "intel" || g.total > 4e9).map((g) => g.total)) / 1073741824, ram = hw.ram / 1073741824;
-  if (card >= m.vram * 0.95) return { level: "good", text: `Suits your graphics card (${Math.round(card)} GB)` };
-  if (ram < m.ram * 0.9) return { level: "poor", text: `Likely too much for this computer. It wants ${m.vram} GB of graphics memory, or ${m.ram} GB of main memory without it, and this computer has ${card >= 1 ? `${Math.round(card)} GB and ` : ""}${Math.round(ram)} GB.` };
-  if (card >= 3.5) return { level: "fair", text: `Your graphics card has ${Math.round(card)} GB and this wants ${m.vram} GB. Expect it to be slow, and it may fail.` };
-  return { level: m.kind === "video" ? "poor" : "fair", text: m.slow };
+export type Level = "good" | "fair" | "poor";
+export interface Suits { level: Level; word: string; text: string }
+/** Says plainly how a model would do on this computer: green when it works well, yellow when it works with trouble, red when it is too much. */
+export function suits(m: Maker, hw: Hardware): Suits {
+  const has = Math.max(0, ...hw.gpus.filter((g) => g.vendor !== "intel" || g.total > 4e9).map((g) => g.total)) / GB, ram = hw.ram / GB, r = Math.round;
+  const good = (text: string): Suits => ({ level: "good", word: "Works well", text }), fair = (word: string, text: string): Suits => ({ level: "fair", word, text }), poor = (word: string, text: string): Suits => ({ level: "poor", word, text });
+  const mine = has >= 1 ? `This computer has a graphics card with ${r(has)} GB, and ${r(ram)} GB of memory.` : `This computer has ${r(ram)} GB of memory and no graphics card that can help.`;
+  if (m.processor) {
+    if (ram < m.ram * 0.9) return poor("Too large", `It needs about ${m.ram} GB of memory, and this computer has ${r(ram)} GB.`);
+    if (total(m) > 2.5) return fair("Slow", `It fits: it needs about ${m.ram} GB of memory and you have ${r(ram)} GB. It runs on the processor, so expect it to take longer than the recording itself.`);
+    return good(`It is small enough to run on any processor, without a graphics card. It needs about ${m.ram} GB of memory, and you have ${r(ram)} GB.`);
+  }
+  // While one part works on the card, the others wait in main memory.
+  const waiting = m.program === "pictures" ? Math.ceil(total(m) + 4) : 6, holds = ram >= waiting * 0.9;
+  if (has >= m.vram * 0.95) {
+    if (holds) return good(`It fits on your graphics card. It wants ${m.vram} GB of graphics memory, and you have ${r(has)} GB.`);
+    return ram >= waiting * 0.6 ? fair("Tight on memory", `Your graphics card is large enough, but its parts also need about ${waiting} GB of main memory and you have ${r(ram)} GB. Close other programs first, and expect waiting.`)
+      : poor("Too large", `Your graphics card is large enough, but its parts also need about ${waiting} GB of main memory, and you have only ${r(ram)} GB.`);
+  }
+  if (has >= 3.5 && has >= m.vram * 0.5 && holds) return fair("Slow, may fail", `It wants ${m.vram} GB of graphics memory and your card has ${r(has)} GB. Part of it has to run from main memory, so it will be slow and can run out of memory.`);
+  if (ram < m.ram * 0.9) return poor("Too large", `It wants ${m.vram} GB of graphics memory, or ${m.ram} GB of main memory without a card. ${mine}`);
+  if (has >= 3.5) return poor("Too large", `It wants ${m.vram} GB of graphics memory, which is about ${r((m.vram / has) * 10) / 10} times what you have. ${mine}`);
+  if (m.kind === "video") return poor("Takes hours", `It fits in memory, but without a graphics card a few seconds of video take hours. It wants a card with ${m.vram} GB.`);
+  if (m.kind === "image") {
+    // Measured on a processor: about half a minute for each step and GB, at normal size.
+    const at = (flag: string) => Number(m.run.match(new RegExp(`${flag} ([\\d.]+)`))?.[1] || 1), work = at("--steps") * (at("--cfg-scale") > 1 ? 2 : 1) * (m.files[0].size / GB) * ((m.side || 1024) / 1024) ** 2;
+    return work > 90 ? poor("Takes hours", `It fits in memory, but without a graphics card one picture can take an hour or more. It wants a card with ${m.vram} GB.`) : fair("Slow", `It fits in memory, but without a graphics card one picture takes many minutes. It works best on a card with ${m.vram} GB.`);
+  }
+  return fair("Slow", m.kind === "speech" ? "It fits in memory, but without a graphics card it takes several times as long as the speech lasts." : "It fits in memory, but without a graphics card it can take up to an hour.");
 }
 export const needsText = (m: Maker) => (m.processor ? "No graphics card needed" : `Best with ${m.vram} GB of graphics memory or more`);
+
+/** Why a well known model has no Get button. */
+export type Block = "cloud" | "gone" | "program" | "voice" | "person" | "terms";
+export const blocks: Record<Block, { word: string; text: string }> = {
+  cloud: { word: "Online only", text: "It can't run on any home computer, because its maker never gave it out. You can only use it over the internet, on its maker's own computers. LocAI keeps everything on yours, so it doesn't connect to it." },
+  gone: { word: "Closed", text: "Its maker has shut it down, and it was never given out to run at home." },
+  program: { word: "Can't run here yet", text: "You can download it from its maker, but the programs LocAI uses can't run it yet." },
+  voice: { word: "Needs a voice recording", text: "It speaks only by copying the voice in a recording. LocAI leaves that out on purpose, because it makes it easy to imitate a real person." },
+  person: { word: "Left out", text: "Its voices are copies of real people, so LocAI leaves it out on purpose." },
+  terms: { word: "Not offered", text: "Its license gives no rights in the United States, the European Union, the United Kingdom or South Korea, so LocAI doesn't offer it to everyone." },
+};
