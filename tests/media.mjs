@@ -54,7 +54,7 @@ if (m.kind === "listen") {
     const missed = list(said).filter((w) => { const i = left.indexOf(w); if (i < 0) return true; left.splice(i, 1); return false; });
     say(`Heard ${Math.round(seconds)} s of speech in ${Math.round((Date.now() - at) / 1000)} s: ${j.text.slice(0, 2500)}`);
     say(`${missed.length} of ${list(said).length} words missed (${missed.slice(0, 40).join(" ")}), ${left.length} added`);
-    assert.ok(missed.length <= list(said).length * 0.15, "nothing was left out"); assert.ok(left.length <= list(said).length * 0.2, "nothing was made up");
+    assert.ok(missed.length <= list(said).length * 0.06, "nothing was left out"); assert.ok(left.length <= list(said).length * 0.06, "nothing was made up");
   }
   await s.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); say("Everything passed."); process.exit(0);
 }

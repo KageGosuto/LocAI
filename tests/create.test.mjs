@@ -138,7 +138,8 @@ test("speech is written down, whatever else is being made", async () => {
   assert.equal((await api("GET", "/api/status")).hears, true);
   assert.deepEqual(await hear(wav(2)), { text: "Water the beans at seven.", model: "Parakeet TDT 0.6B v3" });
   let run = tools.seen().at(-1); assert.equal(run.seconds, 2); assert.ok(run.a.join(" ").includes("--family parakeet_tdt") && !run.a.includes("--session-option"));
-  await hear(wav(61)); assert.ok(tools.seen().at(-1).a.includes("parakeet_tdt.offline_mode=long_form"));
+  const heard = tools.seen().length, long = await hear(wav(61)), pieces = tools.seen().slice(heard);
+  assert.ok(pieces.length === 3 && pieces.every((x) => x.seconds <= 28)); assert.equal(long.text, Array(3).fill("Water the beans at seven.").join(" "));
   await hear(wav(1), "?model=qwen3-listen"); run = tools.seen().at(-1); assert.ok(run.a.includes("qwen3_asr") && !fs.existsSync(run.a[run.a.indexOf("--audio") + 1]), "the recording isn't kept");
   await assert.rejects(hear(wav(1), "?model=kokoro"), /can't write down/); await assert.rejects(api("POST", "/api/create", { kind: "listen", prompt: "x" }), /can't make/);
 });

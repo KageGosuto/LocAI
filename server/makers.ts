@@ -13,8 +13,8 @@ export interface Listed {
   files: MakerFile[];
   /** The words its program needs. {prompt}-like marks are filled in after they are split at the spaces. */
   run: string;
-  /** Added without a graphics card, and for recordings of more than a minute. */
-  slowRun?: string; longRun?: string;
+  /** Added without a graphics card. */
+  slowRun?: string;
   /** The most seconds of speech it can hear at once. LocAI cuts longer recordings into pieces. */
   atMost?: number;
   /** Graphics memory for comfortable use, and main memory without a card, in GB. Worked out from the files when left out. */

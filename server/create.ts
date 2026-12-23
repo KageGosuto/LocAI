@@ -331,7 +331,7 @@ export function progress(l: string): { at: number; of: number } | null {
   return m && Number(m[2]) > 0 ? { at: Number(m[1]), of: Number(m[2]) } : null;
 }
 
-/** Cuts a recording into pieces of at most `most` seconds, each time at the quietest moment of the last quarter, so words stay whole. */
+/** Cuts a recording into pieces of at most `most` seconds, each time at the quietest moment of the last quarter, so words stay whole. In one go, a long recording would also need far too much memory. */
 export function cutSound(wav: Buffer, most: number): Buffer[] {
   let from = 12;
   while (from + 8 <= wav.length && wav.toString("latin1", from, from + 4) !== "data") from += 8 + wav.readUInt32LE(from + 4) + wav.readUInt32LE(from + 4) % 2;
@@ -382,8 +382,6 @@ export async function listen(wav: Buffer, id: string, signal: AbortSignal, langu
     for (const piece of m.atMost ? cutSound(wav, m.atMost) : [wav]) {
       fs.writeFileSync(sound, piece); fs.rmSync(out, { force: true });
       const a = ["--task", "asr", ...parts(m), "--backend", "cpu", "--audio", sound, "--text-out", out, ...fill(m.run, { tongue: spoken(m) || "", empty: "", ask: "Transcribe the speech." })];
-      // Read in one go, a long recording would need far too much memory.
-      if ((piece.length - 44) / Math.max(1, piece.readUInt32LE(28)) > 60) a.push(...fill(m.longRun, {}));
       await runLines(path.join(p.folder, exe(programs[m.program].exe)), a, { cwd: p.folder, env: libs(p.folder), signal, noInput: true, onLine: (l) => { words.push(l); if (words.length > 80) words.shift(); } });
       if (fs.existsSync(out)) said.push(fs.readFileSync(out, "utf8").trim());
     }
