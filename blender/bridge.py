@@ -809,6 +809,10 @@ def prepare():
     p = bpy.context.preferences
     p.filepaths.use_scripts_auto_execute = False
     p.view.show_splash = False
+    # Blender sits inside LocAI's page, so what it would open in windows of their own stays in that one window.
+    for name, how in (("filebrowser_display_type", "SCREEN"), ("preferences_display_type", "SCREEN"), ("render_display_type", "AREA")):
+        if hasattr(p.view, name):
+            setattr(p.view, name, how)
     # Blender locks this switch in its off position when it is started with --offline-mode, as LocAI does.
     if hasattr(p.system, "use_online_access") and not p.system.is_property_readonly("use_online_access"):
         p.system.use_online_access = False
