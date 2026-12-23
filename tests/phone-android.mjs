@@ -103,7 +103,7 @@ try {
     sh(`appops set ${pkg} REQUEST_INSTALL_PACKAGES allow`);
     // The page of the app that was ended can still be on the list for a moment.
     sh(`am force-stop ${pkg}`); await until(() => p.isClosed(), "the old page to go"); sh(`am start -W -n ${pkg}/.MainActivity --es updates http://127.0.0.1:8791`);
-    p = await pages(); await p.waitForSelector("text=App version 99.0.0 is out"); shot("10-update"); await p.click(".live-now >> text=Update >> nth=-1");
+    p = await pages(); await p.waitForSelector("text=App version 99.0.0 is out").catch(async (e) => { console.log(`Asked for: ${asked}. The page says: ${await p.textContent("body").catch(String)}`); throw e; }); shot("10-update"); await p.click(".live-now >> text=Update >> nth=-1");
     // Android may ask. Its button is pressed where it is on the screen.
     let asks = false;
     await until(async () => {
