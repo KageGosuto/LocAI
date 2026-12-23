@@ -16,7 +16,7 @@ jobs:
         run: |
           cat > patch.mjs <<'X'
           import fs from "node:fs";
-          const sub = (f, l) => { let s = fs.readFileSync(f, "utf8"); for (const [a, b] of l) { if (s.split(a).length !== 2) throw new Error(`${f}: ${a}`); s = s.replace(a, () => b); } fs.writeFileSync(f, s); };
+          const sub = (f, l) => { let s = fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n"); for (const [a, b] of l) { if (s.split(a).length !== 2) throw new Error(`${f}: ${a}`); s = s.replace(a, () => b); } fs.writeFileSync(f, s); };
           const log = 'fs.appendFileSync("D:/shots/steps.txt", ';
           sub("server/blender.ts", [
             ["    const id = ++this.count, line = this.line;", `    const id = ++this.count, line = this.line, t0 = Date.now(); ${log}\`\${new Date().toISOString().slice(11, 23)} > \${id} \${what} \${JSON.stringify(args).slice(0, 90)}\\n\`);`],
