@@ -2,7 +2,7 @@
 
 Run, compare and fine-tune language models on your own computer, and make pictures, video, speech, music and sound effects there too. The models run only there: LocAI has no cloud models, no accounts and no paid features.
 
-Created by **Shaun Rustage**. Free and open source under the [MIT license](LICENSE).
+Created by **Shaun Rustage**. All i ask is for credit to be given (Shaun Rustage). Free and open source under the [MIT license](LICENSE).
 
 ## Install on Windows
 
