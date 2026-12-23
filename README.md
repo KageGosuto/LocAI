@@ -109,7 +109,7 @@ LocAI judges a button by its words and its form. That is good but not perfect, s
 
 **Godot** is a page with the real [Godot](https://godotengine.org) game engine, which comes with LocAI. Start an empty game or one of two small finished ones, or open a Godot project you already have. Then build it yourself, or ask a model in a chat.
 
-A model makes scenes, adds and changes nodes, writes scripts, sets the keys, brings in pictures, sounds and 3D models, plays the game for a few seconds, and fixes what went wrong. Godot opens beside the chat so you can watch. **Take over** brings up Godot's own window, and the model waits until you choose **Hand back**.
+A model makes scenes, adds and changes nodes, writes scripts, sets the keys, brings in pictures, sounds and 3D models, plays the game for a few seconds, and fixes what went wrong. Godot opens beside the chat so you can watch. On the Godot page you use the editor yourself, right inside LocAI. When a model needs Godot it takes over there, and you get it back after that. Choose **Take over** or **Keep models out for now** to have it to yourself until you choose **Hand back**. Godot's own play button opens the page's Play tab.
 
 - **LocAI asks first**, once for each answer. Choose **Always allow** on the question, or change it under **Access**. Agents with limits of their own have the same choice and start at no.
 - **Games play sealed off.** The Play tab and the model's own tries run without your files, the internet or LocAI's data.
