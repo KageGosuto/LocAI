@@ -2,7 +2,9 @@
 // and checks the lock. Needs a running emulator and a debug build, whose pages can be driven from here.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { _android } from "playwright-core";
@@ -84,6 +86,28 @@ try {
   await api("DELETE", `phone/${(await api("GET", "phone")).phones[0].id}`);
   await p.waitForSelector("text=no longer knows this phone", { timeout: 30000 });
   step("a removed phone is locked out"); shot("9-removed");
+
+  // The app updates itself from a made-up release page, which the emulator reaches on its own port.
+  if (process.env.NEWER_APP) {
+    const b = fs.readFileSync(process.env.NEWER_APP), name = "LocAI-99.0.0-android.apk", asked = [];
+    const web = http.createServer((q, r) => { asked.push(q.url); if (q.url === "/latest/download/latest.json") r.end(JSON.stringify({ version: "99.0.0", android: { name, size: b.length, sha256: createHash("sha256").update(b).digest("hex") } })); else if (q.url === `/download/v99.0.0/${name}`) { r.writeHead(200, { "content-length": b.length }); r.end(b); } else { r.writeHead(404); r.end(); } });
+    await new Promise((ok) => web.listen(0, "127.0.0.1", ok)); adb("reverse", "tcp:8791", `tcp:${web.address().port}`);
+    const number = () => sh(`dumpsys package ${pkg}`).match(/versionCode=(\d+)/)?.[1]; assert.notEqual(number(), "99000000");
+    sh(`appops set ${pkg} REQUEST_INSTALL_PACKAGES allow`); sh(`am force-stop ${pkg}`); sh(`am start -W -n ${pkg}/.MainActivity --es updates http://127.0.0.1:8791`);
+    p = await pages(); await p.waitForSelector("text=App version 99.0.0 is out"); shot("10-update"); await p.click(".live-now >> text=Update >> nth=-1");
+    // Android may ask. Its button is pressed where it is on the screen.
+    let asks = false;
+    await until(async () => {
+      if (number() === "99000000") return true;
+      if (sh("dumpsys window windows").match(/packageinstaller/i)) try {
+        const x = sh("uiautomator dump /sdcard/w.xml >/dev/null 2>&1; cat /sdcard/w.xml").match(/text="(?:Update|Install|UPDATE|INSTALL)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+        if (x) { if (!asks) shot("11-android-asks"); asks = true; sh(`input tap ${(+x[1] + +x[3]) >> 1} ${(+x[2] + +x[4]) >> 1}`); }
+      } catch { /* The screen was changing. */ }
+      await new Promise((r) => setTimeout(r, 1000));
+    }, `the update, after ${asked}`, 120000);
+    step(`the app updated itself${asks ? " after a yes to Android" : " without a question"}`);
+    start(); p = await pages(); await p.waitForSelector("text=no longer knows this phone", { timeout: 60000 }); step("and kept what it knew"); shot("12-updated"); web.close();
+  }
   console.log("Passed.");
 } catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
 await live?.close(); process.exit();

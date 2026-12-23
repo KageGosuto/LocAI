@@ -1,5 +1,15 @@
 # Changes
 
+## Next
+
+This is the last version you have to install by hand. From here on LocAI keeps itself up to date.
+
+- LocAI updates itself on Windows. It looks for a new version a few times a day, downloads it in the background and puts it in when you quit, or when its window is closed and nothing is running. You can also press **Restart and update**. Chats, models and settings stay as they are.
+- An update is about a fifth of the size of the full setup file, because Blender and Godot stay where they are unless they changed.
+- A failed update leaves the version you had in place.
+- **Settings**, then **Updates**, shows what is new and has a switch to turn this off. A copy from the zip file can't replace itself, so it only tells you about a new version.
+- The Android app tells you about a new version and updates itself with one tap. Android asks for your permission the first time.
+
 ## 0.6.0
 
 Godot and Blender are now used right inside LocAI. This has been tested on Windows without a graphics card, but not yet with one.

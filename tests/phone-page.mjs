@@ -14,7 +14,7 @@ export async function openPhone({ width = 412, height = 860, scale = 1 } = {}) {
   let phone = null, name = "", screen = null;
   const say = (m) => page.evaluate((d) => window.native.onmessage?.({ data: d }), typeof m === "string" ? m : JSON.stringify(m)).catch(() => {});
   const does = {
-    state: () => say({ t: "state", paired: !!name, name, canLock: true, lock: true }),
+    state: () => say({ t: "state", paired: !!name, name, canLock: true, lock: true, updates: true }),
     scan: () => {},
     pair: async ({ link }) => {
       try { phone = fakePhone(cert, readLink(link)); } catch { return say({ t: "pair-failed", why: "That isn't a code from LocAI." }); }

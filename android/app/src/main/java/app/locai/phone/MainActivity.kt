@@ -72,11 +72,15 @@ class MainActivity : ComponentActivity() {
     private var left = 0L
     private var open = false
     private var asking = false
+    private lateinit var updates: Updates
     private var chosen: ValueCallback<Array<Uri>>? = null
 
     private val scan = registerForActivityResult(ScanContract()) { r -> r.contents?.let { say("scanned", "link" to it) } }
     private val pick = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> chosen?.onReceiveValue(files(r.resultCode, r.data)); chosen = null }
     private fun files(result: Int, data: Intent?): Array<Uri>? = data?.clipData?.takeIf { result == RESULT_OK }?.let { c -> Array(c.itemCount) { c.getItemAt(it).uri } } ?: WebChromeClient.FileChooserParams.parseResult(result, data)
+
+    // Android lets an app install its own update only after the person allowed it on this page.
+    private val allow = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (packageManager.canRequestPackageInstalls()) work.execute { updates.install() } else say("toast", "text" to "Android needs your permission to update LocAI.", "bad" to true) }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) { computer?.moved() }
@@ -93,6 +97,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(state)
         // Without it the app still works on the home network.
         try { IrohAndroid.installAndroidContext(applicationContext) } catch (_: LinkageError) { }
+        // Only the test build looks anywhere else for updates.
+        if (BuildConfig.DEBUG) intent.getStringExtra("updates")?.let { prefs.edit().putString("updates", it).remove("looked").apply() }
+        updates = Updates(this, (if (BuildConfig.DEBUG) prefs.getString("updates", null) else null) ?: Updates.PAGE) { step, more -> say("update", "step" to step, *more.toList().toTypedArray()) }
         computer = Computer.saved(this)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -143,13 +150,20 @@ class MainActivity : ComponentActivity() {
     private fun say(t: String, vararg more: Pair<String, Any?>) = post(JSONObject().put("t", t).apply { more.forEach { (k, v) -> put(k, v) } }.toString())
     @SuppressLint("RequiresFeature")
     private fun picture(b: ByteArray) = runOnUiThread { if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) page?.postMessage(b) else page?.postMessage("~" + Base64.encodeToString(b, Base64.NO_WRAP)) }
-    private fun state() = say("state", "paired" to (computer != null), "name" to (computer?.name ?: ""), "canLock" to canLock, "lock" to prefs.getBoolean("lock", true))
+    private fun state() = say("state", "paired" to (computer != null), "name" to (computer?.name ?: ""), "canLock" to canLock, "lock" to prefs.getBoolean("lock", true), "updates" to prefs.getBoolean("autoUpdate", true))
+    /** Looks for a new version of this app when it opens, at most once in four hours. */
+    private fun look() {
+        if (!prefs.getBoolean("autoUpdate", true) || System.currentTimeMillis() - prefs.getLong("looked", 0) in 0..4 * 3_600_000L) return
+        work.execute { if (updates.look()) prefs.edit().putLong("looked", System.currentTimeMillis()).apply() }
+    }
     private fun plain(e: IOException) = if (e is Refused) e.message else if (e.message?.endsWith(".") == true) e.message else "The connection to the computer was lost."
 
     // --- From the page
     private fun hear(m: JSONObject) {
         when (m.getString("t")) {
-            "state" -> state()
+            "state" -> { state(); look() }
+            "update" -> if (packageManager.canRequestPackageInstalls()) work.execute { updates.install() } else allow.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            "updates" -> { prefs.edit().putBoolean("autoUpdate", m.getBoolean("on")).remove("looked").apply(); state(); look() }
             "scan" -> scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point the camera at the code in LocAI on the computer").setBeepEnabled(false).setOrientationLocked(false))
             "pair" -> pair(m.getString("link"))
             "pair-stop" -> pairing?.cancel()
@@ -240,6 +254,7 @@ class MainActivity : ComponentActivity() {
         if (left > 0 && SystemClock.elapsedRealtime() - left > 60_000) open = false
         if (left > 0 && SystemClock.elapsedRealtime() - left > 25_000) computer?.renew()
         if (locks && !open) { web.visibility = View.INVISIBLE; gate.visibility = View.VISIBLE; unlock() } else { reveal(); if (left > 0) say("resume") }
+        if (left > 0) look()
     }
     override fun onStop() {
         super.onStop()
@@ -262,7 +277,7 @@ class MainActivity : ComponentActivity() {
             override fun onAuthenticationError(code: Int, why: CharSequence) { asking = false; no() }
         })
     }
-    override fun onDestroy() { super.onDestroy(); getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network); screen?.cancel(); calls.values.forEach { it.cancel() }; computer?.close(); web.destroy(); work.shutdown() }
+    override fun onDestroy() { super.onDestroy(); updates.close(); getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network); screen?.cancel(); calls.values.forEach { it.cancel() }; computer?.close(); web.destroy(); work.shutdown() }
 
     private companion object { const val HOST = "appassets.androidplatform.net" }
 }

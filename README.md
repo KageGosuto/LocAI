@@ -12,6 +12,8 @@ Get the newest setup file from [Releases](https://github.com/KageGosuto/LocAI/re
 2. Open **Models** and get one, or use a model you already have.
 3. Choose it at the top of **Chat**.
 
+LocAI keeps itself up to date: it fetches new versions from this page's releases and puts them in when you quit or when nothing is running. **Settings**, then **Updates**, has a switch for that. A copy from the zip file only tells you about new versions.
+
 Closing the window keeps LocAI running near the clock so training and agents carry on. Quit it from that icon. Chats, models and settings are in `%LOCALAPPDATA%\LocAI\data`.
 
 Training sets up its own Python the first time, which is a download of several gigabytes. QLoRA needs an NVIDIA card.
@@ -24,7 +26,7 @@ Training sets up its own Python the first time, which is a download of several g
 - **A link** to a `.gguf` file or to a model's page
 - **Files you already have**, including those from LM Studio, Ollama and the Hugging Face cache
 
-LocAI goes online for models and the parts it needs to run them. Web search, page reading, online tool servers and the browser for models are off until you turn them on.
+LocAI goes online for models, the parts it needs to run them, and new versions of itself. Web search, page reading, online tool servers and the browser for models are off until you turn them on.
 
 ## Make pictures, video and sound
 
