@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.5.1
 
 - Downloads no longer hang when the connection stalls or slows to a crawl, which GitHub's download servers sometimes cause. LocAI notices, connects again and continues where it stopped. This covers the model engine, models, and the programs for the Create page. If the connection keeps stopping, it says so and you can try again.
 
