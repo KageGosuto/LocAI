@@ -44,25 +44,35 @@ async function make(order) {
 if (m.kind === "listen") {
   const text = "The train to the coast leaves at nine in the morning. Please bring warm clothes and something to eat.", file = path.join(root, "said.wav");
   const speak = (t) => execFileSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono'); $s.SetOutputToWaveFile('${file}', $f); $s.Speak('${t}'); $s.Dispose()`]);
-  for (const times of [1, 20]) {
-    speak(Array(times).fill(text).join(" "));
+  // Two minutes of different sentences: said over and over, one sentence makes models skip or loop in a way real speech doesn't.
+  const more = ["My sister planted three apple trees behind the old barn.", "The museum closes early on Monday because of the repairs.", "He forgot his umbrella and came home completely wet.", "We need two kilos of flour and a bottle of milk.", "The doctor said the wound should heal within a week.", "Nobody knew who had left the window open during the storm.", "Our neighbor plays the violin every evening after dinner.", "The bridge was painted green to match the hills.", "Children ran across the field to catch the yellow kite.", "Please send the letter before the office closes on Friday.", "The soup tastes better when it rests for an hour.", "A small boat crossed the lake without making a sound.", "They moved the meeting because the manager was ill.", "The library bought several books about birds and fish.", "Turn left at the church and walk down to the river.", "The baker opens his shop while the town is still asleep.", "I found your keys under the cushion of the blue chair.", "The mountain road is covered with snow until April.", "She learned to swim when she was already fifty.", "The dog waited at the door until everyone was home.", "Farmers hope for rain because the ground is very dry.", "He wrote down the number and called the garage.", "The concert was short, but the audience loved it.", "Our train stopped in a tunnel for almost an hour."];
+  for (const said of [text, [text, ...more].join(" ")]) {
+    speak(said);
     const at = Date.now(), r = await fetch(`${base}/api/listen?model=${id}`, { method: "POST", headers: { cookie: "locai=tok" }, body: fs.readFileSync(file) }), j = await r.json();
     if (!r.ok) throw new Error(j.error);
-    const seconds = (fs.statSync(file).size - 44) / 32000, words = j.text.toLowerCase().replace(/\b9\b(:00)?/g, "nine").match(/[a-z]+/g) || [], want = text.toLowerCase().match(/[a-z]+/g);
-    say(`Heard ${Math.round(seconds)} s of speech in ${Math.round((Date.now() - at) / 1000)} s: ${j.text.slice(0, 300)}`);
-    assert.ok(want.filter((w) => words.includes(w)).length >= want.length * 0.85, "the words were understood"); assert.ok(words.length > want.length * times * 0.85, "nothing was left out");
+    const list = (t) => t.toLowerCase().replace(/\b9\b(:00)?/g, "nine").match(/[a-z]+/g) || [], seconds = (fs.statSync(file).size - 44) / 32000, words = list(j.text), left = [...words];
+    const missed = list(said).filter((w) => { const i = left.indexOf(w); if (i < 0) return true; left.splice(i, 1); return false; });
+    say(`Heard ${Math.round(seconds)} s of speech in ${Math.round((Date.now() - at) / 1000)} s: ${j.text.slice(0, 2500)}`);
+    say(`${missed.length} of ${list(said).length} words missed (${missed.slice(0, 40).join(" ")}), ${left.length} added`);
+    assert.ok(missed.length <= list(said).length * 0.06, "nothing was left out"); assert.ok(left.length <= list(said).length * 0.06, "nothing was made up");
   }
   await s.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); say("Everything passed."); process.exit(0);
 }
 
 const list = [];
-if (m.kind === "image") {
+if (m.only) {
+  // A plain drawing to start from: a red ball on a blue wall.
+  const page0 = await (await chromium.launch(process.platform === "win32" ? { channel: "msedge" } : {})).newPage({ viewport: { width: 512, height: 512 } });
+  await page0.setContent('<body style="margin:0;background:linear-gradient(#bcd,#789)"><div style="position:absolute;left:150px;top:180px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f88,#a11)">');
+  const picture = (await page0.screenshot()).toString("base64"); await page0.context().browser().close();
+  list.push(await make({ prompt: m.kind === "image" ? "Make the ball green" : "The ball rolls to the right", picture, detail: "low", seconds: m.shortest || 1 }));
+} else if (m.kind === "image") {
   list.push(await make({ prompt: id === "z-image-turbo" ? "A bakery window with a hand painted sign that says OPEN" : "A red bicycle leaning on a stone wall in morning light", detail: "low" }));
   if (m.from) list.push(await make({ prompt: "Make the bicycle blue", source: list[0].id, detail: "low" }));
 } else if (m.kind === "video") list.push(await make({ prompt: "Waves roll onto an empty beach", detail: "low", seconds: m.shortest || 1 }));
 else if (m.kind === "speech") {
   const text = "The train to the coast leaves at nine in the morning.";
-  for (const o of m.describe ? [{ style: "A calm older man with a deep voice" }] : [{ voice: "af_heart" }, { voice: "bm_george", speed: 1.2 }]) list.push({ ...(await make({ prompt: text, ...o })), text });
+  for (const o of m.describe ? [{ style: "A calm older man with a deep voice" }] : id === "kokoro" ? [{ voice: "af_heart" }, { voice: "bm_george", speed: 1.2 }] : m.voices?.length > 1 ? [m.voices[0], m.voices.at(-1)].map((v) => ({ voice: v.id })) : [{}]) list.push({ ...(await make({ prompt: text, ...o })), text });
 } else list.push(await make(m.kind === "music" ? { prompt: "Slow warm piano with soft strings", seconds: 10 } : { prompt: "Heavy rain on a tin roof", seconds: 3 }));
 
 // The browser that LocAI's window is built on has to be able to play what was made.

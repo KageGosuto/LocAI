@@ -37,6 +37,7 @@ import * as sources from "./sources.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
 import * as search from "./search.ts";
+import { checked, checkPc } from "./check.ts";
 import * as memory from "./memory.ts";
 import * as skill from "./skills.ts";
 import { keepPage, sendPage } from "./pages.ts";
@@ -60,10 +61,11 @@ const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: u
 
 router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
-  .on("GET /api/status", async () => ({
-    version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: await hardware(), python: pythonReady(), settings: settings(),
+  .on("GET /api/status", async () => { const hw = await hardware(); return {
+    version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: hw, check: checked(hw), python: pythonReady(), settings: settings(),
     hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: [...(blender.blenderReady() ? ["blender"] : []), ...(godot.godotReady() ? ["godot"] : [])],
-  }))
+  }; })
+  .on("POST /api/check", () => checkPc())
   .on("PATCH /api/settings", async (c) => {
     const b = await c.json();
     if (b.modelFolders) for (const f of b.modelFolders) if (!path.isAbsolute(String(f)) || !fs.existsSync(f)) throw new AppError(`The folder "${f}" doesn't exist.`);
@@ -261,7 +263,7 @@ router
   .on("POST /api/create/programs/:id", (c) => create.installProgram(c.params.id as any))
   .on("POST /api/create/makers/:id", (c) => create.getMakerFiles(c.params.id))
   .on("DELETE /api/create/makers/:id", (c) => create.removeMaker(c.params.id))
-  .on("POST /api/listen", async (c) => { const wav = await c.raw(700e6), gone = new AbortController(); c.res.on("close", () => gone.abort()); return create.listen(wav, c.query.get("model") || "", gone.signal); })
+  .on("POST /api/listen", async (c) => { const wav = await c.raw(700e6), gone = new AbortController(); c.res.on("close", () => gone.abort()); return create.listen(wav, c.query.get("model") || "", gone.signal, c.query.get("language") || ""); })
   .on("GET /api/creations", (c) => create.creations(c.query.get("kind") || "", Number(c.query.get("before")) || undefined))
   .on("GET /api/creations/:id/file", (c) => { const f = create.creationFile(c.params.id); sendFile(c.req, c.res, f, create.mimes[path.extname(f)]); })
   .on("DELETE /api/creations/:id", (c) => create.deleteCreation(c.params.id))

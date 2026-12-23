@@ -37,7 +37,7 @@ const offered = () => (llm.seen().at(-1).tools || []).map((x) => x.function.name
 
 before(async () => {
   process.env.LOCAI_HELD = "1";
-  for (const m of t.makers) for (const f of m.files) { const p = path.join(root, "hub", f.repo, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(50000, f.path.length)])); }
+  for (const m of t.makers) for (const f of m.files) { const p = path.join(root, "hub", f.repo, f.path); if (fs.existsSync(p)) continue; fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(50000, f.path.length)])); }
   const near = path.join(root, "hub/Qwen/Qwen3-Embedding-0.6B-GGUF"); fs.mkdirSync(near, { recursive: true }); fs.writeFileSync(path.join(near, "Qwen3-Embedding-0.6B-Q8_0.gguf"), tinyGguf());
   hub = await mockHub(path.join(root, "hub"));
   tools = mockMakers(path.join(root, "tools"));
@@ -66,6 +66,15 @@ before(async () => {
 });
 after(async () => { await s.close(); hub.close(); releases.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); setTimeout(() => process.exit(), 200).unref(); });
 
+test("this computer is checked once, and again when a part of it changes", async () => {
+  assert.equal((await api("GET", "/api/status")).check, null);
+  const c = await api("POST", "/api/check"), all = c.kinds.find((k) => k.kind === "image");
+  assert.ok(c.cpu && c.ram > 0 && c.disk.free > 0 && all.good + all.fair + all.poor === t.makers.filter((m) => m.kind === "image").length);
+  assert.equal((await api("GET", "/api/status")).check.at, c.at);
+  const { hardware } = await api("GET", "/api/status"); assert.ok(t.checkFits(t.kvGet("pcCheck", null), hardware));
+  assert.ok(!t.checkFits(t.kvGet("pcCheck", null), { ...hardware, gpus: [{ name: "New card", total: 8 * 2 ** 30, used: 0, vendor: "nvidia" }] }));
+  t.kvSet("pcCheck", null);
+});
 test("nothing is offered before a model is ready", async () => {
   await assert.rejects(api("POST", "/api/create", { kind: "image", prompt: "a tree" }), /No model for this is ready/);
   await chat("hello", undefined, { access: "edit" });
@@ -84,11 +93,12 @@ test("the programs install from their releases", { skip: win }, async () => {
   assert.equal(p.pictures.installed.tag, "master-8-abc"); assert.equal(p.audio.installed.tag, "v0.9.9", "trial versions come last");
 });
 test("models download once, share their parts, and leave shared parts behind", async () => {
-  for (const p of ["pictures", "audio"]) t.kvSet(`program:${p}`, { tag: "test", variant: "cpu", folder: tools.folder });
+  for (const p of ["pictures", "audio"]) t.kvSet(`program:${p}`, { tag: "test", variant: "cpu", folder: tools.folder, edition: 2 });
   const parts = path.join(root, "data/create/models");
   for (const id of ["flux2-klein", "z-image-turbo"]) await api("POST", `/api/create/makers/${id}`);
   await until(async () => (await maker("flux2-klein")).ready && (await maker("z-image-turbo")).ready);
-  assert.deepEqual(fs.readdirSync(parts).sort(), [...new Set(t.makers.filter((m) => m.kind === "image").flatMap((m) => m.files.map((f) => path.basename(f.path))))].sort());
+  assert.ok((await api("GET", "/api/status")).check, "a download checks the computer first");
+  assert.deepEqual(fs.readdirSync(parts).sort(), [...new Set(t.makers.filter((m) => ["flux2-klein", "z-image-turbo"].includes(m.id)).flatMap((m) => m.files.map((f) => path.basename(f.path))))].sort());
   await api("DELETE", "/api/create/makers/z-image-turbo");
   assert.equal((await maker("z-image-turbo")).here, false); assert.equal((await maker("flux2-klein")).ready, true);
   for (const id of ["fastwan-5b", "kokoro", "ace-step", "moss-sound"]) await api("POST", `/api/create/makers/${id}`);
@@ -124,13 +134,51 @@ test("speech is written down, whatever else is being made", async () => {
   await assert.rejects(hear(Buffer.from("not sound at all, only a few words in a row")), /isn't sound/);
   assert.equal((await api("GET", "/api/status")).hears, false); await assert.rejects(hear(wav(1)), /Get a model/);
   for (const id of ["parakeet", "qwen3-listen"]) await api("POST", `/api/create/makers/${id}`);
-  await until(async () => (await api("GET", "/api/create")).makers.filter((m) => m.kind === "listen").every((m) => m.ready));
+  await until(async () => (await api("GET", "/api/create")).makers.filter((m) => ["parakeet", "qwen3-listen"].includes(m.id)).every((m) => m.ready));
   assert.equal((await api("GET", "/api/status")).hears, true);
   assert.deepEqual(await hear(wav(2)), { text: "Water the beans at seven.", model: "Parakeet TDT 0.6B v3" });
   let run = tools.seen().at(-1); assert.equal(run.seconds, 2); assert.ok(run.a.join(" ").includes("--family parakeet_tdt") && !run.a.includes("--session-option"));
-  await hear(wav(61)); assert.ok(tools.seen().at(-1).a.includes("parakeet_tdt.offline_mode=long_form"));
+  const heard = tools.seen().length, long = await hear(wav(61)), pieces = tools.seen().slice(heard);
+  assert.ok(pieces.length === 3 && pieces.every((x) => x.seconds <= 28)); assert.equal(long.text, Array(3).fill("Water the beans at seven.").join(" "));
   await hear(wav(1), "?model=qwen3-listen"); run = tools.seen().at(-1); assert.ok(run.a.includes("qwen3_asr") && !fs.existsSync(run.a[run.a.indexOf("--audio") + 1]), "the recording isn't kept");
   await assert.rejects(hear(wav(1), "?model=kokoro"), /can't write down/); await assert.rejects(api("POST", "/api/create", { kind: "listen", prompt: "x" }), /can't make/);
+});
+test("a long recording is cut where it is quiet, and nothing is lost", () => {
+  const rate = 16000, all = Buffer.alloc(44 + rate * 70 * 2);
+  all.write("RIFF", 0); all.write("WAVEfmt ", 8); all.writeUInt32LE(16, 16); all.writeUInt16LE(1, 20); all.writeUInt16LE(1, 22); all.writeUInt32LE(rate, 24); all.writeUInt32LE(rate * 2, 28); all.writeUInt16LE(2, 32); all.writeUInt16LE(16, 34); all.write("data", 36); all.writeUInt32LE(all.length - 44, 40);
+  for (let i = 0; i < rate * 70; i++) { const s = i / rate, still = (s > 24 && s < 24.3) || (s > 49 && s < 49.3); all.writeInt16LE(still ? 0 : (i % 40 < 20 ? 6000 : -6000), 44 + i * 2); }
+  const cut = t.cutSound(all, 28), long = cut.map((c) => (c.length - 44) / rate / 2);
+  assert.equal(cut.length, 3); assert.ok(long[0] > 24 && long[0] < 24.3); assert.ok(long[0] + long[1] > 49 && long[0] + long[1] < 49.3);
+  assert.ok(Buffer.concat(cut.map((c) => c.subarray(44))).equals(all.subarray(44)));
+  for (const c of cut) assert.equal(c.readUInt32LE(40), c.length - 44);
+  assert.equal(t.cutSound(cut[0], 28).length, 1);
+  // Windows writes a slightly longer header.
+  const other = Buffer.concat([all.subarray(0, 36), Buffer.alloc(2), all.subarray(36)]); other.writeUInt32LE(18, 16); other.writeUInt32LE(all.length - 44, 42);
+  const again = t.cutSound(other, 28);
+  assert.deepEqual(again.map((c) => c.length - 46), cut.map((c) => c.length - 44)); assert.equal(again[1].readUInt32LE(42), again[1].length - 46);
+});
+
+test("speakers are told apart, and times are left out", () => {
+  assert.equal(t.tellApart("[0.12][S01] Good morning.[2.49][3.41][S01] Come in.[5.71]"), "Good morning. Come in.");
+  assert.equal(t.tellApart("[0.1][S01] Hello.[1.0][1.2][S02] Hi.[2.0][2.1][S01] Bye.[3]"), "Speaker 1: Hello.\nSpeaker 2: Hi.\nSpeaker 1: Bye.");
+  assert.equal(t.tellApart("Just words [12]."), "Just words [12].");
+});
+
+test("models with folders, languages and pictures of their own get what they need", async () => {
+  const ids = ["phonon", "supertonic", "whisper-turbo", "flux1-kontext", "sd-turbo", "iris"];
+  for (const id of ids) await api("POST", `/api/create/makers/${id}`);
+  await until(async () => (await Promise.all(ids.map(maker))).every((m) => m.ready));
+  const parts = path.join(root, "data/create/models"), args = () => tools.seen().at(-1).a, after = (w) => args()[args().indexOf(w) + 1];
+  assert.deepEqual(fs.readdirSync(path.join(parts, "phonon-31m-en")).sort(), ["default-voice.safetensors", "phonon-31m-en-q8_0.gguf"]); assert.ok(fs.existsSync(path.join(parts, "iris-3b.safetensors")));
+  assert.equal(await finish(await api("POST", "/api/create", { kind: "speech", maker: "phonon", prompt: "Hello" })), undefined); assert.equal(after("--model"), path.join(parts, "phonon-31m-en"));
+  await finish(await api("POST", "/api/create", { kind: "speech", maker: "supertonic", prompt: "Hallo", voice: "M2", language: "de" }));
+  assert.deepEqual([after("--voice-id"), after("--language"), (await made("speech"))[0].options.languageName], ["M2", "de", "German"]);
+  await assert.rejects(api("POST", "/api/create", { kind: "image", maker: "flux1-kontext", prompt: "x" }), /works from a picture/);
+  await finish(await api("POST", "/api/create", { kind: "image", maker: "sd-turbo", prompt: "a hill", detail: "high", shape: "square" })); assert.deepEqual([after("-W"), after("--steps")], ["512", "4"]);
+  const hear = (q) => fetch(`${base}/api/listen?model=whisper-turbo${q}`, { method: "POST", headers: H, body: wav(1) }).then((r) => r.json());
+  await hear("&language=fr"); assert.ok(args().includes("language=fr")); await hear(""); assert.ok(args().includes("language=fr"), "the language is remembered");
+  await api("DELETE", "/api/create/makers/phonon"); assert.ok(!fs.existsSync(path.join(parts, "phonon-31m-en")));
+  for (const id of ids.slice(1)) await api("DELETE", `/api/create/makers/${id}`);
 });
 test("they wait in line, can be stopped, and say when memory runs out", async () => {
   const before = (await made("image")).length;

@@ -154,6 +154,10 @@ test("each computer gets a program made for it", () => {
   assert.deepEqual(pick("audio", none), ["audio-bin-windows-x64-cpu-portable.zip"], "never the plain build, which stops on many processors"); assert.deepEqual(pick("audio", hw([amd]), "cpu"), ["audio-bin-windows-x64-cpu-portable.zip"]);
   const wan = t.makers.find((m) => m.id === "fastwan-5b");
   assert.equal(t.suits(wan, hw([amd])).level, "good"); assert.equal(t.suits(wan, none).level, "poor"); assert.equal(t.suits(wan, { ...none, ram: 8 * 2 ** 30 }).level, "poor");
+  // On a card with 8 GB: green, yellow and red all happen, and each says why.
+  const eight = hw([{ vendor: "nvidia", total: 8 * 2 ** 30, name: "N" }]), on = (id) => t.suits(t.makers.find((m) => m.id === id), eight);
+  assert.deepEqual(["flux2-klein", "kokoro", "flux1-dev", "flux2-dev", "ltx-25"].map((id) => on(id).level), ["good", "good", "fair", "poor", "poor"]);
+  for (const m of t.makers) for (const h of [eight, none]) { const s = t.suits(m, h); assert.ok(s.word && s.text.endsWith(".") && !/NaN|undefined|Infinity/.test(s.text), m.id); }
 });
 test("picture sizes, progress and failures are read correctly", () => {
   assert.deepEqual(t.frame("image", "square", "normal"), { width: 1024, height: 1024 });
@@ -162,8 +166,18 @@ test("picture sizes, progress and failures are read correctly", () => {
   assert.throws(() => t.pictureInfo(Buffer.from("GIF89a and more bytes to look at")), /PNG or JPEG/);
   assert.match(t.whyFailed("vk::Device::allocateMemory: ErrorOutOfDeviceMemory", t.makers[0]), /Choose less detail/);
 });
-test("every model says its license and size, and only free licenses are listed", () => {
-  for (const m of t.makers) { assert.match(m.license, /^(MIT|Apache-2\.0|CC BY 4\.0)$/, m.id); assert.ok(m.files.every((f) => f.size > 0) && m.page.startsWith("https://huggingface.co/"), m.id); }
+test("every model says its license in plain words, and no two parts share a file name", () => {
+  const names = new Map(), ids = new Set();
+  for (const m of [...t.makers, ...t.others]) {
+    const l = t.licenses[m.license]; assert.ok(l && l.title && l.means.endsWith("."), m.id); assert.ok(!ids.has(m.id), m.id); ids.add(m.id);
+    if (!m.files) { assert.ok(t.blocks[m.block] && (!m.page || m.page.startsWith("https://huggingface.co/")), m.id); continue; }
+    assert.ok(m.files.every((f) => f.size > 0) && m.page.startsWith("https://huggingface.co/"), m.id);
+    for (const f of m.files) { const as = f.as || f.path.split("/").at(-1), from = `${f.repo}/${f.path}`; assert.equal(names.get(as) || from, from, `${m.id}: ${as}`); names.set(as, from); }
+    if (["music", "sound"].includes(m.kind)) assert.ok(m.longest, m.id);
+    // Every mark in the command line gets a value.
+    if (m.kind !== "listen") { const x = { width: 512, height: 512, seed: 1, seconds: 3, speed: 1, style: "calm", voice: m.voices?.[0].id, language: m.tongues?.[0][0] }, a = t.commandFor(m, "hi", x, { variant: "cpu" }, "out"); assert.ok(a.every((w) => typeof w === "string" && !/[{}]|undefined/.test(w)), `${m.id}: ${a.join(" ")}`); }
+  }
+  for (const by of ["OpenAI", "Google", "SpaceXSI"]) for (const kind of ["image", "speech", "listen"]) assert.ok([...t.makers, ...t.others].some((m) => m.by === by && m.kind === kind), `${by} ${kind}`);
 });
 test("charts accept the numbers in the shapes that models write", () => {
   for (const [said, n] of [["1,200", 1200], ["$3.5k", 3500], ["45%", 45], ["-4", -4], ["(12)", -12], ["1.234,5", 1234.5], ["2 300 km", 2300], ["1,5", 1.5], ["n/a", null], ["", null], ["-$20", -20], ["1e3", 1000]]) assert.equal(t.toNumber(said), n, said);
