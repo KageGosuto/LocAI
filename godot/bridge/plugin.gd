@@ -17,6 +17,7 @@ var stale := true
 var showing := false
 ## The person uses Godot on its page in LocAI. LocAI puts the window there.
 var inside := false
+var viewed := false
 var busy := false
 var waiting: Array = []
 var heard: Heard
@@ -172,6 +173,7 @@ func _do(r: Dictionary) -> Variant:
 ## Godot's own play button would open one more window. On the page, LocAI plays the game itself.
 func _build() -> bool:
 	if not inside: return true
+	print("LocAI plays the game in the Play tab beside the editor. The message about a build callback only means that Godot didn't open a window for it.")
 	say({"play": true})
 	return false
 
@@ -195,6 +197,9 @@ func _show(on: bool, there: bool) -> Dictionary:
 		w.borderless = true
 		w.min_size = Vector2i.ZERO
 		_fit()
+		# Godot starts in the 3D view, whatever the scene is.
+		var root := EditorInterface.get_edited_scene_root()
+		if root and not viewed: viewed = true; EditorInterface.set_main_screen_editor("3D" if root is Node3D else "2D")
 	elif was:
 		w.position = AWAY
 		w.size = Vector2i(1500, 900)

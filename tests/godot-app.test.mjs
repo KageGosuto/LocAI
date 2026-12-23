@@ -1,6 +1,7 @@
 // Opens the real desktop app with the real Godot, and lets the stand-in model make and play a game.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -40,7 +41,19 @@ before(async () => {
   ({ app, win, api } = live);
 }, { timeout: 90000 });
 after(async () => { await live?.close(); trap?.close(); if (root) fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 400 }); });
-const it = (name, f) => test(name, { skip, timeout: 150000 }, f);
+// On Windows the page holds Godot's own window. This looks at it from outside, the way Windows sees it.
+const frames = process.platform === "win32";
+const user32 = !skip && frames && createRequire(import.meta.url)(path.resolve(`node_modules/@koromix/koffi-win32-${process.arch}/win32_${process.arch}/koffi.node`)).load("user32.dll");
+const w32 = (name, back, takes) => user32 && user32.func("__stdcall", name, back, takes);
+const rectOf = w32("GetWindowRect", "int", ["int64", "void *"]), longOf = w32("GetWindowLongPtrW", "int64", ["int64", "int"]), cursor = w32("SetCursorPos", "int", ["int", "int"]), mouse = w32("mouse_event", "void", ["uint32", "int", "int", "uint32", "int64"]);
+const rect = (h) => { const b = Buffer.alloc(16); rectOf(BigInt(h), b); const [x, y, r, d] = [0, 4, 8, 12].map((i) => b.readInt32LE(i)); return { x, y, width: r - x, height: d - y }; };
+/** Where the page keeps room for Godot, in pixels of the screen. */
+const room = async () => { const b = await win.locator(".stage.inside").evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); return app.evaluate(({ BrowserWindow, screen }, b) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1")), c = w.getContentBounds(); return screen.dipToScreenRect(w, { x: Math.round(c.x + b.x), y: Math.round(c.y + b.y), width: Math.round(b.width), height: Math.round(b.height) }); }, b); };
+const near = (a, b) => ["x", "y", "width", "height"].every((k) => Math.abs(a[k] - b[k]) <= 2);
+/** The whole screen, because LocAI's own pictures of its page don't show another program's window. */
+const screenshot = async (name) => { if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, `${name}.jpg`), Buffer.from(await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1280, height: 960 } }))[0].thumbnail.toJPEG(70).toString("base64")), "base64")); };
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const it = (name, o, f = o) => test(name, { skip: skip || (o.frames && !frames ? "Only on Windows" : false), timeout: 150000 }, f);
 
 it("nothing happens without a yes, and one yes covers the answer", async () => {
   let p = await use(call("game_open", { name: "Moss", start: "2d" }), (ask, run) => api("POST", `runs/${run}/approve`, { call: ask.call, ok: false }));
@@ -52,6 +65,7 @@ it("nothing happens without a yes, and one yes covers the answer", async () => {
 it("the picture beside the chat is live", async () => {
   await win.evaluate((c) => { location.hash = `/chat/${c}`; }, chat);
   await win.evaluate((id) => { location.hash = `/godot/${id}`; }, (await godot()).open);
+  if (frames) return;
   const img = win.locator(".stage.live img"); await img.waitFor();
   await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture", 20000);
   await shot("editor");
@@ -61,6 +75,32 @@ it("the picture beside the chat is live", async () => {
   await until(() => img.evaluate((i) => i.naturalWidth > 600), "a picture after many visits", 20000);
   await win.evaluate(() => { location.hash = "/access"; }); await until(async () => !(await godot()).watched, "every stream to end", 5000);
   await win.evaluate((g) => { location.hash = `/godot/${g}`; }, id); await img.waitFor();
+});
+it("Godot's own window sits on its page, follows it and steps aside", { frames: true }, async () => {
+  await win.evaluate((id) => { location.hash = `/godot/${id}`; }, (await godot()).open);
+  await win.locator(".stage.inside").waitFor(); const h = (await godot()).state.handle; assert.ok(h);
+  const there = (what) => until(async () => near(rect(h), await room()), what, 8000).catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify([rect(h), await room()])}`); });
+  await there("Godot on the page"); await sleep(1500); await screenshot("inside");
+  const main = await app.evaluate(({ BrowserWindow }) => String(BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1")).getNativeWindowHandle().readBigInt64LE(0)));
+  assert.equal(String(longOf(BigInt(h), -8)), main, "it belongs to LocAI's window");
+  assert.equal(BigInt(longOf(BigInt(h), -20)) & 0x40000n, 0n, "it has no taskbar button"); assert.equal(BigInt(longOf(BigInt(h), -16)) & 0xc00000n, 0n, "it has no title bar");
+  const size = (x, y, width, height) => app.evaluate(({ BrowserWindow }, b) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes("127.0.0.1")).setBounds(b), { x, y, width, height });
+  await size(30, 20, 980, 700); await there("Godot after LocAI moved and shrank");
+  // A menu of LocAI over it.
+  await win.getByRole("button", { name: "Export" }).click(); await until(() => rect(h).x < -20000, "Godot to step aside"); await win.locator(".stage.inside img").waitFor();
+  await win.keyboard.press("Escape"); await there("Godot after the menu");
+  // Leaving the page gives it back to the models, and coming back opens it again.
+  await win.evaluate(() => { location.hash = "/access"; }); await until(async () => (await godot()).state.by === "model" && rect(h).x < -20000, "Godot to go back to the models"); assert.equal(String(longOf(BigInt(h), -8)), "0");
+  await win.evaluate((id) => { location.hash = `/godot/${id}`; }, (await godot()).open); await win.locator(".stage.inside").waitFor(); await there("Godot on the page again");
+  // A real press on Godot's own play button plays the game in LocAI. Godot opens no window for it.
+  await sleep(1500); const r = rect(h), k = Math.min(1, Math.max(0.6, Math.min(r.width / 1150, r.height / 640))), scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor);
+  cursor(Math.round(r.x + r.width - 192 * k * scale), Math.round(r.y + 20 * k * scale)); await sleep(300); await screenshot("press"); mouse(2, 0, 0, 0, 0n); await sleep(80); mouse(4, 0, 0, 0, 0n);
+  await until(() => win.getByRole("tab", { name: "Play" }).getAttribute("aria-selected").then((x) => x === "true"), "the Play tab", 10000).finally(() => screenshot("pressed"));
+  await win.getByRole("tab", { name: "Editor" }).click(); await there("Godot after playing");
+  // A model that needs Godot gets it, and the person has it again after that.
+  let seen = false; const p = await use(call("game_look"), async (ask, run) => { await api("POST", `runs/${run}/approve`, { call: ask.call, ok: true, rest: ask.rest }); seen = await until(async () => (await godot()).state.by === "model", "the model's turn", 8000); });
+  assert.equal(p[0].status, "done", p[0].result); assert.ok(seen); await until(async () => (await godot()).state.inside, "Godot to come back to the person"); await there("Godot after the model");
+  await win.getByRole("button", { name: "Keep models out for now" }).click(); await win.getByRole("button", { name: "Hand back" }).click(); await win.locator(".stage.live img").waitFor(); await until(() => rect(h).x < -20000, "Godot out of sight");
 });
 it("the person takes over in Godot's own window and hands it back", async () => {
   await win.getByRole("button", { name: "Take over" }).click();
