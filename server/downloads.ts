@@ -47,9 +47,14 @@ export async function fetchFile(f: DownloadFile, folder: string, signal: AbortSi
   writing.set(target, new Promise((r) => { release = r; }));
   try { await fetchTo(target, f, signal, onBytes, onStall); } finally { writing.delete(target); release(); }
 }
-/** When to give up on a connection: `least` bytes must arrive in every `stall` ms. Tests make these shorter. */
-export const patience = { stall: 30000, least: 256 * 1024, pause: 1000, tries: 5 };
+/**
+ * When to give up on a connection: nothing arrives for `quiet` ms, or less than `rate` bytes per ms over `slow` ms.
+ * GitHub's download servers hand out connections that crawl at 7 to 26 KB/s beside ones that run at full speed.
+ * Tests make these shorter.
+ */
+export const patience = { quiet: 30000, slow: 10000, rate: 100, pause: 1000, tries: 5 };
 class Dropped extends Error {}
+class Slow extends Dropped { constructor(readonly wasFast: boolean) { super("Too slow"); } }
 async function fetchTo(target: string, f: DownloadFile, signal: AbortSignal, onBytes: (n: number) => void, onStall: () => void) {
   if (fs.existsSync(target) && (!f.size || fs.statSync(target).size === f.size)) return onBytes(fs.statSync(target).size);
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -61,15 +66,16 @@ async function fetchTo(target: string, f: DownloadFile, signal: AbortSignal, onB
   const tell = (at: number) => { onBytes(at - told); told = at; };
   if (f.size && size() === f.size) tell(f.size);
   // A connection can stay open while nothing arrives. A new one usually works, and continues where the last one stopped.
-  else for (let failed = 0; ; ) {
+  else for (let failed = 0, slow = 0; ; ) {
     const before = size();
-    try { await receive(part, f, signal, tell); break; } catch (e) {
+    try { await receive(part, f, signal, tell, patience.slow * 2 ** Math.min(slow, 5)); break; } catch (e) {
       signal.throwIfAborted();
       if (!(e instanceof Dropped)) throw e;
-      failed = size() - before >= patience.least ? 1 : failed + 1;
+      // On a line that is slow all the time a new connection doesn't help, so each one gets longer. Slow alone never fails.
+      if (e instanceof Slow) { slow = e.wasFast ? 1 : slow + 1; failed = 0; } else failed = size() - before >= 65536 ? 1 : failed + 1;
       if (failed >= patience.tries) throw new AppError(`The connection to ${new URL(f.url).host} keeps stopping. Check your internet connection, then try again. (${e.message})`);
       onStall();
-      await setTimeout(patience.pause * 2 ** (failed - 1), undefined, { signal });
+      await setTimeout(patience.pause * 2 ** Math.max(0, failed - 1), undefined, { signal });
     }
   }
   if (f.size && fs.statSync(part).size !== f.size) throw new AppError(`${f.name} arrived incomplete. Resume to continue.`);
@@ -83,10 +89,17 @@ async function fetchTo(target: string, f: DownloadFile, signal: AbortSignal, onB
 }
 
 /** One connection's worth of a file, added to the partial copy. Throws Dropped when a new connection may help. */
-async function receive(part: string, f: DownloadFile, signal: AbortSignal, tell: (at: number) => void) {
-  let have = fs.existsSync(part) ? fs.statSync(part).size : 0, since = 0;
+async function receive(part: string, f: DownloadFile, signal: AbortSignal, tell: (at: number) => void, slowAfter: number) {
+  let have = fs.existsSync(part) ? fs.statSync(part).size : 0, resumes = false, wasFast = false, since = 0, from = Date.now(), last = from;
   const stalled = new AbortController();
-  const watch = setInterval(() => { if (since < patience.least) stalled.abort(new Dropped("Almost nothing arrived")); since = 0; }, patience.stall);
+  const watch = setInterval(() => {
+    const now = Date.now();
+    if (now - last >= patience.quiet) return stalled.abort(new Dropped("Nothing arrived"));
+    if (now - from < slowAfter) return;
+    if (since >= patience.rate * (now - from)) wasFast = true;
+    else if (resumes) return stalled.abort(new Slow(wasFast));
+    since = 0; from = now;
+  }, Math.min(1000, patience.slow / 4));
   const net = <T>(p: Promise<T>) => p.catch((e) => { throw e instanceof Dropped ? e : new Dropped(errText(e?.cause || e)); });
   try {
     const headers: Record<string, string> = have ? { range: `bytes=${have}-` } : {};
@@ -96,12 +109,15 @@ async function receive(part: string, f: DownloadFile, signal: AbortSignal, tell:
     if (res.status === 401 || res.status === 403) throw new AppError(isHf(f.url) ? "Hugging Face refused this download. The model may need you to accept its terms and add an access token in Settings." : `${new URL(f.url).host} refused this download.`);
     if (!res.ok || !res.body) throw new AppError(`The server answered with error ${res.status} for ${f.name}.`);
     if (have && res.status !== 206) have = 0;
+    // Dropping a slow connection is only worth it when the next one can continue.
+    resumes = res.status === 206 || res.headers.get("accept-ranges") === "bytes";
     tell(have);
+    from = last = Date.now();
     const out = await fs.promises.open(part, have ? "a" : "w"), body = res.body.getReader();
     try {
       for (let r; !(r = await net(body.read())).done; ) {
         await out.writeFile(r.value);
-        since += r.value.length;
+        since += r.value.length; last = Date.now();
         tell(have += r.value.length);
       }
     } finally {
