@@ -142,6 +142,17 @@ test("speech is written down, whatever else is being made", async () => {
   await hear(wav(1), "?model=qwen3-listen"); run = tools.seen().at(-1); assert.ok(run.a.includes("qwen3_asr") && !fs.existsSync(run.a[run.a.indexOf("--audio") + 1]), "the recording isn't kept");
   await assert.rejects(hear(wav(1), "?model=kokoro"), /can't write down/); await assert.rejects(api("POST", "/api/create", { kind: "listen", prompt: "x" }), /can't make/);
 });
+test("a long recording is cut where it is quiet, and nothing is lost", () => {
+  const rate = 16000, all = Buffer.alloc(44 + rate * 70 * 2);
+  all.write("RIFF", 0); all.write("WAVEfmt ", 8); all.writeUInt32LE(16, 16); all.writeUInt16LE(1, 20); all.writeUInt16LE(1, 22); all.writeUInt32LE(rate, 24); all.writeUInt32LE(rate * 2, 28); all.writeUInt16LE(2, 32); all.writeUInt16LE(16, 34); all.write("data", 36);
+  for (let i = 0; i < rate * 70; i++) { const s = i / rate, still = (s > 24 && s < 24.3) || (s > 49 && s < 49.3); all.writeInt16LE(still ? 0 : (i % 40 < 20 ? 6000 : -6000), 44 + i * 2); }
+  const cut = t.cutSound(all, 28), long = cut.map((c) => (c.length - 44) / rate / 2);
+  assert.equal(cut.length, 3); assert.ok(long[0] > 24 && long[0] < 24.3); assert.ok(long[0] + long[1] > 49 && long[0] + long[1] < 49.3);
+  assert.ok(Buffer.concat(cut.map((c) => c.subarray(44))).equals(all.subarray(44)));
+  for (const c of cut) assert.equal(c.readUInt32LE(40), c.length - 44);
+  assert.equal(t.cutSound(cut[0], 28).length, 1);
+});
+
 test("models with folders, languages and pictures of their own get what they need", async () => {
   const ids = ["phonon", "supertonic", "whisper-turbo", "flux1-kontext", "sd-turbo", "iris"];
   for (const id of ids) await api("POST", `/api/create/makers/${id}`);

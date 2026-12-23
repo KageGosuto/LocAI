@@ -222,7 +222,7 @@ const parts = (m: Maker) => m.files.flatMap((f) => (!f.role ? [] : f.role === "f
 
 /** The command line for one creation. */
 export function commandFor(m: Maker, prompt: string, x: any, i: { variant: string }, out: string, picture?: string): string[] {
-  if (m.wrap) prompt = m.wrap.join(prompt);
+  if (m.wrap) prompt = prompt.split(/\s*\n\s*/).filter(Boolean).map((l) => m.wrap!.join(l)).join("\n");
   const slow = i.variant === "cpu" ? m.slowRun : "";
   if (m.program === "pictures") {
     const a = [...parts(m), "-p", prompt, "-W", String(x.width), "-H", String(x.height), "-s", String(x.seed), "-o", out, ...fill(m.run, {}), ...fill(slow, {})];
@@ -326,6 +326,27 @@ export function progress(l: string): { at: number; of: number } | null {
   return m && Number(m[2]) > 0 ? { at: Number(m[1]), of: Number(m[2]) } : null;
 }
 
+/** Cuts a recording into pieces of at most `most` seconds, each time at the quietest moment of the last quarter, so words stay whole. */
+export function cutSound(wav: Buffer, most: number): Buffer[] {
+  if (wav.toString("latin1", 36, 40) !== "data") return [wav];
+  const rate = wav.readUInt32LE(24), step = Math.max(1, wav.readUInt16LE(32)), wide = wav.readUInt16LE(34) === 16, room = most * rate * step, tick = Math.max(1, Math.round(rate / 20)) * step, out: Buffer[] = [];
+  for (let at = 44; at < wav.length;) {
+    let end = wav.length;
+    if (end - at > room) {
+      end = at + room;
+      if (wide) for (let t = at + Math.ceil(room * 0.75 / tick) * tick, least = Infinity; t + tick <= at + room; t += tick) {
+        let loud = 0;
+        for (let i = t; i + 1 < t + tick; i += step) loud += Math.abs(wav.readInt16LE(i));
+        if (loud < least) { least = loud; end = t + Math.floor(tick / step / 2) * step; }
+      }
+    }
+    const head = Buffer.from(wav.subarray(0, 44));
+    head.writeUInt32LE(36 + end - at, 4); head.writeUInt32LE(end - at, 40);
+    out.push(Buffer.concat([head, wav.subarray(at, end)])); at = end;
+  }
+  return out;
+}
+
 /** Turns speech into text. The sound is a plain WAV file. It runs on the processor, so it needn't wait for a picture or a video to finish. */
 export async function listen(wav: Buffer, id: string, signal: AbortSignal, language = ""): Promise<{ text: string; model: string }> {
   if (wav.length < 46 || wav.toString("latin1", 0, 4) !== "RIFF" || wav.toString("latin1", 8, 12) !== "WAVE") throw new AppError("That isn't sound LocAI can read.");
@@ -335,15 +356,17 @@ export async function listen(wav: Buffer, id: string, signal: AbortSignal, langu
   if (!ready(m)) throw new AppError(`${m.name} isn't ready yet. Get it on the Create page.`);
   kvSet("usualMakers", { ...kvGet("usualMakers", {}), listen: m.id });
   if (language && m.tongues) kvSet("listenLanguage", { ...kvGet("listenLanguage", {}), [m.id]: tongueOf(m, language)[0] });
-  const p = programInfo(m.program)!, name = newId(), sound = path.join(dir("create", "tmp"), `${name}.wav`), out = path.join(dir("create", "tmp"), `${name}.txt`), words: string[] = [];
-  const seconds = (wav.length - 44) / Math.max(1, wav.readUInt32LE(28));
+  const p = programInfo(m.program)!, name = newId(), sound = path.join(dir("create", "tmp"), `${name}.wav`), out = path.join(dir("create", "tmp"), `${name}.txt`), words: string[] = [], said: string[] = [];
   try {
-    fs.writeFileSync(sound, wav);
-    const a = ["--task", "asr", ...parts(m), "--backend", "cpu", "--audio", sound, "--text-out", out, ...fill(m.run, { tongue: spoken(m) || "", empty: "", ask: "Transcribe the speech." })];
-    // Read in one go, a long recording would need far too much memory.
-    if (seconds > 60) a.push(...fill(m.longRun, {}));
-    await runLines(path.join(p.folder, exe(programs[m.program].exe)), a, { cwd: p.folder, env: libs(p.folder), signal, noInput: true, onLine: (l) => { words.push(l); if (words.length > 80) words.shift(); } });
-    return { text: fs.existsSync(out) ? fs.readFileSync(out, "utf8").trim() : "", model: m.name };
+    for (const piece of m.atMost ? cutSound(wav, m.atMost) : [wav]) {
+      fs.writeFileSync(sound, piece); fs.rmSync(out, { force: true });
+      const a = ["--task", "asr", ...parts(m), "--backend", "cpu", "--audio", sound, "--text-out", out, ...fill(m.run, { tongue: spoken(m) || "", empty: "", ask: "Transcribe the speech." })];
+      // Read in one go, a long recording would need far too much memory.
+      if ((piece.length - 44) / Math.max(1, piece.readUInt32LE(28)) > 60) a.push(...fill(m.longRun, {}));
+      await runLines(path.join(p.folder, exe(programs[m.program].exe)), a, { cwd: p.folder, env: libs(p.folder), signal, noInput: true, onLine: (l) => { words.push(l); if (words.length > 80) words.shift(); } });
+      if (fs.existsSync(out)) said.push(fs.readFileSync(out, "utf8").trim());
+    }
+    return { text: said.filter(Boolean).join(" "), model: m.name };
   } catch (e) {
     if (signal.aborted) throw new AppError("It was stopped.");
     throw new AppError(/memory|alloc/i.test(words.join(" ")) ? "There wasn't enough memory. Close other programs, or try a shorter recording." : `${m.name} stopped before it finished. ${words.filter((l) => /error|fail/i.test(l)).at(-1) || errText(e)}`);

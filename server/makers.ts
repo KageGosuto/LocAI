@@ -15,6 +15,8 @@ export interface Listed {
   run: string;
   /** Added without a graphics card, and for recordings of more than a minute. */
   slowRun?: string; longRun?: string;
+  /** The most seconds of speech it can hear at once. LocAI cuts longer recordings into pieces. */
+  atMost?: number;
   /** Graphics memory for comfortable use, and main memory without a card, in GB. Worked out from the files when left out. */
   vram?: number; ram?: number;
   /** Whether it can start from a picture: change it, or bring it to life. only: it can't do without one. */
@@ -38,7 +40,7 @@ export interface Listed {
   fullSize?: boolean;
   /** The size of the pictures it learned from, when that isn't 1024. */
   side?: number; square?: boolean;
-  /** Text it wants around the description. */
+  /** Text it wants around each line. */
   wrap?: [string, string];
   /** Someone has made something real with it in LocAI. */
   tested?: boolean;
