@@ -19,7 +19,7 @@ export interface ProgramState {
   inside: boolean;
   /** Its window can be shown on its page. The desktop app on Windows does that. */
   embeds: boolean;
-  /** They got it by opening its page, so it goes back when they leave. */
+  /** They only opened its page. A model that needs the program may have it, and it goes back when they leave. */
   lent: boolean;
   /** False when it runs here without a window, so there is nothing to take over. */
   window?: boolean;
@@ -109,6 +109,7 @@ export class Program {
   /** Waits while the person has the program. True when there was something to wait for, so what a model knew may be out of date. */
   async turn(signal: AbortSignal, note?: (s: string) => void, hold?: (on: boolean) => void): Promise<boolean> {
     if (this.state.by === "model") return false;
+    if (this.state.lent) { await this.give(); return true; }
     this.update({ waiting: true });
     hold?.(true);
     note?.(`You have ${this.state.name}. The model continues when you hand it back.`);

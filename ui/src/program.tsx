@@ -20,7 +20,7 @@ function Stream({ src, alt }: { src: string; alt: string }) {
 /** Whether the person can use this program right on its page. Only the desktop app on Windows can do that. */
 export const fits = (s: any) => !!window.desktop?.canFrame && !!s?.embeds && !!s.handle && s.window !== false;
 /** Gives the person the program as soon as they open its page, unless a model has it or they just handed it back. It goes back
- * when they leave. on says whether the part of the page that shows the program is open. */
+ * when they leave or a model needs it, and returns to them after that. on says whether the part of the page that shows the program is open. */
 export function useInside(s: any, on: boolean) {
   const here = on && fits(s), id = s?.id, handed = useRef(false), had = useRef(s?.by), ran = useRef(s?.run);
   useEffect(() => {
@@ -56,7 +56,8 @@ export function ProgramBar({ s, chat, note, took }: { s: any; chat?: string; not
   const answer = (ok: boolean, always = false) => act(() => post(`runs/${s.ask.run}/approve`, { call: s.ask.call, ok, rest: ok ? s.ask.rest : undefined, always }));
   const where = s.chat && s.chat !== chat && s.chatTitle && <>In <button className="link" onClick={() => go("chat", s.chat)}>{s.chatTitle}</button>. </>;
   if (s.ask && chat === undefined) return <div className="control asks" role="alert"><div className="grow"><b>{s.ask.label}?</b><small>{s.ask.text}</small></div><Button busy={busy} onClick={() => answer(false)}>Decline</Button>{s.ask.always && <Button busy={busy} onClick={() => answer(true, true)}>Always allow</Button>}<Button kind="main" busy={busy} onClick={() => answer(true)}>Allow for this answer</Button></div>;
-  if (s.by === "you") return <div className="control you" role="status"><Hand size={16} /><div className="grow"><b>You have {s.name}</b><small>{s.waiting ? "The model is waiting for you. " : ""}{where}{s.lent ? "Your models can use it again when you leave this page." : note}</small></div><Button kind="main" busy={busy} onClick={() => act(() => post(`programs/${s.id}/give`))}>Hand back</Button></div>;
+  if (s.by === "you" && s.lent) return <div className="control quiet" role="status"><small className="grow">When a model needs {s.name}, it takes over here and you get it back after that.</small><Button kind="quiet" busy={busy} onClick={() => act(() => post(`programs/${s.id}/take?inside`))}>Keep models out for now</Button></div>;
+  if (s.by === "you") return <div className="control you" role="status"><Hand size={16} /><div className="grow"><b>You have {s.name}</b><small>{s.waiting ? "The model is waiting for you. " : ""}{where}{note}</small></div><Button kind="main" busy={busy} onClick={() => act(() => post(`programs/${s.id}/give`))}>Hand back</Button></div>;
   return <div className="control model" role="status"><MousePointerClick size={16} /><div className="grow"><b>{s.doing || (s.run ? `A model has ${s.name}` : `Models may use ${s.name}`)}</b><small>{where}{s.window === false ? "" : fits(s) ? "Take over to use it yourself, right here in LocAI." : "Take over to use it yourself, in its own window."}</small></div>{s.run && <Button busy={busy} onClick={() => act(() => call("POST", `runs/${s.run}/stop`, {}))}><Square size={13} />Stop</Button>}<Button kind="main" busy={busy} disabled={!s.running || s.window === false} onClick={() => act(async () => { await post(`programs/${s.id}/take${fits(s) ? "?inside" : ""}`); if (fits(s)) took?.(); })}><Hand size={15} />Take over</Button></div>;
 }
 
