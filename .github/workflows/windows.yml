@@ -26,11 +26,11 @@ jobs:
         with: { path: vendor/downloads, key: "blender-${{ hashFiles('blender/version.json') }}" }
       - run: node scripts/blender.mjs win
       - run: node scripts/godot.mjs
-      - run: npm test
       - run: choco install nsis -y --no-progress
+      - run: npm test
       - run: npm run dist:win
         env: { MAKENSIS: "C:\\Program Files (x86)\\NSIS\\makensis.exe", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
-      - name: Install it, open it and remove it
+      - name: Install it, open it, let it update itself and remove it
         run: node tests/windows-install.mjs
       - uses: actions/upload-artifact@v6
         with: { name: LocAI-windows, path: "release/LocAI-*.*", if-no-files-found: error }
@@ -78,6 +78,8 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
       - uses: actions/download-artifact@v7
         with: { name: LocAI-windows, path: files }
       - uses: actions/download-artifact@v7
@@ -89,5 +91,7 @@ jobs:
           version=$(node -p "require('./package.json').version")
           if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is already published."; exit 0; fi
           node scripts/notes.mjs "$version" > notes.md
+          # LocAI on people's computers and phones reads latest.json to find a new version.
+          node scripts/latest.mjs "$version" files > latest.json && mv latest.json files/
           (cd files && sha256sum * > SHA256SUMS.txt)
           gh release create "v$version" files/* --title "LocAI $version" --notes-file notes.md --target "$GITHUB_SHA"

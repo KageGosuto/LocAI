@@ -49,3 +49,5 @@ export { checkScript, gamePath, godotReady } from "./godot.ts";
 export { godotTools, readSteps, runGame, tidy } from "./godot-tools.ts";
 export { programAccess } from "./access.ts";
 export { farPorts } from "./far.ts";
+export { newer, pace, readLatest } from "./updates.ts";
+export { partsId } from "./parts.ts";

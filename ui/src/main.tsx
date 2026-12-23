@@ -28,6 +28,7 @@ import { PhonePage } from "./phone";
 import { ToolsPage } from "./tools";
 import { SkillsPage } from "./skills";
 import { SettingsPage } from "./settings";
+import { UpdateNews } from "./updates";
 
 const pages: [string, string, any, any][] = [
   ["chat", "Chat", MessageSquare, ChatPage], ["projects", "Projects", FolderOpen, ProjectsPage], ["create", "Create", Palette, CreatePage], ["3d", "3D", Box, ScenesPage], ["blender", "Blender", Cuboid, BlenderPage], ["godot", "Godot", Gamepad2, GodotPage], ["agents", "Agents", Bot, AgentsPage], ["browser", "Browser", Globe, BrowserPage], ["compare", "Compare", Columns2, ComparePage], ["models", "Models", Boxes, ModelsPage],
@@ -86,6 +87,7 @@ function Root() {
       <div className="brand"><img src="/icon.png" alt="" width={26} height={26} />LocAI</div>
       <ul className="pages">{pages.map((p) => (p[0] === tuning[0] ? <li key="tuning"><button type="button" aria-expanded={tune} onClick={() => setTune(!tune)}><GraduationCap size={17} /><span>Fine-tuning</span><ChevronDown size={14} className={tune ? "up" : ""} /></button>{tune && <ul>{pages.filter((x) => tuning.includes(x[0])).map(link)}</ul>}</li> : tuning.includes(p[0]) ? null : link(p)))}</ul>
       {route.page === "chat" ? <ChatList /> : <div className="grow" />}
+      <UpdateNews />
       <Machine status={status} />
     </nav>
     <Guard key={route.page}><Now /></Guard>

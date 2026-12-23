@@ -7,7 +7,7 @@ on:
       ANDROID_KEYSTORE: { required: false }
       ANDROID_KEYSTORE_PASSWORD: { required: false }
   pull_request:
-    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/far.ts", "server/cert.ts", "server/watch.ts", "server/programs.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "package.json", ".github/workflows/android.yml"]
+    paths: ["android/**", "phone/**", "ui/src/**", "server/link.ts", "server/far.ts", "server/cert.ts", "server/watch.ts", "server/programs.ts", "electron/remote.ts", "electron/live*", "tests/phone*", "server/updates.ts", "scripts/latest.mjs", "package.json", ".github/workflows/android.yml"]
 permissions:
   contents: read
 concurrency: { group: "android-${{ github.ref }}", cancel-in-progress: true }
@@ -36,6 +36,8 @@ jobs:
             printf %s "$KEY" | base64 -d > "$RUNNER_TEMP/locai.jks"
             export LOCAI_KEYSTORE="$RUNNER_TEMP/locai.jks" LOCAI_KEYSTORE_PASSWORD="$PASSWORD" LOCAI_KEY_PASSWORD="$PASSWORD" LOCAI_KEY_ALIAS=locai
           fi
+          # A test build with a high number first, for the test in which the app updates itself. Both have the same test key.
+          ./gradlew --no-daemon --console=plain assembleDebug -PlocaiVersion=99.0.0 && cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/newer.apk"
           ./gradlew --no-daemon --console=plain assembleDebug assembleRelease lintRelease
       - name: Name the app by its version
         run: |
@@ -54,7 +56,7 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
-          script: xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs
+          script: NEWER_APP="$RUNNER_TEMP/newer.apk" xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs
       - uses: actions/upload-artifact@v6
         if: always()
         with: { name: android-pictures, path: shots, if-no-files-found: ignore }

@@ -2,7 +2,9 @@
 // and checks the lock. Needs a running emulator and a debug build, whose pages can be driven from here.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { _android } from "playwright-core";
@@ -12,7 +14,7 @@ import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 const adb = (...a) => execFileSync("adb", a, { maxBuffer: 5e7 }), sh = (c) => adb("shell", c).toString(), pkg = "app.locai.phone", out = process.env.SHOTS || "shots";
 fs.mkdirSync(out, { recursive: true });
 const shot = (n) => fs.writeFileSync(path.join(out, `${n}.png`), adb("exec-out", "screencap", "-p"));
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-android-")), step = (t) => console.log(`- ${t}`);
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-android-")), step = (t) => console.log(`- ${t}`), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // This one does use the public relays.
 process.env.LOCAI_RELAY = "";
 let live;
@@ -36,7 +38,14 @@ try {
   const start = () => sh(`am start -W -n ${pkg}/.MainActivity`);
   start();
   const [device] = await _android.devices();
-  const pages = async () => { const v = await device.webView({ pkg }, { timeout: 60000 }), p = await v.page(); p.setDefaultTimeout(45000); return p; };
+  const pages = async () => {
+    // Right after a restart the list can still lead to the page of the app that has ended, so one counts once it stays open.
+    for (let i = 0; i < 12; i++) try {
+      const v = await device.webView({ pkg }, { timeout: 60000 }), p = await Promise.race([v.page(), wait(10000).then(() => null)]);
+      await wait(2000); if (p && !p.isClosed()) { p.setDefaultTimeout(45000); return p; }
+    } catch { await wait(1000); }
+    throw new Error("The app shows no page.");
+  };
   let p = await pages();
   step(`Android ${sh("getprop ro.build.version.release").trim()}, ${await p.evaluate(() => navigator.userAgent.match(/Chrome\/\S+/)[0])}`);
   await p.waitForSelector("text=Scan the code"); shot("1-start");
@@ -84,6 +93,30 @@ try {
   await api("DELETE", `phone/${(await api("GET", "phone")).phones[0].id}`);
   await p.waitForSelector("text=no longer knows this phone", { timeout: 30000 });
   step("a removed phone is locked out"); shot("9-removed");
+
+  // The app updates itself from a made-up release page, which the emulator reaches on its own port.
+  if (process.env.NEWER_APP) {
+    const b = fs.readFileSync(process.env.NEWER_APP), name = "LocAI-99.0.0-android.apk", asked = [];
+    const web = http.createServer((q, r) => { asked.push(q.url); if (q.url === "/latest/download/latest.json") r.end(JSON.stringify({ version: "99.0.0", android: { name, size: b.length, sha256: createHash("sha256").update(b).digest("hex") } })); else if (q.url === `/download/v99.0.0/${name}`) { r.writeHead(200, { "content-length": b.length }); r.end(b); } else { r.writeHead(404); r.end(); } });
+    await new Promise((ok) => web.listen(0, "127.0.0.1", ok)); adb("reverse", "tcp:8791", `tcp:${web.address().port}`);
+    const number = () => sh(`dumpsys package ${pkg}`).match(/versionCode=(\d+)/)?.[1]; assert.notEqual(number(), "99000000");
+    sh(`appops set ${pkg} REQUEST_INSTALL_PACKAGES allow`);
+    // The page of the app that was ended can still be on the list for a moment.
+    sh(`am force-stop ${pkg}`); await until(() => p.isClosed(), "the old page to go"); sh(`am start -W -n ${pkg}/.MainActivity --es updates http://127.0.0.1:8791`);
+    p = await pages(); await p.waitForSelector("text=App version 99.0.0 is out").catch(async (e) => { console.log(`Asked for: ${asked}. The page says: ${await p.textContent("body").catch(String)}`); throw e; }); shot("10-update"); await p.click(".live-now >> text=Update >> nth=-1");
+    // Android may ask. Its button is pressed where it is on the screen.
+    let asks = false;
+    await until(async () => {
+      if (number() === "99000000") return true;
+      if (sh("dumpsys window windows").match(/packageinstaller/i)) try {
+        const x = sh("uiautomator dump /sdcard/w.xml >/dev/null 2>&1; cat /sdcard/w.xml").match(/text="(?:Update|Install|UPDATE|INSTALL)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+        if (x) { if (!asks) shot("11-android-asks"); asks = true; sh(`input tap ${(+x[1] + +x[3]) >> 1} ${(+x[2] + +x[4]) >> 1}`); }
+      } catch { /* The screen was changing. */ }
+      await new Promise((r) => setTimeout(r, 1000));
+    }, `the update, after ${asked}`, 120000);
+    step(`the app updated itself${asks ? " after a yes to Android" : " without a question"}`);
+    await until(() => p.isClosed(), "the old page to go"); start(); p = await pages(); await p.waitForSelector("text=no longer knows this phone", { timeout: 60000 }); step("and kept what it knew"); shot("12-updated"); web.close();
+  }
   console.log("Passed.");
 } catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
 await live?.close(); process.exit();

@@ -20,11 +20,12 @@ import { setPlayer, type Player } from "./godot-tools.ts";
 import { openHands, type Hands } from "./screen-tools.ts";
 import { setPrinter } from "./office.ts";
 import { setSealed, type SafeRunner } from "./sandbox.ts";
+import { closeUpdates, leaving, openUpdates, type Updater } from "./updates.ts";
 import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; player?: Player; tuckAway?: (handle: string) => void; desk?: Desk & { children?(pids: number[]): void } }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; player?: Player; tuckAway?: (handle: string) => void; updater?: Updater; desk?: Desk & { children?(pids: number[]): void } }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
@@ -64,11 +65,15 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
     port = await listen(server, 0, "127.0.0.1");
   }
   openLink({ port, token }, o.screen);
+  openUpdates(o.updater);
   return {
     phones: { on: () => linkState().on, off: cutLink },
     programs: { window: (id: string) => programs().find((p) => p.state.id === id)?.state.handle || "", leave: () => { for (const p of programs()) if (p.state.inside) void p.give().catch(() => {}); } },
     port, url: `http://127.0.0.1:${port}/open?token=${token}`,
+    /** Before LocAI closes for good: puts in an update that is ready. */
+    leaving,
     async close() {
+      closeUpdates();
       closeLink();
       stopAgents();
       stopAllRuns();

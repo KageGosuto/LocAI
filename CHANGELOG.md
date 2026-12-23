@@ -1,6 +1,8 @@
 # Changes
 
-## Next
+## 0.7.0
+
+This is the last version you have to install by hand. From here on LocAI keeps itself up to date. If you have 0.6.0 or older, install this version once by hand, on the computer and on the phone.
 
 - **Many more models on the Create page.** 55 for pictures, 10 for video, 29 for speech, 10 for music, 3 for sound effects and 26 for speech to text, up from ten in all. New ones that nobody has tried in LocAI yet say so. You can search and sort the lists.
 - **A light for every model.** Green means it works well on your PC, yellow that it works slowly or may fail, and red that it is too much. Point at the light, or move to it with the keyboard, to see why.
@@ -9,6 +11,11 @@
 - **A check of your PC comes first.** Everyone goes through it once, also after updating to this version. LocAI checks again when a part of the computer changes, and you can repeat it under **Settings**. Nothing about your computer leaves it.
 - Models that change a picture, speak in a language you choose, or listen for one language now ask for what they need.
 - **Speech to text no longer skips sentences.** In recordings longer than half a minute, Parakeet could leave out whole sentences. Such recordings are now cut at quiet moments, which is also quicker.
+- LocAI updates itself on Windows. It looks for a new version a few times a day, downloads it in the background and puts it in when you quit, or when its window is closed and nothing is running. You can also press **Restart and update**. Chats, models and settings stay as they are.
+- An update is about a fifth of the size of the full setup file, because Blender and Godot stay where they are unless they changed.
+- A failed update leaves the version you had in place.
+- **Settings**, then **Updates**, shows what is new and has a switch to turn this off. A copy from the zip file can't replace itself, so it only tells you about a new version.
+- The Android app tells you about a new version and updates itself with one tap. Android asks for your permission the first time.
 
 ## 0.6.0
 
