@@ -65,6 +65,10 @@ it("the phone says when someone took over at the computer", async () => {
   await p.waitForSelector("text=Someone is using it at the computer");
   await api("POST", "programs/godot/give");
   await p.waitForSelector("text=Open, nobody is working in it");
+  await api("POST", "programs/godot/take?lent=1");
+  await p.waitForSelector("text=Open on the computer");
+  await api("POST", "programs/godot/give");
+  await p.waitForSelector("text=Open, nobody is working in it");
   await api("POST", "godot/close");
   await p.waitForSelector("text=Godot isn't open on the computer"); await shot(p, "watch-closed");
   await p.click('[aria-label="Back to chats"]');

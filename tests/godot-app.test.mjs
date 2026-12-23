@@ -45,13 +45,20 @@ after(async () => { await live?.close(); trap?.close(); if (root) fs.rmSync(root
 const frames = process.platform === "win32";
 const user32 = !skip && frames && createRequire(import.meta.url)(path.resolve(`node_modules/@koromix/koffi-win32-${process.arch}/win32_${process.arch}/koffi.node`)).load("user32.dll");
 const w32 = (name, back, takes) => user32 && user32.func("__stdcall", name, back, takes);
-const rectOf = w32("GetWindowRect", "int", ["int64", "void *"]), longOf = w32("GetWindowLongPtrW", "int64", ["int64", "int"]), cursor = w32("SetCursorPos", "int", ["int", "int"]), mouse = w32("mouse_event", "void", ["uint32", "int", "int", "uint32", "int64"]), keys = w32("keybd_event", "void", ["uint8", "uint8", "uint32", "int64"]), alive = w32("IsWindow", "int", ["int64"]);
+const rectOf = w32("GetWindowRect", "int", ["int64", "void *"]), longOf = w32("GetWindowLongPtrW", "int64", ["int64", "int"]), cursor = w32("SetCursorPos", "int", ["int", "int"]), mouse = w32("mouse_event", "void", ["uint32", "int", "int", "uint32", "int64"]), keys = w32("keybd_event", "void", ["uint8", "uint8", "uint32", "int64"]), alive = w32("IsWindow", "int", ["int64"]), post = w32("PostMessageW", "int", ["int64", "uint32", "int64", "int64"]);
 const press = async (x, y) => { cursor(Math.round(x), Math.round(y)); await sleep(300); mouse(2, 0, 0, 0, 0n); await sleep(80); mouse(4, 0, 0, 0, 0n); await sleep(400); };
 const key = async (k) => { keys(k, 0, 0, 0n); await sleep(80); keys(k, 0, 2, 0n); await sleep(500); };
 const own = (f) => app.evaluate(({ BrowserWindow }, f) => { BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1"))[f](); }, f);
 const rect = (h) => { const b = Buffer.alloc(16); rectOf(BigInt(h), b); const [x, y, r, d] = [0, 4, 8, 12].map((i) => b.readInt32LE(i)); return { x, y, width: r - x, height: d - y }; };
 /** Where the page keeps room for Godot, in pixels of the screen. */
 const room = async () => { const b = await win.locator(".stage.inside").evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); return app.evaluate(({ BrowserWindow, screen }, b) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1")), c = w.getContentBounds(); return screen.dipToScreenRect(w, { x: Math.round(c.x + b.x), y: Math.round(c.y + b.y), width: Math.round(b.width), height: Math.round(b.height) }); }, b); };
+/** The live picture, as a phone gets it, keeps changing while the mouse moves in Godot. */
+const moving = async (stir, what) => {
+  const cookie = (await app.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; "), at = new URL("/api/programs/godot/live", win.url());
+  const stop = new AbortController(), res = await fetch(at, { headers: { cookie }, signal: stop.signal }), seen = new Set(); assert.equal(res.status, 200); let b = Buffer.alloc(0);
+  const reading = (async () => { for await (const c of res.body) { b = Buffer.concat([b, c]); for (;;) { const at = b.indexOf("\r\n\r\n"); if (at < 0) break; const n = Number(b.subarray(0, at).toString().match(/content-length: (\d+)/)[1]); if (b.length < at + 6 + n) break; seen.add(b.subarray(at + 4, at + 4 + n).toString("base64")); b = b.subarray(at + 6 + n); } } })().catch(() => {});
+  try { await until(async () => { for (const x of [30, 85, 140, 190]) { stir(x, 17); await sleep(150); } return seen.size >= 4; }, `new pictures ${what}`, 10000); } finally { stop.abort(); await reading; }
+};
 const near = (a, b) => ["x", "y", "width", "height"].every((k) => Math.abs(a[k] - b[k]) <= 2);
 /** The whole screen, because LocAI's own pictures of its page don't show another program's window. */
 const screenshot = async (name) => { if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, `${name}.jpg`), Buffer.from(await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1280, height: 960 } }))[0].thumbnail.toJPEG(70).toString("base64")), "base64")); };
@@ -84,6 +91,7 @@ it("Godot's own window sits on its page, follows it and steps aside", { frames: 
   await win.locator(".stage.inside").waitFor(); const h = (await godot()).state.handle; assert.ok(h);
   const there = (what) => until(async () => near(rect(h), await room()), what, 8000).catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify([rect(h), await room()])}`); });
   await there("Godot on the page"); await sleep(1500); await screenshot("inside");
+  await moving((x, y) => { const r = rect(h); cursor(r.x + x, r.y + y); }, "while Godot is on the page");
   const main = await app.evaluate(({ BrowserWindow }) => String(BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1")).getNativeWindowHandle().readBigInt64LE(0)));
   assert.equal(String(longOf(BigInt(h), -8)), main, "it belongs to LocAI's window");
   assert.equal(BigInt(longOf(BigInt(h), -20)) & 0x40000n, 0n, "it has no taskbar button"); assert.equal(BigInt(longOf(BigInt(h), -16)) & 0xc00000n, 0n, "it has no title bar");
@@ -91,6 +99,7 @@ it("Godot's own window sits on its page, follows it and steps aside", { frames: 
   await size(30, 20, 980, 700); await there("Godot after LocAI moved and shrank");
   // A menu of LocAI over it.
   await win.getByRole("button", { name: "Export" }).click(); await until(() => rect(h).x < -20000, "Godot to step aside"); await win.locator(".stage.inside img").waitFor();
+  await moving((x, y) => post(BigInt(h), 0x200, 0n, BigInt((y << 16) | x)), "while Godot has stepped aside");
   await win.keyboard.press("Escape"); await there("Godot after the menu");
   // Leaving the page gives it back to the models, and coming back opens it again.
   await win.evaluate(() => { location.hash = "/access"; }); await until(async () => (await godot()).state.by === "model" && rect(h).x < -20000, "Godot to go back to the models"); assert.equal(String(longOf(BigInt(h), -8)), "0");
