@@ -5,6 +5,10 @@
 - Godot opens right on its page in LocAI, not in a window of its own, and you can use it there at once. A model that needs it takes over on the page, and you get it back after that.
 - Godot's own play button plays the game in the Play tab, sealed off from your files and the internet, instead of opening one more window.
 
+## 0.5.1
+
+- Downloads no longer hang when the connection stalls or slows to a crawl, which GitHub's download servers sometimes cause. LocAI notices, connects again and continues where it stopped. This covers the model engine, models, and the programs for the Create page. If the connection keeps stopping, it says so and you can try again.
+
 ## 0.5.0
 
 This version is much larger, because Blender and Godot come with it. The setup file is about 620 MB and LocAI takes about 1.5 GB once installed. Blender's own window, its live picture and Take over have been tested on Linux, but not yet on Windows. If your graphics driver is too old for that window, Blender still works without it.
