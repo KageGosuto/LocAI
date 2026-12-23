@@ -46,7 +46,7 @@ import * as train from "./training.ts";
 export const router = new Router();
 /** Opening another game or closing Godot would pull it out from under a model that is working. */
 /** Nothing on the Blender page may pull the project away from a model or from the person's own window. */
-const free = () => { const s = blender.program.state; if (s.run) throw new AppError("A model is working in Blender. Stop it first."); if (s.running && s.by === "you") throw new AppError("You have Blender open in its own window. Hand it back first."); blender.program.update({ chat: "", model: "" }); };
+const free = () => { const s = blender.program.state; if (s.run) throw new AppError("A model is working in Blender. Stop it first."); if (s.running && s.by === "you" && !s.inside) throw new AppError("You have Blender open in its own window. Hand it back first."); blender.program.update({ chat: "", model: "" }); };
 const notBusy = () => { if (godot.program.state.run) throw new AppError("A model is working in Godot. Stop it first."); };
 
 const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: unknown[]) => {

@@ -928,6 +928,9 @@ def view_picture(w):
     return i
 
 
+first = []
+
+
 def handle(_a):
     """The number that Windows knows this window by."""
     if sys.platform != "win32":
@@ -935,6 +938,9 @@ def handle(_a):
     import ctypes
     from ctypes import wintypes
     found, user = [], ctypes.windll.user32
+    # The person can open more windows. The first one stays the one that LocAI shows.
+    if first and user.IsWindow(ctypes.c_void_p(first[0])):
+        return {"window": first[0]}
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def each(h, _):
@@ -946,6 +952,7 @@ def handle(_a):
             found.append(h)
         return True
     user.EnumWindows(each, 0)
+    first[:] = found[:1]
     return {"window": found[0]} if found else {}
 
 
@@ -958,6 +965,13 @@ def stage(a):
     if not h:
         return {}
     h, front = ctypes.c_void_p(h), bool(a.get("front"))
+    if front and a.get("inside"):
+        # LocAI puts the window on its page and sizes it there.
+        return {"window": h.value}
+    if not front:
+        for w in list(bpy.context.window_manager.windows)[1:]:
+            with bpy.context.temp_override(window=w):
+                bpy.ops.wm.window_close()
     user.GetWindowLongPtrW.restype = ctypes.c_ssize_t
     user.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
     user.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]

@@ -127,11 +127,21 @@ class Session {
 let now: Session | null = null, project = "", turn: Promise<unknown> = Promise.resolve(), timer: NodeJS.Timeout | undefined, idle: NodeJS.Timeout | undefined;
 /** Steps that a model did since the person last had Blender. Only these may be undone by a model. */
 let mine = 0;
+/** When the project's file last changed before the person got Blender. */
+let before = 0;
+const changedAt = () => fs.statSync(fileOf(project), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 /** One thing at a time, in the order it was asked for. */
 const queue = <T,>(f: () => Promise<T>): Promise<T> => { const p = turn.catch(() => {}).then(f); turn = p; return p; };
 
 export const program = new Program("blender", "Blender", {
-  show: (on) => queue(async () => { if (!now) return; if (!on) { await settle(); mine = 0; } else await now.ask("save", { path: fileOf(project) }).catch(() => {}); await now.ask("stage", { front: on }).catch(() => {}); watchPerson(); if (!on) await snap(); }),
+  embeds: true,
+  show: (on, inside) => queue(async () => {
+    if (!now) return;
+    if (on) { await now.ask("save", { path: fileOf(project) }).catch(() => {}); before = changedAt(); }
+    // Somebody who only looked leaves the file and the model's steps as they were.
+    else if (changedAt() !== before || (await now.ask<{ changed: boolean; file: string }>("where").then((w) => w.changed || path.basename(w.file).toLowerCase() !== path.basename(fileOf(project)).toLowerCase(), () => true))) { await settle(); mine = 0; }
+    await now.ask("stage", { front: on, inside }).catch(() => {}); watchPerson(); if (!on) await snap();
+  }),
   watch: (on) => { watchPerson(); if (on) void queue(snap).catch(() => {}); },
 });
 export const openProject = () => (now ? project : null);
