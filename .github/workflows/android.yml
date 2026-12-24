@@ -56,7 +56,7 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
-          script: NEWER_APP="$RUNNER_TEMP/newer.apk" xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs
+          script: HUNT=1 NEWER_APP="$RUNNER_TEMP/newer.apk" xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs
       - uses: actions/upload-artifact@v6
         if: always()
         with: { name: android-pictures, path: shots, if-no-files-found: ignore }

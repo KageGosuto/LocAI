@@ -75,6 +75,29 @@ try {
   await api("POST", "godot/close"); await p.waitForSelector("text=Godot isn't open on the computer"); step("the phone watches Godot live and can't take it over");
   await p.click('[aria-label="Back to chats"]');
 
+  // TEMPORARY: looks for the press of Back that was missed once.
+  if (process.env.HUNT) {
+    const model = path.join(root, "data/models/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"), shown = () => sh("dumpsys input_method").match(/mInputShown=\w+/)?.[0], look = async (n) => { console.log(`LOOK ${n} ${adb("exec-out", "screencap", "-p").length}`); };
+    await p.evaluate(() => { window.heard = []; const at = () => Math.round(performance.now()); const f = window.native.onmessage; window.native.onmessage = (e) => { if (/"back"/.test(String(e.data).slice(0, 80))) window.heard.push(`${at()} back, open: ${document.querySelectorAll("dialog[open]").length}`); return f(e); }; for (const t of ["keydown", "cancel", "close", "focusin", "click"]) document.addEventListener(t, (e) => window.heard.push(`${at()} ${t} ${e.key || ""} ${e.target.tagName} ${e.target.ariaLabel || ""}`), true); });
+    let missed = 0;
+    for (let i = 0; i < 30; i++) {
+      const way = ["as in the failed run", "typing first", "typing, keyboard up"][i % 3];
+      await p.evaluate(() => { window.heard = []; });
+      if (i % 3) { const b = await p.locator(".composer textarea").boundingBox(), k = await p.evaluate(() => devicePixelRatio), top = Number(sh("dumpsys window").match(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] || 0); sh(`input tap ${Math.round((b.x + b.width / 2) * k)} ${Math.round((b.y + b.height / 2) * k) + top}`); if (i % 3 === 2) await until(() => /true/.test(shown() || ""), "the keyboard", 5000).catch(() => {}); }
+      const before = shown();
+      await p.click('[aria-label="Chats"]'); await p.click(".manage a"); await p.click('[role=tab] >> text="Hugging Face"');
+      await p.click("text=See versions"); await p.click("dialog >> text=Download"); await until(() => fs.existsSync(model), "the model", 40000);
+      await p.click("[role=tab] >> text=On this computer"); await p.waitForSelector('[aria-label^="Delete acme"]'); shot("hunt");
+      await p.click('[aria-label^="Delete acme"]'); sh("input keyevent KEYCODE_BACK");
+      const ok = await p.waitForSelector("dialog", { state: "detached", timeout: 5000 }).then(() => true, () => false);
+      if (!ok || i < 3) console.log(`HUNT ${i} ${way}: ${ok ? "closed" : "MISSED"}. Keyboard before ${before}, after ${shown()}. Heard ${JSON.stringify((await p.evaluate(() => window.heard)).slice(-9))}`);
+      if (!ok) { missed++; await look(`missed-${i}`); shot(`missed-${i}`); console.log(sh("logcat -d -t 300 | grep -iE 'back|ime|input|focus|anr' | tail -25")); sh("input keyevent KEYCODE_BACK"); await p.waitForSelector("dialog", { state: "detached", timeout: 5000 }).then(() => console.log("the second press closed it"), () => console.log("the second press didn't either")); if (await p.locator("dialog").count()) await p.click("dialog >> text=Keep it"); }
+      await p.click('[aria-label^="Delete acme"]'); await p.click("dialog >> text=Delete model"); await until(() => !fs.existsSync(model), "the model to go", 40000);
+      await p.click('[aria-label="Back to chats"]'); await p.waitForSelector(".composer textarea");
+    }
+    console.log(`HUNT over, ${missed} of 30 missed`);
+  }
+
   // The computer gets a model and deletes it again, both from the phone.
   await p.click('[aria-label="Chats"]'); await p.click(".manage a"); await p.click('[role=tab] >> text="Hugging Face"');
   await p.click("text=See versions"); await p.click("dialog >> text=Download");
