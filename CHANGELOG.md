@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- Godot stays on its page. After you left the page, it could come up again as a window of its own as soon as Windows gave it the focus. Now it stays out of sight until you come back, the same way Blender does.
+- Reloading a project inside Godot opens it again on the page, and going to Godot's project list closes the game. Both used to start a second Godot beside LocAI.
+
 ## 0.7.0
 
 This is the last version you have to install by hand. From here on LocAI keeps itself up to date. If you have 0.6.0 or older, install this version once by hand, on the computer and on the phone.
