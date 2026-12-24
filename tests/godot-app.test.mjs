@@ -45,13 +45,17 @@ after(async () => { await live?.close(); trap?.close(); if (root) fs.rmSync(root
 const frames = process.platform === "win32";
 const user32 = !skip && frames && createRequire(import.meta.url)(path.resolve(`node_modules/@koromix/koffi-win32-${process.arch}/win32_${process.arch}/koffi.node`)).load("user32.dll");
 const w32 = (name, back, takes) => user32 && user32.func("__stdcall", name, back, takes);
-const rectOf = w32("GetWindowRect", "int", ["int64", "void *"]), longOf = w32("GetWindowLongPtrW", "int64", ["int64", "int"]), cursor = w32("SetCursorPos", "int", ["int", "int"]), mouse = w32("mouse_event", "void", ["uint32", "int", "int", "uint32", "int64"]), keys = w32("keybd_event", "void", ["uint8", "uint8", "uint32", "int64"]), alive = w32("IsWindow", "int", ["int64"]), post = w32("PostMessageW", "int", ["int64", "uint32", "int64", "int64"]);
+const rectOf = w32("GetWindowRect", "int", ["int64", "void *"]), longOf = w32("GetWindowLongPtrW", "int64", ["int64", "int"]), cursor = w32("SetCursorPos", "int", ["int", "int"]), mouse = w32("mouse_event", "void", ["uint32", "int", "int", "uint32", "int64"]), keys = w32("keybd_event", "void", ["uint8", "uint8", "uint32", "int64"]), alive = w32("IsWindow", "int", ["int64"]), post = w32("PostMessageW", "int", ["int64", "uint32", "int64", "int64"]), next = w32("FindWindowExW", "int64", ["int64", "int64", "str16", "str16"]), seenNow = w32("IsWindowVisible", "int", ["int64"]), showAs = w32("ShowWindow", "int", ["int64", "int"]), front = w32("GetForegroundWindow", "int64", []);
 const press = async (x, y) => { cursor(Math.round(x), Math.round(y)); await sleep(300); mouse(2, 0, 0, 0, 0n); await sleep(80); mouse(4, 0, 0, 0, 0n); await sleep(400); };
 const key = async (k) => { keys(k, 0, 0, 0n); await sleep(80); keys(k, 0, 2, 0n); await sleep(500); };
 const own = (f) => app.evaluate(({ BrowserWindow }, f) => { BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1"))[f](); }, f);
 const rect = (h) => { const b = Buffer.alloc(16); rectOf(BigInt(h), b); const [x, y, r, d] = [0, 4, 8, 12].map((i) => b.readInt32LE(i)); return { x, y, width: r - x, height: d - y }; };
-/** Where the page keeps room for Godot, in pixels of the screen. */
-const room = async () => { const b = await win.locator(".stage.inside").evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); return app.evaluate(({ BrowserWindow, screen }, b) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1")), c = w.getContentBounds(); return screen.dipToScreenRect(w, { x: Math.round(c.x + b.x), y: Math.round(c.y + b.y), width: Math.round(b.width), height: Math.round(b.height) }); }, b); };
+/** Windows of one kind, or all of them, that are switched on. */
+const list = (kind) => { const all = []; for (let h = next(0n, 0n, kind, null); BigInt(h) && all.length < 2000; h = next(0n, BigInt(h), kind, null)) if (seenNow(BigInt(h))) all.push(BigInt(h)); return all; };
+/** No window of Godot comes onto the screen for a while. */
+const unseen = async (what, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) { const out = list("Engine").map((h) => rect(h)).filter((r) => r.x > -20000 && r.width > 1); if (out.length) { await sleep(1500); await screenshot("outside"); assert.fail(`${what}: ${JSON.stringify(out)}`); } } };
+/** Where a part of the page is, in pixels of the screen. Without one, where the page keeps room for Godot. */
+const room = async (part = win.locator(".stage.inside")) => { const b = await part.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); return app.evaluate(({ BrowserWindow, screen }, b) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1")), c = w.getContentBounds(); return screen.dipToScreenRect(w, { x: Math.round(c.x + b.x), y: Math.round(c.y + b.y), width: Math.round(b.width), height: Math.round(b.height) }); }, b); };
 /** The live picture, as a phone gets it, keeps changing while the mouse moves in Godot. */
 const moving = async (stir, what) => {
   const cookie = (await app.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; "), at = new URL("/api/programs/godot/live", win.url());
@@ -183,6 +187,32 @@ it("the page makes, plays and exports a game", async () => {
   await until(async () => { const [j] = (await godot()).jobs; if (j && j.status !== "running" && j.status !== "done") throw new Error(`The export ended as ${j.status}. ${j.error}`); return j?.status === "done"; }, "the export", 60000).catch(async (e) => { const [j] = (await godot()).jobs; throw new Error(`${e.message}. ${JSON.stringify(j && await api("GET", `jobs/${j.id}`))}`); });
   console.log(`The export took ${Date.now() - begun} ms.`);
   await win.getByRole("button", { name: "All games" }).click(); await win.getByText("Tide for the web").waitFor(); await shot("games");
+});
+const onPage = async () => {
+  const id = (await godot()).games.find((g) => g.name === "Moss").id; if ((await godot()).open !== id) await api("POST", `godot/games/${id}/open`);
+  await win.evaluate((g) => { location.hash = `/godot/${g}`; }, id); await win.locator(".stage.inside").waitFor(); const h = (await godot()).state.handle;
+  await until(async () => near(rect(h), await room()), "Godot on the page", 8000); await sleep(3500); return h;
+};
+it("Godot stays out of sight when the person leaves its page", { frames: true }, async () => {
+  for (const to of ["Access", "Chat", "Models"]) {
+    const h = await onPage(), r = rect(h); await press(r.x + r.width / 2, r.y + r.height / 2); assert.equal(String(front()), String(h), "Godot has the keys");
+    const b = await room(win.locator("nav, aside").getByRole("link", { name: to, exact: true }).or(win.locator("nav, aside").getByRole("button", { name: to, exact: true })).first()); await press(b.x + b.width / 2, b.y + b.height / 2);
+    await unseen(`after going to ${to}`); assert.equal((await godot()).state.by, "model");
+  }
+});
+it("Godot stays out of sight when LocAI is minimized on another page", { frames: true }, async () => {
+  await onPage(); await win.evaluate(() => { location.hash = "/access"; }); await until(async () => (await godot()).state.by === "model", "Godot to go back to the models"); await sleep(1000);
+  // With nothing else open, Windows looks for another window to give the keys to.
+  const main = await app.evaluate(({ BrowserWindow }) => String(BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readBigInt64LE(0)));
+  for (const w of list(null)) if (String(w) !== main && BigInt.asUintN(64, BigInt(longOf(w, -16))) & 0x20000n && rect(w).x > -20000) showAs(w, 6);
+  await own("focus"); await sleep(500); await own("minimize");
+  try { await unseen("after minimizing LocAI"); } finally { await own("restore"); }
+});
+it("Godot's project list doesn't open beside LocAI", { frames: true }, async () => {
+  const h = await onPage(), r = rect(h); await press(r.x + r.width / 2, r.y + r.height / 2);
+  keys(0x11, 0, 0, 0n); keys(0x10, 0, 0, 0n); await key(0x51); keys(0x10, 0, 2, 0n); keys(0x11, 0, 2, 0n); await sleep(1000); await screenshot("quitting");
+  const gone = () => !alive(BigInt(h)); if (!gone()) await key(13);
+  await until(gone, "Godot to close", 15000); await unseen("after going to the project list", 12000); await screenshot("listed");
 });
 it("closing Godot from the page ends it", async () => { await api("POST", "godot/close"); assert.equal((await godot()).state.running, false); });
 it("closing LocAI's window leaves Godot running", { frames: true }, async () => {
