@@ -80,14 +80,21 @@ try {
   await p.click("text=See versions"); await p.click("dialog >> text=Download");
   const model = path.join(root, "data/models/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"); await until(() => fs.existsSync(model), "the model on the computer", 40000);
   await p.click("[role=tab] >> text=On this computer"); await p.waitForSelector('[aria-label^="Delete acme"]'); shot("5-models");
-  await p.click('[aria-label^="Delete acme"]'); 
-  // Android's own keyboard takes the first press of Back when it is open.
-  const keyboard = () => /mInputShown=true/.test(sh("dumpsys input_method"));
+  // Back closes the question, however soon after it opened. Android's own keyboard would take the first press if it were open.
   await p.evaluate(() => { window.heard = []; window.native.addEventListener?.("message", (e) => window.heard.push(String(e.data).slice(0, 60))); for (const t of ["keydown", "cancel", "close"]) document.addEventListener(t, (e) => window.heard.push(`${t} ${e.key || ""}`), true); });
-  if (keyboard()) { step("the keyboard was open, so Back closes it first"); sh("input keyevent KEYCODE_BACK"); await until(() => !keyboard(), "the keyboard to go"); }
-  sh("input keyevent KEYCODE_BACK");
-  await p.waitForSelector("dialog", { state: "detached", timeout: 15000 }).catch(async (e) => { shot("back-failed"); console.log(`After Back the page heard ${JSON.stringify(await p.evaluate(() => window.heard))}. Keyboard: ${keyboard()}. ${sh("dumpsys window windows").match(/mCurrentFocus.*/)?.[0]}`); throw e; });
-  assert.ok(fs.existsSync(model), "Back keeps the model");
+  let missed = 0;
+  for (let i = 0; i < 12; i++) {
+    await p.evaluate(() => { window.heard = []; }); await p.click('[aria-label^="Delete acme"]'); if (i % 3 === 2) await wait(700);
+    sh("input keyevent KEYCODE_BACK");
+    await p.waitForSelector("dialog", { state: "detached", timeout: 8000 }).catch(async () => {
+      missed++; shot(`back-missed-${i}`);
+      console.log(`Back ${i} was missed. The page heard ${JSON.stringify(await p.evaluate(() => window.heard))}. ${sh("dumpsys input_method").match(/mInputShown=\w+/)?.[0]}. ${sh("dumpsys window windows").match(/mCurrentFocus.*/)?.[0]}`);
+      sh("input keyevent KEYCODE_BACK"); await p.waitForSelector("dialog", { state: "detached", timeout: 8000 }); console.log("The second press closed it.");
+    });
+    assert.ok(await p.isVisible(".phone-models"), `Back ${i} stays on the page`);
+  }
+  assert.equal(missed, 0, "each press of Back closes the question");
+    assert.ok(fs.existsSync(model), "Back keeps the model");
   await p.click('[aria-label^="Delete acme"]'); await p.click("dialog >> text=Delete model"); await until(() => !fs.existsSync(model), "the model to go", 40000);
   step("the phone puts a model on the computer and deletes it"); await p.click('[aria-label="Back to chats"]');
 
