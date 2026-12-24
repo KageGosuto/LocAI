@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.8.0
 
 - **The best chat models for your PC.** A new tab on the Models page, **Best for this PC**, lists the strongest open models your computer can run, best first, with the speed to expect, a green, yellow or red light and what each license means. The free, open source engine Magnitude ranks and runs them. It can spread a large model over the graphics card, the memory and the disk.
 - **It is part of the first setup.** After the check of your PC, LocAI shows the chat models that fit it, and you can get one right there or skip it. Magnitude is a download of about 360 MB.
