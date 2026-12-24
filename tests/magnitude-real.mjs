@@ -32,7 +32,10 @@ try {
   log("RUNNING", mine());
   let quiet = 0;
   const raw = async () => { for (const a of [["recommend", "--limit", "40"], ["list", "--all"]]) { const j = await t.askMagnitude(...a).catch((e) => ({ error: e.message })); log("RAW", a[0], JSON.stringify({ ...j, models: j.models?.length }).slice(0, 3000)); for (const m of (j.models || []).slice(0, 40)) log("  ", JSON.stringify([m.modelId || m.model?.modelId, m.storageBytes, m.acquisitionState?._tag, m.servingState]).slice(0, 700)); if (j.models?.[0]) log("FIRST", JSON.stringify(j.models[0]).slice(0, 6000)); } };
-  const list = await until(async () => { const m = await api("POST", "magnitude/look"), x = `${m.preparing} ${m.models.length} ${m.problem}`; if (x !== last) log("LIST", (last = x)); await wait(3000); if (!m.preparing && !m.models.length && ++quiet === 8) { await raw(); throw new Error("Nothing on the list"); } return m.models.length && !m.preparing && m; }, 12, "the list");
+  let list = await until(async () => { const m = await api("POST", "magnitude/look"), x = `${m.preparing} ${m.models.length} ${m.problem}`; if (x !== last) log("LIST", (last = x)); await wait(3000); if (!m.preparing && !m.models.length && ++quiet === 8) { await raw(); throw new Error("Nothing on the list"); } return m.models.length && !m.preparing && m; }, 12, "the list");
+  // The first models are listed while Magnitude is still working on the others.
+  let count = 0, since = Date.now();
+  await until(async () => { list = await api("GET", "magnitude"); if (list.models.length !== count) { log("GROWS", (count = list.models.length)); since = Date.now(); } return Date.now() - since > 100000; }, 12, "the whole list");
   for (const m of list.models) log("MODEL", JSON.stringify(m));
   assert.ok(list.models.every((m) => m.name && m.size > 0 && m.context > 0 && m.terms.title && m.suits.text));
   const pick = [...list.models].sort((a, b) => a.size - b.size)[0]; log("PICK", pick.id);

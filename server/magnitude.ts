@@ -211,7 +211,7 @@ function watch() {
   clearTimeout(timer);
   timer = setTimeout(async () => {
     if (!service) return;
-    if (going()) { used = Date.now(); await read(); } else if (holdsBest()) used = Date.now(); else if (Date.now() - used > 10 * 60000) return void stopMagnitude();
+    if (going()) { used = Date.now(); await read(); } else if (holdsBest()) used = Date.now(); else if (Date.now() - changed < 10 * 60000) await read(); else if (Date.now() - used > 10 * 60000) return void stopMagnitude();
     if (service) watch();
   }, !going() ? 30000 : Date.now() - changed < 60000 && !preparing ? 4000 : 2000);
   timer.unref();
