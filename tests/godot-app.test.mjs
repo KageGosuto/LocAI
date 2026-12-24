@@ -45,7 +45,7 @@ after(async () => { await live?.close(); trap?.close(); if (root) fs.rmSync(root
 const frames = process.platform === "win32";
 const user32 = !skip && frames && createRequire(import.meta.url)(path.resolve(`node_modules/@koromix/koffi-win32-${process.arch}/win32_${process.arch}/koffi.node`)).load("user32.dll");
 const w32 = (name, back, takes) => user32 && user32.func("__stdcall", name, back, takes);
-const rectOf = w32("GetWindowRect", "int", ["int64", "void *"]), longOf = w32("GetWindowLongPtrW", "int64", ["int64", "int"]), cursor = w32("SetCursorPos", "int", ["int", "int"]), mouse = w32("mouse_event", "void", ["uint32", "int", "int", "uint32", "int64"]), keys = w32("keybd_event", "void", ["uint8", "uint8", "uint32", "int64"]), alive = w32("IsWindow", "int", ["int64"]), post = w32("PostMessageW", "int", ["int64", "uint32", "int64", "int64"]), next = w32("FindWindowExW", "int64", ["int64", "int64", "str16", "str16"]), seenNow = w32("IsWindowVisible", "int", ["int64"]), showAs = w32("ShowWindow", "int", ["int64", "int"]), front = w32("GetForegroundWindow", "int64", []);
+const rectOf = w32("GetWindowRect", "int", ["int64", "void *"]), longOf = w32("GetWindowLongPtrW", "int64", ["int64", "int"]), cursor = w32("SetCursorPos", "int", ["int", "int"]), mouse = w32("mouse_event", "void", ["uint32", "int", "int", "uint32", "int64"]), keys = w32("keybd_event", "void", ["uint8", "uint8", "uint32", "int64"]), alive = w32("IsWindow", "int", ["int64"]), post = w32("PostMessageW", "int", ["int64", "uint32", "int64", "int64"]), next = w32("FindWindowExW", "int64", ["int64", "int64", "str16", "str16"]), seenNow = w32("IsWindowVisible", "int", ["int64"]), showAs = w32("ShowWindow", "int", ["int64", "int"]), front = w32("GetForegroundWindow", "int64", []), focus = w32("SetForegroundWindow", "int", ["int64"]);
 const press = async (x, y) => { cursor(Math.round(x), Math.round(y)); await sleep(300); mouse(2, 0, 0, 0, 0n); await sleep(80); mouse(4, 0, 0, 0, 0n); await sleep(400); };
 const key = async (k) => { keys(k, 0, 0, 0n); await sleep(80); keys(k, 0, 2, 0n); await sleep(500); };
 const own = (f) => app.evaluate(({ BrowserWindow }, f) => { BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("127.0.0.1"))[f](); }, f);
@@ -207,6 +207,12 @@ it("Godot stays out of sight when LocAI is minimized on another page", { frames:
   for (const w of list(null)) if (String(w) !== main && BigInt.asUintN(64, BigInt(longOf(w, -16))) & 0x20000n && rect(w).x > -20000) showAs(w, 6);
   await own("focus"); await sleep(500); await own("minimize");
   try { await unseen("after minimizing LocAI"); } finally { await own("restore"); }
+});
+it("Godot stays out of sight when Windows gives it the keys", { frames: true }, async () => {
+  const h = await onPage(); await win.evaluate(() => { location.hash = "/access"; }); await until(async () => (await godot()).state.by === "model", "Godot to go back to the models"); await sleep(1000);
+  // Windows only lets a program choose the window in front right after a key.
+  keys(0x12, 0, 0, 0n); focus(BigInt(h)); keys(0x12, 0, 2, 0n); await sleep(300); assert.equal(String(front()), String(h), "Godot has the keys");
+  await unseen("after Godot got the keys"); assert.equal((await godot()).state.by, "model"); await own("focus");
 });
 it("Godot's project list doesn't open beside LocAI", { frames: true }, async () => {
   const h = await onPage(), r = rect(h); await press(r.x + r.width / 2, r.y + r.height / 2);

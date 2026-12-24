@@ -45,6 +45,23 @@ class Heard extends Logger:
 		return l
 
 
+## Reloading the project, or going to the list of projects, would start one more Godot that LocAI knows nothing about. Godot
+## decides that after this add-on has ended, so this waits for the very end. LocAI opens the project again itself.
+class Last extends Node:
+	var line: StreamPeerTCP
+
+	func _exit_tree() -> void:
+		if OS.is_restart_on_exit_set():
+			var again := not OS.get_restart_on_exit_arguments().has("--project-manager")
+			OS.set_restart_on_exit(false)
+			if again and line.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+				var body := JSON.stringify({"again": true}).to_utf8_buffer()
+				var head := PackedByteArray([0, 0, 0, 0, 0])
+				head.encode_u32(0, body.size() + 1)
+				line.put_data(head + body)
+		line.disconnect_from_host()
+
+
 func _enter_tree() -> void:
 	var address := OS.get_environment("LOCAI_GODOT_PORT")
 	key = OS.get_environment("LOCAI_GODOT_KEY")
@@ -57,6 +74,9 @@ func _enter_tree() -> void:
 	OS.add_logger(heard)
 	line = StreamPeerTCP.new()
 	line.connect_to_host("127.0.0.1", address.to_int())
+	var last := Last.new()
+	last.line = line
+	get_tree().root.add_child.call_deferred(last, false, Node.INTERNAL_MODE_BACK)
 	RenderingServer.frame_post_draw.connect(_drawn)
 	set_process(true)
 
@@ -64,7 +84,6 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	if heard: OS.remove_logger(heard)
 	if RenderingServer.frame_post_draw.is_connected(_drawn): RenderingServer.frame_post_draw.disconnect(_drawn)
-	if line: line.disconnect_from_host()
 
 
 func _notification(what: int) -> void:
@@ -201,6 +220,7 @@ func _show(on: bool, there: bool) -> Dictionary:
 		var root := EditorInterface.get_edited_scene_root()
 		if root and not viewed: viewed = true; EditorInterface.set_main_screen_editor("3D" if root is Node3D else "2D")
 	elif was:
+		if w.mode != Window.MODE_WINDOWED: w.mode = Window.MODE_WINDOWED
 		w.position = AWAY
 		w.size = Vector2i(1500, 900)
 		_fit()

@@ -6,7 +6,7 @@ import path from "node:path";
 
 interface Box { x: number; y: number; width: number; height: number }
 interface Native { get(h: bigint, i: number): bigint | number; set(h: bigint, i: number, v: bigint): unknown; pos(h: bigint, after: bigint, x: number, y: number, w: number, hh: number, how: number): number; show(h: bigint, how: number): number; there(h: bigint): number; thread(h: bigint, pid: null): number; attach(a: number, b: number, on: number): number }
-const OWNER = -8, LOOK = -20, STYLE = -16, FRAME = 0xcf0000n, POPUP = 0x80000000n, IN_TASKBAR = 0x40000n, TOOL = 0x80n;
+const OWNER = -8, LOOK = -20, STYLE = -16, FRAME = 0xcf0000n, POPUP = 0x80000000n, IN_TASKBAR = 0x40000n, TOOL = 0x80n, PASSIVE = 0x08000000n;
 // Asks without waiting, because a program that is busy would hold up LocAI.
 const QUIET = 0x0010 | 0x4000, AWAY = -24000;
 
@@ -30,12 +30,14 @@ function bare(w: Native, h: bigint) {
   const s = BigInt.asUintN(64, BigInt(w.get(h, STYLE)));
   if (s & FRAME) { w.set(h, STYLE, BigInt.asIntN(64, (s & ~FRAME) | POPUP)); w.pos(h, 0n, 0, 0, 0, 0, QUIET | 0x20 | 1 | 2 | 4); }
 }
-/** Takes a program's window out of the taskbar while it works out of sight. */
-export function tuckAway(id: string) {
+/** Takes a program's window out of the taskbar while it works out of sight. Windows also doesn't give it the keys by itself then,
+ * as it would when LocAI is minimized or closed. */
+export function tuckAway(id: string, onPage = false) {
   const w = windows(), h = BigInt(id || 0);
   if (!w || !h || !w.there(h)) return;
-  const look = BigInt(w.get(h, LOOK)), want = (look & ~IN_TASKBAR) | TOOL;
+  const look = BigInt(w.get(h, LOOK)), rest = look & ~IN_TASKBAR & ~PASSIVE, want = rest | TOOL | (onPage ? 0n : PASSIVE);
   if (look === want) return;
+  if ((look & ~PASSIVE) === (rest | TOOL)) return void w.set(h, LOOK, want);
   // The taskbar only notices while a window is hidden.
   w.show(h, 0); w.set(h, LOOK, want); w.show(h, 8);
 }
@@ -58,6 +60,7 @@ export function createFrame(window: () => BrowserWindow | null) {
     held = 0n; box = null;
     if (!w || !h || !w.there(h)) return;
     w.set(h, OWNER, 0n);
+    tuckAway(String(h));
     w.pos(h, 1n, AWAY, AWAY, 0, 0, QUIET | 1);
   }
   /** Puts the window over a box on the page. With covered, something of the page lies there now, so it steps aside. */
@@ -70,7 +73,7 @@ export function createFrame(window: () => BrowserWindow | null) {
     box = r; away = covered;
     if (!held) {
       held = h;
-      tuckAway(id); bare(w, h);
+      tuckAway(id, true); bare(w, h);
       const mine = win.getNativeWindowHandle().readBigInt64LE(0);
       w.set(h, OWNER, mine);
       // Windows ties the two programs' input together here. Then a busy Godot would make LocAI stutter.

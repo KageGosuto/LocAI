@@ -5,11 +5,14 @@ permissions: { contents: read }
 jobs:
   page:
     runs-on: windows-latest
+    strategy: { fail-fast: false, matrix: { code: [new, old] } }
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm }
+      - if: matrix.code == 'old'
+        run: git fetch origin main; git checkout FETCH_HEAD -- electron server godot ui
       - run: npm ci
       - run: npm run build
       - run: npx install-electron
