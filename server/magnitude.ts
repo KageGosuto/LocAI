@@ -119,7 +119,7 @@ export async function stopMagnitude() {
 }
 
 /** Runs one of Magnitude's own commands and reads its answer. */
-async function ask<T = any>(...args: string[]): Promise<T> {
+export async function ask<T = any>(...args: string[]): Promise<T> {
   const s = await running();
   return new Promise((ok, bad) => execFile(path.join(magnitudeInfo()!.folder, exe("magnitude")), ["models", ...args, "--json"], { env: s.env, windowsHide: true, maxBuffer: 64e6, timeout: 120000 }, (e, out, err) => {
     if (!e) try { return ok(JSON.parse(out)); } catch { return bad(new AppError("Magnitude gave an answer that LocAI can't read. Update Magnitude in Settings.")); }
