@@ -128,7 +128,7 @@ export async function addToGame(id: string, name: string, data: Buffer) {
 }
 
 // ---- The editor
-interface Now { game: Game; child: ChildProcess; line: net.Socket | null; up: boolean; tail: string[]; asked: Map<number, { ok(v: any): void; no(e: Error): void }>; closing: boolean }
+interface Now { game: Game; child: ChildProcess; line: net.Socket | null; up: boolean; tail: string[]; asked: Map<number, { ok(v: any): void; no(e: Error): void }>; closing: boolean; /** The person reloaded the project inside Godot. */ again: boolean }
 let now: Now | null = null, starting: Promise<void> | null = null, count = 0;
 export const program = new Program("godot", "Godot", {
   embeds: true,
@@ -175,7 +175,7 @@ async function launch(g: Game) {
   await new Promise<void>((ok, no) => { door.once("error", no); door.listen(0, "127.0.0.1", ok); });
   const env = { ...process.env, ...own(), LOCAI_GODOT_KEY: key, LOCAI_GODOT_PORT: String((door.address() as net.AddressInfo).port) };
   const child = track(spawn(exe, ["--editor", "--path", g.folder, ...(blind() ? ["--headless"] : ["--single-window", "--windowed", "--resolution", "1500x900", "--position", "-24000,-24000"])], { env, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] }));
-  const me: Now = (now = { game: g, child, line: null, up: false, tail: [], asked: new Map(), closing: false });
+  const me: Now = (now = { game: g, child, line: null, up: false, tail: [], asked: new Map(), closing: false, again: false });
   for (const s of [child.stdout!, child.stderr!]) s.on("data", (d) => { me.tail.push(...String(d).split(/\r?\n/).filter((l) => l.trim())); me.tail.splice(0, me.tail.length - 60); });
   try {
     await new Promise<void>((ok, no) => {
@@ -193,7 +193,9 @@ async function launch(g: Game) {
           if (m.window) { program.update({ handle: String(m.window) }); tuck?.(String(m.window)); }
           return ok();
         }
-        if (m.touched) void program.take().catch(() => {});
+        if (m.again) me.again = true;
+        // Where Godot belongs on its page, it never comes up by itself.
+        if (m.touched && !tuck) void program.take().catch(() => {});
         if (m.play) { plays++; announce("godot"); }
         const f = me.asked.get(m.id);
         if (f) { me.asked.delete(m.id); m.result?.error ? f.no(new AppError(m.result.error)) : f.ok(m.result); }
@@ -211,6 +213,7 @@ async function launch(g: Game) {
     if (now !== me) return;
     now = null;
     program.ended(why);
+    if (me.again && !me.closing) void startGodot(me.game.id).catch(() => {});
   });
   program.update({ running: true, starting: false, doing: "" });
   if (program.watched) await ask({ do: "watch", on: true });

@@ -129,7 +129,7 @@ else {
         dataDir: dataDir(),
         browser: browser.driver,
         screen: createRemote(trayMenu),
-        tuckAway,
+        tuckAway: canFrame() ? tuckAway : undefined,
         hands: createHands(() => win, dataDir),
         cipher: locked ? { encrypt: (t: string) => safeStorage.encryptString(t).toString("base64"), decrypt: (t: string) => safeStorage.decryptString(Buffer.from(t, "base64")) } : undefined,
       });
