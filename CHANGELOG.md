@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.9.0
 
 - **Get and delete models from the phone.** The Android app has a Models page in its menu. It shows the models on your computer and the free disk space there, and puts new ones on the computer from Best for this PC, Hugging Face, GitHub, Ollama or a link. The models for pictures, video, speech, music and sound are there too. You can pause a download, and it goes on when you close the app.
 - A phone can only delete models that LocAI downloaded. Models from Ollama, LM Studio or your own folders stay as they are.

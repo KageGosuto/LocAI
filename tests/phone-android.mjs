@@ -37,13 +37,9 @@ try {
   const code = `LOCAI1.${Buffer.from(JSON.stringify({ ...j, a: ["10.99.99.99"] })).toString("base64url")}`;
 
   adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
-  if (process.env.HUNT) {
-    // TEMPORARY: the home screen hangs on purpose, once with and once without the setting that keeps Android from asking about it.
-    const quiet = process.env.HUNT % 2 === 1; if (quiet) sh("settings put global hide_error_dialogs 1");
-    adb("root"); await wait(3000); adb("wait-for-device"); sh("input keyevent KEYCODE_HOME"); await wait(3000);
-    const id = sh("pidof com.google.android.apps.nexuslauncher").trim(); sh(`kill -STOP ${id}`); sh("input keyevent --async KEYCODE_DPAD_DOWN"); sh("input keyevent --async KEYCODE_DPAD_DOWN"); await wait(12000);
-    console.log(`HUNT ${quiet ? "with" : "without"} the setting, home screen hung. ${sh("dumpsys window | grep mCurrentFocus").trim()}\n${sh("logcat -b events -d").split("\n").filter((l) => /am_anr/.test(l)).join("\n").slice(0, 600)}`);
-  }
+  // On a phone that was just set up, Android's home screen can freeze. Android then asks about it on top of this app, and the
+  // question takes every key that is pressed. The app's own freezes are looked for at the end.
+  sh("settings put global hide_error_dialogs 1");
   const start = () => sh(`am start -W -n ${pkg}/.MainActivity`);
   start();
   const [device] = await _android.devices();
@@ -81,27 +77,6 @@ try {
   await until(async () => !(await api("GET", "godot")).state.run, "the model to finish in Godot", 60000);
   await api("POST", "godot/close"); await p.waitForSelector("text=Godot isn't open on the computer"); step("the phone watches Godot live and can't take it over");
   await p.click('[aria-label="Back to chats"]');
-
-  // TEMPORARY: looks for the press of Back that was missed once.
-  if (process.env.HUNT) {
-    // Exactly the steps of the run that failed, each time on a phone that has just been started for the first time.
-    await p.click('[aria-label="Chats"]'); await p.click(".manage a"); await p.click('[role=tab] >> text="Hugging Face"');
-    await p.click("text=See versions"); await p.click("dialog >> text=Download");
-    const model = path.join(root, "data/models/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"); await until(() => fs.existsSync(model), "the model on the computer", 40000);
-    await p.click("[role=tab] >> text=On this computer"); await p.waitForSelector('[aria-label^="Delete acme"]'); shot("5-models");
-    await p.click('[aria-label^="Delete acme"]'); sh("input keyevent KEYCODE_BACK");
-    const ok = await p.waitForSelector("dialog", { state: "detached", timeout: 5000 }).then(() => true, () => false);
-    const see = (c) => { try { return sh(c).trim(); } catch (e) { return String(e.message); } };
-    console.log(`HUNT ${ok ? "closed" : "MISSED"}\n${see("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'")}\n${see("dumpsys input_method | grep -E 'mInputShown|mImeWindowVis'")}`);
-    console.log(`HUNT all that didn't respond since the start:\n${see("logcat -b all -d | grep -E 'ANR in|am_anr|Application is not responding|isn.t responding|no focused window|Dropp(ed|ing)' | cut -c1-260 | tail -40")}`);
-    if (!ok) {
-      shot("missed"); const png = fs.readFileSync(path.join(out, "missed.png")).toString("base64");
-      console.log(`LOOK missed ${await app.evaluate(({ nativeImage }, b) => nativeImage.createFromBuffer(Buffer.from(b, "base64")).resize({ width: 320 }).toJPEG(60).toString("base64"), png)}`);
-      console.log(see("logcat -b all -d -t 1500 | grep -vE 'avc:' | grep -iE 'back|input|focus|anr|dialog|window' | cut -c1-260 | tail -60"));
-      sh("input keyevent KEYCODE_BACK"); console.log(`HUNT second press ${await p.waitForSelector("dialog", { state: "detached", timeout: 5000 }).then(() => "closed it", () => "didn't either")}`);
-    }
-    throw new Error("HUNT is over");
-  }
 
   // The computer gets a model and deletes it again, both from the phone.
   await p.click('[aria-label="Chats"]'); await p.click(".manage a"); await p.click('[role=tab] >> text="Hugging Face"');
@@ -170,6 +145,7 @@ try {
     step(`the app updated itself${asks ? " after a yes to Android" : " without a question"}`);
     await until(() => p.isClosed(), "the old page to go"); start(); p = await pages(); await p.waitForSelector("text=no longer knows this phone", { timeout: 60000 }); step("and kept what it knew"); shot("12-updated"); web.close();
   }
+  assert.deepEqual(sh("logcat -b events -d").split("\n").filter((l) => /am_(anr|crash)/.test(l) && l.includes(pkg)), [], "the app never froze or crashed");
   console.log("Passed.");
 } catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
 await live?.close(); process.exit();

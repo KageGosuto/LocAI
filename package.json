@@ -1,7 +1,7 @@
 {
   "name": "locai",
   "productName": "LocAI",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Run, compare and fine-tune language models, and make pictures, video and sound, on your own computer",
   "author": "Shaun Rustage",
   "private": true,
