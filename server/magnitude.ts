@@ -144,7 +144,9 @@ export function lightOf(fit: any): Suits & { speed: number } {
   if (fit?._tag !== "Fits") return { level: "poor", word: "Too large", text: "It doesn't fit in the memory of this computer.", speed: 0 };
   const p = fit.residency?.performance ?? fit.performance, at = Math.min(50000, fit.served?.contextLength || 50000), place = fit.placement || {};
   const speed = p?._tag === "Estimated" ? p.samples.reduce((a: any, b: any) => (Math.abs(b.contextTokens - at) < Math.abs(a.contextTokens - at) ? b : a)).estimatedTokensPerSecond : 0;
-  const where = [place.deviceBytes && `${gb(place.deviceBytes)} on the graphics card`, place.hostBytes && `${gb(place.hostBytes)} in main memory`, place.diskBytes && `${gb(place.diskBytes)} read from the disk as needed`].filter(Boolean).join(", ");
+  // Without a graphics card the processor counts as the device, and a Mac has one memory for both.
+  const main = fit.memory?.requiredSystemMemoryBytes >= (place.deviceBytes || 0) + (place.hostBytes || 0) ? (place.deviceBytes || 0) + (place.hostBytes || 0) : place.hostBytes, card = main === place.hostBytes ? place.deviceBytes : 0;
+  const where = [card && `${gb(card)} on the graphics card`, main && `${gb(main)} in main memory`, place.diskBytes && `${gb(place.diskBytes)} read from the disk as needed`].filter(Boolean).join(", ");
   const uses = where ? ` It takes ${where}.` : "", words = `about ${speed < 10 ? speed.toFixed(1) : Math.round(speed)} tokens a second in a long chat`;
   if (!speed) return { level: "fair", word: "Fits", text: `It fits on this computer. How fast it will be isn't known${p?._tag === "Pending" ? " yet, because Magnitude is still measuring" : ""}.${uses}`, speed };
   if (speed < 1) return { level: "poor", word: "Too slow", text: `It fits, but Magnitude expects less than one word a second on this computer.${uses}`, speed };
@@ -170,7 +172,7 @@ export function readBest(m: any): Best {
 }
 
 // The list as last read. The page shows this at once while a fresh one is on its way.
-let order: string[] = [], all: Best[] = [], counted = false, preparing = "", reading: Promise<void> | null = null;
+let order: string[] = [], all: Best[] = [], counted = false, changed = 0, empty = 0, preparing = "", reading: Promise<void> | null = null;
 const read = () => (reading ??= (async () => {
   try {
     // The commands start a program each, so they run side by side.
@@ -178,7 +180,13 @@ const read = () => (reading ??= (async () => {
     const work = list.preparation?.measurement;
     preparing = best.initializing || list.initializing ? "Magnitude is getting its list of models" : work && !["Measured", "Failed"].includes(work._tag) ? "Magnitude is measuring how fast this computer is" : list.preparation?.assessment?.complete === false ? "Magnitude is working out what fits" : "";
     if (!best.initializing && !list.initializing) counted = true;
-    if (!best.initializing) order = best.models.map((x: any) => x.model.modelId);
+    if (!best.initializing) {
+      const now = best.models.map((x: any) => x.model.modelId);
+      if (now.join() !== order.join()) changed = Date.now();
+      order = now;
+    }
+    // Its estimates come in some time after everything was measured, and it doesn't say when the last one is there.
+    if (!preparing && !order.length) { preparing = Date.now() - (empty ||= Date.now()) < 5 * 60000 ? "Magnitude is working out what fits" : ""; } else if (order.length) empty = 0;
     if (!best.initializing && !list.initializing) {
       // "list" only has what is on this computer or on its way, and "recommend" doesn't say what is.
       const here = list.models.map(readBest), has = new Set(here.map((m: Best) => m.id));
@@ -197,7 +205,7 @@ function keep(models: any[]) {
 
 // While something is going on the list is read again and again. A Magnitude that nobody uses is closed.
 let timer: NodeJS.Timeout | undefined;
-const going = () => !!preparing || all.some((m) => m.state === "getting" || m.state === "preparing");
+const going = () => !!preparing || Date.now() - changed < 60000 || all.some((m) => m.state === "getting" || m.state === "preparing");
 export const gettingBest = () => all.some((m) => m.state === "getting");
 function watch() {
   clearTimeout(timer);
@@ -205,7 +213,7 @@ function watch() {
     if (!service) return;
     if (going()) { used = Date.now(); await read(); } else if (holdsBest()) used = Date.now(); else if (Date.now() - used > 10 * 60000) return void stopMagnitude();
     if (service) watch();
-  }, going() ? 2000 : 30000);
+  }, !going() ? 30000 : Date.now() - changed < 60000 && !preparing ? 4000 : 2000);
   timer.unref();
 }
 

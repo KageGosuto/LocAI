@@ -2,8 +2,7 @@
 name: Magnitude
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/project-thread-l8lf43"]
+  pull_request:
     paths: ["server/magnitude.ts", "server/contain.ts", "tests/magnitude-real.mjs", ".github/workflows/magnitude.yml"]
 permissions:
   contents: read
