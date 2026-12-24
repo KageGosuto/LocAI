@@ -177,7 +177,7 @@ router
   .on("POST /api/phone/pair", () => link.startPairing())
   .on("DELETE /api/phone/pair", () => link.cancelPairing())
   .on("POST /api/phone/answer", async (c) => { const b = await c.json(); link.answerPairing(!!b.ok, !!b.screen, String(b.code)); })
-  .on("PATCH /api/phone/:id", async (c) => { const b = await c.json(); link.setPhone(c.params.id, { screen: b.screen === undefined ? undefined : !!b.screen, name: b.name }); })
+  .on("PATCH /api/phone/:id", async (c) => { const b = await c.json(); link.setPhone(c.params.id, { screen: b.screen === undefined ? undefined : !!b.screen, models: b.models === undefined ? undefined : !!b.models, name: b.name }); })
   .on("DELETE /api/phone/:id", (c) => link.removePhone(c.params.id))
   // Access and tools
   .on("GET /api/access/log", (c) => accessLog(c.query.get("agent")))

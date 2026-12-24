@@ -1,7 +1,7 @@
 import { Download, FolderOpen, Pause, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { call, count, del, patch, post, size, useData } from "./api";
-import { BestModels } from "./best";
+import { call, count, del, onPhone, patch, post, size, useData } from "./api";
+import { BestModels, EngineSetup } from "./best";
 import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, Page, Problem, Tabs, toast, useAction, useApp } from "./ui";
 
 export const fits: Record<string, [string, string]> = { gpu: ["Fits your graphics card", "good"], split: ["Shared with main memory, slower", "fair"], cpu: ["Runs on the processor", "fair"], "too-big": ["Too large for this computer", "poor"] };
@@ -62,8 +62,8 @@ function LinkOrFile({ found, added }: { found: (site: string, repo: string) => v
   const add = (path: string) => act(async () => { const r = await post("models/file", { path }); toast(`Added ${r.name || "the model"}`); setFile(""); added(); });
   return <>
     <section className="card"><h2>Download from a link</h2><form onSubmit={(e) => { e.preventDefault(); void link(); }}><Field label="Address" help="A link to a .gguf file, or a model's page on Hugging Face, GitHub or Ollama."><div className="row filters"><input value={url} placeholder="https://" onChange={(e) => setUrl(e.target.value)} /><Button kind="main" type="submit" busy={busy} disabled={!url.trim()}>Get model</Button></div></Field></form></section>
-    <section className="card"><h2>Use a file on this computer</h2><p className="help">The file stays where it is. For a whole folder of models, add it in Settings.</p>
-      {window.desktop ? <Button busy={busy} onClick={async () => { const f = await window.desktop!.pickModel(); if (f) void add(f); }}>Choose a file</Button> : <form className="row filters" onSubmit={(e) => { e.preventDefault(); void add(file); }}><input aria-label="File path" placeholder="Full path to a .gguf file" value={file} onChange={(e) => setFile(e.target.value)} /><Button type="submit" busy={busy}>Add file</Button></form>}</section>
+    {!onPhone && <section className="card"><h2>Use a file on this computer</h2><p className="help">The file stays where it is. For a whole folder of models, add it in Settings.</p>
+      {window.desktop ? <Button busy={busy} onClick={async () => { const f = await window.desktop!.pickModel(); if (f) void add(f); }}>Choose a file</Button> : <form className="row filters" onSubmit={(e) => { e.preventDefault(); void add(file); }}><input aria-label="File path" placeholder="Full path to a .gguf file" value={file} onChange={(e) => setFile(e.target.value)} /><Button type="submit" busy={busy}>Add file</Button></form>}</section>}
   </>;
 }
 
@@ -91,16 +91,17 @@ export function ModelsPage() {
   useEffect(() => { if (mine.data && !mine.data.length && tab === "mine") setTab(status?.best === false ? "gguf" : "best"); }, [mine.data]);
   useEffect(() => { if (arg === "best") setTab("best"); }, [arg]);
   return <Page title="Models" about="Keep the models on this computer in one place, and see which ones run best here, and get new ones from Hugging Face, GitHub, Ollama or a link.">
+    {onPhone && status && !status.engine && <section className="card"><h2>Set up the model engine</h2><p>The computer needs this once to run most chat models. The ones under Best for this PC work without it.</p><EngineSetup /></section>}
     <Downloads />
-    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ...(status?.best === false ? [] : [["best", "Best for this PC"] as [string, string]]), ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", "Link or file"], ["train", "To train"]]} />
+    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ...(status?.best === false ? [] : [["best", "Best for this PC"] as [string, string]]), ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", onPhone ? "Link" : "Link or file"], ["train", "To train"]]} />
     {tab === "mine" ? <>
-      {mine.data?.length === 0 && <Empty title="No models yet"><p>Download one, or use a file you already have.</p></Empty>}
+      {mine.data?.length === 0 && <Empty title="No models yet"><p>{onPhone ? "Download one from the other tabs." : "Download one, or use a file you already have."}</p></Empty>}
       <ul className="rows">{mine.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b>{m.projector && <span className="tag">Sees images</span>}<ToolTag m={m} />{m.info?.thinking && <span className="tag">Thinks</span>}{m.format === "safetensors" && <span className="tag">{m.adapter ? "Adapter" : "For training"}</span>}
-        <small>{m.source}{m.info?.context ? `, up to ${count(m.info.context)} tokens` : ""}</small><Problem text={m.problem} /></div><span>{size(m.size)}</span>
-        {m.format === "gguf" ? loaded.has(m.id) ? <Button disabled={busy} onClick={() => act(() => post(`models/${m.id}/unload`))}>Unload</Button> : <Button disabled={busy || !!m.problem} onClick={() => act(() => post(`models/${m.id}/load`), "Loaded")}>Load</Button> : !m.adapter && <Button onClick={() => go("train", m.id)}>Train</Button>}
+        <small>{m.source}{m.info?.context ? `, up to ${count(m.info.context)} tokens` : ""}{loaded.has(m.id) && onPhone ? ", loaded now" : ""}</small>{onPhone && !m.owned && <small>{m.source === "Your file" || m.source === "Your folder" ? "LocAI didn't download this one, so it can only be deleted at the computer." : `Belongs to ${m.source}, so delete it there.`}</small>}<Problem text={m.problem} /></div><span>{size(m.size)}</span>
+        {!onPhone && <>{m.format === "gguf" ? loaded.has(m.id) ? <Button disabled={busy} onClick={() => act(() => post(`models/${m.id}/unload`))}>Unload</Button> : <Button disabled={busy || !!m.problem} onClick={() => act(() => post(`models/${m.id}/load`), "Loaded")}>Load</Button> : !m.adapter && <Button onClick={() => go("train", m.id)}>Train</Button>}
         {m.format === "gguf" && !m.info?.embedding && !m.problem && <CheckTools m={m} />}
         {window.desktop && !m.magnitude && <Icon label="Show in folder" onClick={() => void window.desktop!.showFolder(m.format === "gguf" ? m.path.replace(/[\\/][^\\/]+$/, "") : m.path)}><FolderOpen size={16} /></Icon>}
-        {m.source === "Your file" && <Button disabled={busy} onClick={() => act(async () => { await patch("settings", { modelFiles: status.settings.modelFiles.filter((f: string) => f !== m.path) }); await mine.reload(); }, "Removed from the list. The file is untouched.")}>Remove from list</Button>}
+        {m.source === "Your file" && <Button disabled={busy} onClick={() => act(async () => { await patch("settings", { modelFiles: status.settings.modelFiles.filter((f: string) => f !== m.path) }); await mine.reload(); }, "Removed from the list. The file is untouched.")}>Remove from list</Button>}</>}
         {m.owned && <Icon label={`Delete ${m.name}`} onClick={() => setGone(m)}><Trash2 size={16} /></Icon>}</li>)}</ul>
     </> : tab === "best" ? <BestModels /> : tab === "github" ? <Github open={setHub} /> : tab === "ollama" ? <OllamaLibrary /> : tab === "link" ? <LinkOrFile found={(site, r) => (site === "github" ? setHub(r) : setRepo(r))} added={() => { void mine.reload(); setTab("mine"); }} /> : <>
       <div className="row filters"><input type="search" aria-label="Search Hugging Face" placeholder="Search Hugging Face" value={q} onChange={(e) => setQ(e.target.value)} /><select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}><option value="trendingScore">Popular now</option><option value="downloads">Most downloaded</option><option value="likes">Most liked</option><option value="lastModified">Recently updated</option></select></div>
@@ -112,6 +113,6 @@ export function ModelsPage() {
     </>}
     {repo && <Versions repo={repo} close={() => setRepo("")} />}
     {hub && <GithubFiles repo={hub} close={() => setHub("")} />}
-    {gone && <Confirm title="Delete this model?" text={`${gone.name} will be removed from this computer, freeing ${size(gone.size)}.`} action="Delete model" close={() => setGone(null)} run={() => call("DELETE", `models/${gone.id}`)} />}
+    {gone && <Confirm title="Delete this model?" text={`${gone.name} will be removed from this computer, freeing ${size(gone.size)}.${loaded.has(gone.id) ? " It is loaded now, so an answer it is writing stops." : ""}`} action="Delete model" close={() => setGone(null)} run={() => call("DELETE", `models/${gone.id}`)} />}
   </Page>;
 }

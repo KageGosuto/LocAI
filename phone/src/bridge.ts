@@ -3,7 +3,7 @@
 interface Native { postMessage(m: string): void; onmessage: ((e: { data: string | ArrayBuffer }) => void) | null }
 declare global { interface Window { native?: Native; phone?: boolean } }
 
-export type Hello = { name: string; version: string; screen: boolean; screenProblem: string };
+export type Hello = { name: string; version: string; screen: boolean; screenProblem: string; /** Not there when LocAI on the computer is too old for a phone to get and delete models. */ models?: boolean };
 type Note = { t: string; [k: string]: any };
 const listeners = new Set<(m: Note) => void>();
 export const onNative = (f: (m: Note) => void) => { listeners.add(f); return () => void listeners.delete(f); };

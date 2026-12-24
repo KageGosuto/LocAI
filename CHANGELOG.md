@@ -1,5 +1,12 @@
 # Changes
 
+## Next
+
+- **Get and delete models from the phone.** The Android app has a Models page in its menu. It shows the models on your computer and the free disk space there, and puts new ones on the computer from Best for this PC, Hugging Face, GitHub, Ollama or a link. The models for pictures, video, speech, music and sound are there too. You can pause a download, and it goes on when you close the app.
+- A phone can only delete models that LocAI downloaded. Models from Ollama, LM Studio or your own folders stay as they are.
+- Every paired phone can do this. **Get and delete models** on the Phone page turns it off for a phone.
+- The app needs less mobile data, because long lists now travel compressed.
+
 ## 0.8.1
 
 - **Magnitude installs by itself.** LocAI downloads it once, about 360 MB, when it starts, and measures your PC, so the list under **Best for this PC** is ready without pressing a button. It tries again when the connection fails. Models still download only when you choose them.

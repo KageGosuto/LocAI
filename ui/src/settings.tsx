@@ -2,7 +2,7 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, patch, post, size, useData } from "./api";
 import { KeepGoing } from "./agents";
-import { MagnitudeSetup, useMagnitude } from "./best";
+import { EngineSetup, MagnitudeSetup, useMagnitude } from "./best";
 import { ThisComputer } from "./check";
 import { Notes } from "./projects";
 import { Updates } from "./updates";
@@ -23,14 +23,13 @@ function Magnitude() {
 
 function Engine() {
   const { status, reload } = useApp();
-  const jobs = useData<any[]>("jobs?kind=engine", ["jobs", "engine"], 700);
   const [busy, act] = useAction();
-  const s = status.settings, e = status.engine, j = jobs.data?.[0], going = j?.status === "running";
+  const s = status.settings, e = status.engine;
   const [x, setX] = useState({ contextSize: s.contextSize, gpuLayers: s.gpuLayers, threads: s.threads, maxLoadedModels: s.maxLoadedModels, extraArgs: s.extraArgs, flashAttention: s.flashAttention, cacheType: s.cacheType });
   const names: any = { cuda: "NVIDIA (CUDA)", vulkan: "Vulkan", cpu: "Processor only", metal: "Apple Metal" };
   return <><section className="card"><h2>Model engine</h2><p>{e ? <>Version {e.tag} is installed. Type: {names[e.variant]}.</> : "LocAI runs models with llama.cpp, a free engine from the ggml project. It downloads the build that suits your graphics card."}</p>
     <Field label="Engine type"><select value={s.engineVariant} onChange={(ev) => act(async () => { await patch("settings", { engineVariant: ev.target.value }); reload(); })}><option value="auto">Choose for me</option>{status.hardware.platform !== "darwin" && <><option value="cuda">NVIDIA (CUDA)</option><option value="vulkan">Vulkan, for AMD and Intel</option><option value="cpu">Processor only</option></>}</select></Field>
-    {going ? <><p className="wait"><span className="spin" />{j.state.phase}{j.state.total ? `, ${size(j.state.received || 1)} of ${size(j.state.total)}` : ""}</p>{j.state.total && <Bar value={j.state.received} total={j.state.total} />}</> : <><Problem text={j?.status === "failed" ? j.error : ""} /><Button kind={e ? "" : "main"} busy={busy} onClick={() => act(async () => { await post("engine/install"); await jobs.reload(); })}>{e ? "Update or reinstall" : "Install engine"}</Button></>}</section>
+    <EngineSetup /></section>
   <Magnitude />
   <section className="card"><h2>Loading models</h2><p className="help">New values apply the next time a model loads. Magnitude chooses these itself, except for how many are loaded at once.</p><div className="grid3">
     <Field label="Context length" help="0 uses the model's own maximum."><Num value={x.contextSize} min={0} step={1024} set={(contextSize) => setX({ ...x, contextSize })} /></Field>

@@ -26,7 +26,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 | Research and browser | Deep research, built-in browser | Research with a cited report, and a Chromium browser shared by the person and their models | |
 | Making games | No | The Godot engine on its own page, shared by the person and their models, with sealed play and export for the web and Windows | Export for phones |
 | 3D | No | A 3D page for building by hand or with a model, and the official Blender, used right on its own page, for modeling, animation, pictures and films | Blender's window is tested on Windows only with software drawing, not yet with a graphics card |
-| Phone | No | An Android app that chats, answers questions, watches Blender and Godot, and sees and controls the computer's screen, from anywhere | iPhone |
+| Phone | No | An Android app that chats, answers questions, gets and deletes models on the computer, watches Blender and Godot, and sees and controls the computer's screen, from anywhere | iPhone |
 | Scheduled tasks | Yes | Yes, by agents that keep a memory, have access limits of their own, hand work to each other and go on while the computer is on | Starting on events other than a time |
 | Characters, translation, library | Yes | No | All of it |
 | Desktop app | Tray, auto-update, deep links, signed installers | Tray, installer | Auto-update, deep links, signing |

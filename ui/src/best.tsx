@@ -1,6 +1,6 @@
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { count, del, post, size, useData } from "./api";
+import { count, del, onPhone, post, size, useData } from "./api";
 import { Light } from "./check";
 import { Bar, Button, Confirm, Empty, Icon, Problem, useAction, useApp } from "./ui";
 
@@ -13,7 +13,16 @@ export function MagnitudeSetup({ data, reload, again }: { data: any; reload: () 
   if (data.soon) return <p className="wait" role="status"><span className="spin" />Starting the download</p>;
   return <><Problem text={j?.error} /><Button kind={again ? "" : "main"} busy={busy} onClick={() => act(async () => { await post("magnitude/install"); await reload(); })}>{again ? "Update or reinstall" : j?.error ? "Try again" : "Set up Magnitude"}</Button></>;
 }
-export const useMagnitude = () => useData<any>("magnitude", ["magnitude", "jobs", "models"], 1500);
+// The whole list comes each time, so a phone on mobile data asks less often. News from Magnitude reaches it at once.
+export const useMagnitude = () => useData<any>("magnitude", onPhone ? ["magnitude", "models"] : ["magnitude", "jobs", "models"], onPhone ? 8000 : 1500);
+/** Installs llama.cpp, or shows how far that is. */
+export function EngineSetup() {
+  const { status } = useApp(), jobs = useData<any[]>("jobs?kind=engine", ["jobs", "engine"], onPhone ? 3000 : 700);
+  // The Create page's programs are installed by the same kind of job.
+  const [busy, act] = useAction(), e = status.engine, j = jobs.data?.find((x) => !x.config?.program);
+  if (j?.status === "running") return <><p className="wait"><span className="spin" />{j.state.phase}{j.state.total ? `, ${size(j.state.received || 1)} of ${size(j.state.total)}` : ""}</p>{j.state.total && <Bar value={j.state.received} total={j.state.total} />}</>;
+  return <><Problem text={j?.status === "failed" ? j.error : ""} /><Button kind={e ? "" : "main"} busy={busy} onClick={() => act(async () => { await post("engine/install"); await jobs.reload(); })}>{e ? "Update or reinstall" : "Install engine"}</Button></>;
+}
 
 /** The strongest models that this computer can run, best first. most keeps the list short during the first setup. */
 export function BestModels({ most = Infinity }: { most?: number }) {

@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { _android } from "playwright-core";
 import { openApp, until } from "./browser-app.mjs";
+import { mockHub } from "./mock-hub.mjs";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 
 const adb = (...a) => execFileSync("adb", a, { maxBuffer: 5e7 }), sh = (c) => adb("shell", c).toString(), pkg = "app.locai.phone", out = process.env.SHOTS || "shots";
@@ -21,7 +22,8 @@ let live;
 try {
   const { startServer, kvSet } = await import("../dist-test/testing.mjs");
   const s = await startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" });
-  kvSet("engine", mockEngine(path.join(root, "engine")).engine); kvSet("settings", { searchOtherApps: false });
+  kvSet("engine", mockEngine(path.join(root, "engine")).engine); fs.mkdirSync(path.join(root, "hub/acme/Tiny-GGUF"), { recursive: true }); fs.writeFileSync(path.join(root, "hub/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"), tinyGguf());
+  kvSet("settings", { searchOtherApps: false, hfEndpoint: (await mockHub(path.join(root, "hub"))).url });
   fs.writeFileSync(path.join(root, "mock.gguf"), tinyGguf()); fs.mkdirSync(path.join(root, "Notes"));
   await fetch(`http://127.0.0.1:${s.port}/api/models/file`, { method: "POST", headers: { cookie: "locai=tok", "content-type": "application/json" }, body: JSON.stringify({ path: path.join(root, "mock.gguf") }) });
   await s.close();
@@ -72,6 +74,15 @@ try {
   await until(async () => !(await api("GET", "godot")).state.run, "the model to finish in Godot", 60000);
   await api("POST", "godot/close"); await p.waitForSelector("text=Godot isn't open on the computer"); step("the phone watches Godot live and can't take it over");
   await p.click('[aria-label="Back to chats"]');
+
+  // The computer gets a model and deletes it again, both from the phone.
+  await p.click('[aria-label="Chats"]'); await p.click(".manage a"); await p.click('[role=tab] >> text="Hugging Face"');
+  await p.click("text=See versions"); await p.click("dialog >> text=Download");
+  const model = path.join(root, "data/models/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"); await until(() => fs.existsSync(model), "the model on the computer", 40000);
+  await p.click("[role=tab] >> text=On this computer"); await p.waitForSelector('[aria-label^="Delete acme"]'); shot("5-models");
+  await p.click('[aria-label^="Delete acme"]'); sh("input keyevent KEYCODE_BACK"); await p.waitForSelector("dialog", { state: "detached" }); assert.ok(fs.existsSync(model), "Back keeps the model");
+  await p.click('[aria-label^="Delete acme"]'); await p.click("dialog >> text=Delete model"); await until(() => !fs.existsSync(model), "the model to go", 40000);
+  step("the phone puts a model on the computer and deletes it"); await p.click('[aria-label="Back to chats"]');
 
   await app.evaluate(({ BrowserWindow, screen }) => { const a = screen.getPrimaryDisplay().workArea; const w = new BrowserWindow({ ...a, title: "Pad" }); return w.loadURL("data:text/html,<body style='background:rgb(0,200,0);font:60px sans-serif'>The computer's screen"); });
   await p.click(".phone-bar >> text=Screen");

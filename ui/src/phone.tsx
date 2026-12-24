@@ -18,7 +18,7 @@ function AddPhone({ far, asking, pairing, close }: { far: boolean; asking: { nam
   const answer = (ok: boolean) => act(async () => { await post("phone/answer", { ok, screen, code: asking!.code }); close(); });
   if (asking) return <Dialog title={`Let ${asking.name} in?`} close={() => void answer(false)} foot={<><Button onClick={() => void answer(false)}>Decline</Button><Button kind="main" busy={busy} onClick={() => void answer(true)}>Let it in</Button></>}>
     <p>Check that the phone shows this number. If it doesn't, decline.</p><p className="pair-code">{asking.code.slice(0, 3)} {asking.code.slice(3)}</p>
-    <p>It can use your chats and your models, and answer when a model asks before changing something. Models keep the access level set on this computer.</p>
+    <p>It can use your chats, get and delete models, and answer when a model asks before changing something. Models keep the access level set on this computer.</p>
     <Switch label="Also let it see and control the screen" help="Whoever holds the unlocked phone can then do anything you can do at this computer." on={screen} set={setScreen} /></Dialog>;
   return <Dialog title="Add a phone" close={leave} foot={<Button onClick={leave}>Cancel</Button>}>
     <ol className="numbered"><li>Install the LocAI app on the phone. The APK file is on the <a href={appPage} target="_blank">download page</a>.</li>{!far && <li>Connect the phone to the same Wi-Fi as this computer.</li>}<li>Open the app and scan this code.</li></ol>
@@ -33,7 +33,7 @@ export function PhonePage() {
   const { data: s, reload } = useData<any>("phone", ["phone", "agents"]);
   const [busy, act] = useAction(), [adding, setAdding] = useState(false), [gone, setGone] = useState<any>(null);
   if (!s) return <Page title="Phone"><p className="muted">Loading</p></Page>;
-  return <Page title="Phone" about="Use LocAI from an Android phone: chat with the models on this computer, and see and control its screen. The models and your files stay here."
+  return <Page title="Phone" about="Use LocAI from an Android phone: chat with the models on this computer, get and delete models, and see and control its screen. The models and your files stay here."
     actions={s.running && s.phones.length > 0 && <Button kind="main" onClick={() => setAdding(true)}>Add a phone</Button>}>
     <section className="card"><Switch label="Let paired phones connect" help="Off means no phone can reach LocAI. The connection is encrypted, and only phones you let in can use it." on={s.on} set={(on) => { if (!busy) void act(async () => { await call("PUT", "phone", { on }); await reload(); }); }} />
       <Problem text={s.problem} />
@@ -42,12 +42,13 @@ export function PhonePage() {
       {s.background.start && <Switch label="Start LocAI when I sign in to Windows" help={s.background.start.blocked ? "Turned off in Windows' own list of startup apps. Turning it on here allows it there too." : "It starts without a window, as an icon near the clock. Agents use this switch too."} on={s.background.start.on} set={(start) => void act(async () => { await post("agents/background", { start }); await reload(); })} />}
       <Switch label="Keep the computer awake for paired phones" help="The screen can still turn off. A laptop that runs on battery sleeps as usual." on={s.awake} set={(awake) => void act(async () => { await call("PUT", "phone", { awake }); await reload(); })} /></section>}
     {s.running && (s.phones.length ? <section className="card"><h2>Paired phones</h2><ul className="rows">{s.phones.map((p: any) => <li key={p.id}><Smartphone size={18} /><div className="grow"><b>{p.name}</b><small>{p.watching ? "Using the screen now" : p.online ? "Connected" : `Last connected ${when(p.seen)}`}</small>
-      <Switch label="See and control the screen" on={p.screen} set={(screen) => void act(() => patch(`phone/${p.id}`, { screen }))} /></div>
+      <Switch label="See and control the screen" on={p.screen} set={(screen) => void act(() => patch(`phone/${p.id}`, { screen }))} />
+      <Switch label="Get and delete models" on={p.models} set={(models) => void act(() => patch(`phone/${p.id}`, { models }))} /></div>
       <Icon label={`Remove ${p.name}`} onClick={() => setGone(p)}><Trash2 size={15} /></Icon></li>)}</ul></section>
       : <Empty title="No phone is paired"><p>Pair one by scanning a code with the LocAI app.</p><Button kind="main" onClick={() => setAdding(true)}>Add a phone</Button></Empty>)}
     {s.running && <section className="card"><h2>What a phone can do</h2>
-      <ul className="bullets"><li>Read, write and delete your chats, and choose which model answers.</li><li>Answer yes or no when a model asks first. Models have <b>{levelName(status?.settings.access).toLowerCase() || "no access"}</b> to this computer now. <a href="#/access">Change access</a></li><li>See the screen and use the mouse and keyboard, if you turned that on for the phone.</li></ul>
-      <p className="help">Settings, access levels, models and tools can't be changed from the app's chat. A phone that controls the screen can change them like anyone sitting here. Windows keeps two things to itself: its yes or no questions about administrator rights, and the sign-in screen.</p>
+      <ul className="bullets"><li>Read, write and delete your chats, and choose which model answers.</li><li>Answer yes or no when a model asks first. Models have <b>{levelName(status?.settings.access).toLowerCase() || "no access"}</b> to this computer now. <a href="#/access">Change access</a></li><li>Get new models onto this computer and delete the ones LocAI has, unless you turned that off for the phone.</li><li>See the screen and use the mouse and keyboard, if you turned that on for the phone.</li></ul>
+      <p className="help">Settings, access levels and tools can't be changed from the app's chat. A phone that controls the screen can change them like anyone sitting here. Windows keeps two things to itself: its yes or no questions about administrator rights, and the sign-in screen.</p>
       {s.screenProblem && <p className="fair"><Monitor size={14} /> {s.screenProblem}</p>}</section>}
     {s.running && <section className="card"><h2>Away from home</h2>
       <Switch label="Let paired phones connect from anywhere" help="Over mobile data or any other Wi-Fi, without another app or an account. Phones you didn't let in are turned away." on={s.far.on} set={(far) => { if (!busy) void act(async () => { await call("PUT", "phone", { far }); await reload(); }); }} />
