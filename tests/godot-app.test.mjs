@@ -209,10 +209,13 @@ it("Godot stays out of sight when LocAI is minimized on another page", { frames:
   try { await unseen("after minimizing LocAI"); } finally { await own("restore"); }
 });
 it("Godot stays out of sight when Windows gives it the keys", { frames: true }, async () => {
-  const h = await onPage(); await win.evaluate(() => { location.hash = "/access"; }); await until(async () => (await godot()).state.by === "model", "Godot to go back to the models"); await sleep(1000);
+  const h = await onPage(); await win.evaluate(() => { location.hash = "/access"; }); await until(async () => (await godot()).state.by === "model", "Godot to go back to the models"); await own("focus"); await until(() => String(front()) !== String(h), "LocAI to have the keys"); await sleep(1000);
   // Windows only lets a program choose the window in front right after a key.
   keys(0x12, 0, 0, 0n); focus(BigInt(h)); keys(0x12, 0, 2, 0n); await sleep(300); assert.equal(String(front()), String(h), "Godot has the keys");
   await unseen("after Godot got the keys"); assert.equal((await godot()).state.by, "model"); await own("focus");
+  // Whatever else puts it on the screen, it goes back out of sight.
+  showAs(BigInt(h), 3); await until(() => rect(h).x > -20000, "Godot on the screen", 3000); await until(() => rect(h).x < -20000, "Godot out of sight again", 5000); await unseen("after that", 2000);
+  assert.equal(await onPage(), h);
 });
 it("Godot's project list doesn't open beside LocAI", { frames: true }, async () => {
   const h = await onPage(), r = rect(h); await press(r.x + r.width / 2, r.y + r.height / 2);
