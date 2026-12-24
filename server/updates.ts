@@ -9,6 +9,7 @@ import { getRunning } from "./chat.ts";
 import { AppError, announce, dir, errText, fmtBytes, kvGet, kvSet, settings, VERSION } from "./core.ts";
 import { fetchFile, listDownloads } from "./downloads.ts";
 import { publicLoaded } from "./engine.ts";
+import { gettingBest } from "./magnitude.ts";
 import { listJobs } from "./jobs.ts";
 import { linkState } from "./link.ts";
 import { partsId } from "./parts.ts";
@@ -65,7 +66,7 @@ const fileOf = (l: Latest) => path.join(dir("updates", l.version), packOf(l).nam
 export function busy(): string {
   if (getRunning()) return "A model is answering or an agent is working.";
   if (listJobs().some((j) => ["running", "stopping", "queued"].includes(j.status))) return "A task is running, such as training or making a picture.";
-  if (listDownloads().some((d) => d.status === "running")) return "A download is running.";
+  if (gettingBest() || listDownloads().some((d) => d.status === "running")) return "A download is running.";
   if (publicLoaded().some((l: any) => l.busy || l.status === "loading")) return "A model is working.";
   const open = programs().find((p) => p.state.running || p.state.starting);
   if (open) return `${open.state.name} is open.`;

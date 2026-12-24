@@ -26,7 +26,8 @@ import { mediaFile } from "./media.ts";
 import * as scenes from "./scenes.ts";
 import { starters } from "./starters.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
-import { deleteModel, forgetModels, localModels } from "./models.ts";
+import { cancelBest, getBest, hostName, installMagnitude, lookMagnitude, magnitudeInfo, magnitudeState, removeBest } from "./magnitude.ts";
+import { deleteModel, findModel, forgetModels, localModels } from "./models.ts";
 import * as godot from "./godot.ts";
 import * as blender from "./blender.ts";
 import { getProgram } from "./programs.ts";
@@ -63,7 +64,7 @@ const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: u
 router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => { const hw = await hardware(); return {
-    version: VERSION, engine: engineInfo(), loaded: publicLoaded(), hardware: hw, check: checked(hw), python: pythonReady(), settings: settings(),
+    version: VERSION, engine: engineInfo(), magnitude: magnitudeInfo(), best: !!hostName(), loaded: publicLoaded(), hardware: hw, check: checked(hw), python: pythonReady(), settings: settings(),
     hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: [...(blender.blenderReady() ? ["blender"] : []), ...(godot.godotReady() ? ["godot"] : [])],
   }; })
   .on("POST /api/check", () => checkPc())
@@ -92,9 +93,14 @@ router
   .on("POST /api/engine/install", () => installEngine())
   .on("GET /api/models", (c) => { const t = toolScores(); return localModels(c.query.has("fresh")).map((m) => ({ ...m, score: t[m.id] })); })
   .on("POST /api/models/:id/check-tools", (c) => checkTools(c.params.id))
-  .on("DELETE /api/models/:id", async (c) => { await unloadModel(c.params.id); deleteModel(c.params.id); })
+  .on("DELETE /api/models/:id", async (c) => { const m = findModel(c.params.id); await unloadModel(m.id); if (m.magnitude) await removeBest(m.magnitude); else deleteModel(m.id); })
   .on("POST /api/models/:id/load", async (c) => { await loadModel(c.params.id, await c.json()); })
   .on("POST /api/models/:id/unload", (c) => unloadModel(c.params.id))
+  .on("GET /api/magnitude", () => magnitudeState())
+  .on("POST /api/magnitude/look", () => lookMagnitude())
+  .on("POST /api/magnitude/install", () => installMagnitude())
+  .on("POST /api/magnitude/get", async (c) => getBest((await c.json()).id))
+  .on("POST /api/magnitude/cancel", async (c) => cancelBest((await c.json()).id))
   .on("GET /api/hub/models", (c) => searchModels(c.query.get("q") || "", c.query.get("kind") === "train" ? "train" : "gguf", c.query.get("sort") || ""))
   .on("GET /api/hub/versions", async (c) => { const { groups, ...v } = await modelVersions(c.query.get("repo") || ""); return v; })
   .on("POST /api/hub/download", async (c) => { const b = await c.json(); return b.weights ? downloadWeights(b.repo) : downloadModel(b.repo, b.key); })

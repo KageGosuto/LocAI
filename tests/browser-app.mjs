@@ -14,7 +14,8 @@ export const until = async (f, what = "it", ms = 15000) => { for (const t = Date
 /** Each person's first start opens with the check of the computer. It has to finish before Continue works. */
 export async function pastCheck(win) {
   await win.waitForSelector(".side, .first .btn.main:enabled");
-  const go = win.locator(".first .btn.main"); if (await go.count()) await go.click();
+  // The check, and after it the models that this computer can run.
+  const go = win.locator(".first .row.end .btn").last(); for (let i = 0; i < 2 && (await go.count()); i++) await go.click();
   await win.waitForSelector(".side");
 }
 

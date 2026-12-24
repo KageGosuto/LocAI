@@ -1,6 +1,6 @@
 // Games in Godot: what a model may do, and a whole game built, played sealed off and exported with the real engine.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -121,6 +121,16 @@ test("a starter game plays from a sealed address and exports for the web", { ski
   for (const f of ["index.html", "index.wasm", "index.pck", "GODOT-LICENSES.txt"]) assert.ok(fs.existsSync(path.join(folder, f)), f);
   assert.doesNotMatch(fs.readFileSync(path.join(folder, "index.pck"), "latin1"), /addons\/locai\/plugin\.gd/);
   await assert.rejects(use("game_play"), /only in the LocAI app/);
+});
+test("reloading a project inside Godot opens it again in LocAI", { skip, timeout: 60000 }, async () => {
+  const g = godot.createGame({ name: "Again", starter: "2d" });
+  await godot.startGodot(g.id); kvSet("settings", { ...settings(), access: "full" });
+  const running = () => { try { return execFileSync(process.platform === "win32" ? "tasklist" : "ps", process.platform === "win32" ? ["/fi", "imagename eq godot*", "/fo", "csv", "/nh"] : ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((l) => /godot[^ ]*(\.exe|x86_64)/i.test(l) && !/node/.test(l)).length; } catch { return 0; } }, before = running();
+  const wait = async (f, what) => { for (const end = Date.now() + 25000; !f(); await new Promise((r) => setTimeout(r, 100))) assert.ok(Date.now() < end, what); };
+  await use("game_code", { code: "editor.get_tree().create_timer(0.5).timeout.connect(func(): EditorInterface.restart_editor(true))\nreturn 1" });
+  await wait(() => !godot.program.state.running, "Godot closes"); await wait(() => godot.program.state.running, "Godot is back");
+  assert.equal(godot.openGame().id, g.id); await new Promise((r) => setTimeout(r, 2000)); assert.equal(running(), before, "there is still only one Godot");
+  kvSet("settings", { ...settings(), access: "off" });
 });
 test("closing leaves nothing running", { skip }, async () => {
   await godot.closeGodot();

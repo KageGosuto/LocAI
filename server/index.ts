@@ -3,6 +3,7 @@ import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stopMagnitude } from "./magnitude.ts";
 import { startAgents, stopAgents, type Desk, type Notice } from "./agents.ts";
 import { closeBrowser, openBrowser, type Driver } from "./browser.ts";
 import { stopAllRuns } from "./chat.ts";
@@ -79,7 +80,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
       stopAllRuns();
       closeBrowser();
       await Promise.race([closeMcp(), new Promise((r) => setTimeout(r, 1500))]);
-      await Promise.all([shutGodot(), closeBlender()]);
+      await Promise.all([shutGodot(), closeBlender(), Promise.race([stopMagnitude(), new Promise((r) => setTimeout(r, 4000))])]);
       killAll();
       server.closeAllConnections();
       server.close();
