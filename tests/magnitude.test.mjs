@@ -96,3 +96,18 @@ test("every built-in drive is told apart", async () => {
   const c = await api("POST", "check"); assert.ok(c.drives.filter((d) => d.here).length === 1 && c.drives[0].size > 0, JSON.stringify(c.drives)); console.log(JSON.stringify(c.drives));
   const { drives, ...old } = t.kvGet("pcCheck", null); t.kvSet("pcCheck", old); assert.equal((await api("GET", "status")).check, null, "a check from an older version is done again");
 });
+
+test("Magnitude comes by itself, and what was downloaded already is used again", async () => {
+  await api("GET", "status"); await s.close();
+  let files = 0; releases.on("request", (q) => { files += q.url === "/file"; });
+  const { kvGet, kvSet } = t;
+  s = await t.startServer({ dataDir: path.join(root, "fresh"), port: 0, token: "tok", magnitude: true }); base = `http://127.0.0.1:${s.port}`;
+  assert.equal((await api("GET", "magnitude")).soon, true); assert.equal(kvGet("magnitude", null), null);
+  const m = await until(async () => { const x = await api("GET", "magnitude"); if (x.job?.status === "failed") throw new Error(x.job.error); return x.installed && x.models.length && x; });
+  assert.equal(m.soon, false); assert.equal(files, 1); assert.equal((await api("GET", "models")).length, 0, "no model comes without asking");
+  await s.close(); s = await t.startServer({ dataDir: path.join(root, "fresh"), port: 0, token: "tok", magnitude: true }); base = `http://127.0.0.1:${s.port}`;
+  await new Promise((r) => setTimeout(r, 2500)); assert.equal(files, 1, "it stays installed");
+  await s.close(); s = await t.startServer({ dataDir: path.join(root, "fresh"), port: 0, token: "tok" }); base = `http://127.0.0.1:${s.port}`; kvSet("magnitude", null);
+  await s.close(); s = await t.startServer({ dataDir: path.join(root, "fresh"), port: 0, token: "tok", magnitude: true }); base = `http://127.0.0.1:${s.port}`;
+  await until(async () => (await api("GET", "magnitude")).installed); assert.equal(files, 1, "what is there already is used");
+});

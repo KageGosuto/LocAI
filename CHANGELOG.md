@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.1
+
+- **Magnitude installs by itself.** LocAI downloads it once, about 360 MB, when it starts, and measures your PC, so the list under **Best for this PC** is ready without pressing a button. It tries again when the connection fails. Models still download only when you choose them.
+
 ## 0.8.0
 
 - **The best chat models for your PC.** A new tab on the Models page, **Best for this PC**, lists the strongest open models your computer can run, best first, with the speed to expect, a green, yellow or red light and what each license means. The free, open source engine Magnitude ranks and runs them. It can spread a large model over the graphics card, the memory and the disk.

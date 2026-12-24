@@ -33,7 +33,8 @@ export function pickRelease(all: any[], host = hostName()) {
 }
 
 let installing = false;
-export function installMagnitude() {
+/** On its own, LocAI goes on with what an earlier try left, so a first start that fails doesn't cost the download again. */
+export function installMagnitude(byItself = false) {
   if (installing) throw new AppError("Magnitude is already installing.");
   if (!hostName()) throw new AppError("Magnitude has no version for this kind of computer.");
   if (holdsBest()) throw new AppError("A Magnitude model is loaded. Unload it first.");
@@ -46,19 +47,23 @@ export function installMagnitude() {
       const pick = pickRelease((await res.json()) as any[]);
       if (!pick) throw new AppError("Magnitude has no version for this kind of computer.");
       const { tag, file } = pick, tmp = dir("magnitude", "downloads"), folder = path.join(dir("magnitude", "cli"), tag), old = magnitudeInfo();
-      let got = 0, last = 0;
-      await fetchFile({ url: file.browser_download_url, name: file.name, size: file.size, sha256: file.digest?.replace("sha256:", "") }, tmp, new AbortController().signal, (n) => {
-        got += n;
-        if (Date.now() - last > 300) { last = Date.now(); patchJob(job.id, { state: { phase: "Downloading", received: got, total: file.size } }); }
-      }, () => patchJob(job.id, { state: { phase: "Reconnecting", received: got, total: file.size } }));
-      patchJob(job.id, { state: { phase: "Unpacking", received: file.size, total: file.size } });
-      await stopMagnitude();
-      fs.rmSync(folder, { recursive: true, force: true });
-      await unpack(path.join(tmp, file.name), folder);
-      // It only runs from a folder that is named after its version, inside one named cli.
-      if (!fs.existsSync(path.join(folder, exe("magnitude")))) throw new AppError("The download doesn't contain Magnitude.");
+      if (!(byItself && kvGet("magnitudeUnpacked", "") === tag && fs.existsSync(path.join(folder, exe("magnitude"))))) {
+        kvSet("magnitudeUnpacked", "");
+        let got = 0, last = 0;
+        await fetchFile({ url: file.browser_download_url, name: file.name, size: file.size, sha256: file.digest?.replace("sha256:", "") }, tmp, new AbortController().signal, (n) => {
+          got += n;
+          if (Date.now() - last > 300) { last = Date.now(); patchJob(job.id, { state: { phase: "Downloading", received: got, total: file.size } }); }
+        }, () => patchJob(job.id, { state: { phase: "Reconnecting", received: got, total: file.size } }));
+        patchJob(job.id, { state: { phase: "Unpacking", received: file.size, total: file.size } });
+        await stopMagnitude();
+        fs.rmSync(folder, { recursive: true, force: true });
+        await unpack(path.join(tmp, file.name), folder);
+        // It only runs from a folder that is named after its version, inside one named cli.
+        if (!fs.existsSync(path.join(folder, exe("magnitude")))) throw new AppError("The download doesn't contain Magnitude.");
+        fs.rmSync(tmp, { recursive: true, force: true });
+        kvSet("magnitudeUnpacked", tag);
+      }
       kvSet("magnitude", { tag, folder });
-      fs.rmSync(tmp, { recursive: true, force: true });
       // On its first start Magnitude fetches the part that suits the graphics card.
       patchJob(job.id, { state: { phase: "Getting the part for your graphics card", received: 0, total: 0 } });
       try { await running(); } catch (e) { kvSet("magnitude", old); throw e; }
@@ -70,6 +75,27 @@ export function installMagnitude() {
   })();
   return getJob(job.id);
 }
+
+// Everybody gets Magnitude without asking for it. It comes from its own release page, so LocAI's setup file stays as it is.
+const WAITS = [2000, 60_000, 5 * 60_000, 30 * 60_000, 60 * 60_000], ROOM = 5e9;
+let next: NodeJS.Timeout | undefined, times = -1, stopped = false;
+export function bringMagnitude() {
+  if (RELEASES === "none" || !hostName() || magnitudeInfo()) return;
+  times = 0; stopped = false;
+  const later = () => { next = setTimeout(() => void go(), WAITS[times]); next.unref(); };
+  const go = async () => {
+    next = undefined;
+    if (magnitudeInfo()) return;
+    if (installing || (space()?.free ?? Infinity) < ROOM) return announce("magnitude");
+    const id = installMagnitude(true).id;
+    while (installing) await sleep(500);
+    // It measures the computer now, so that the list is there when somebody looks. Unused, it closes again.
+    if (stopped) return;
+    if (getJob(id).status === "done") void lookMagnitude(); else if (!magnitudeInfo() && ++times < WAITS.length) later();
+  };
+  later();
+}
+export function leaveMagnitude() { stopped = true; clearTimeout(next); }
 
 // The running program
 interface Service { child: ChildProcess; port: number; env: NodeJS.ProcessEnv; log: string[]; end(): void }
@@ -227,7 +253,7 @@ export function magnitudeState() {
   const free = space()?.free ?? Infinity;
   const job = listJobs("magnitude")[0], rank = new Map(order.map((id, i) => [id, i]));
   return {
-    offered: !!hostName(), installed: magnitudeInfo(), running: !!service, starting: !!starting, known: counted, preparing, problem,
+    offered: !!hostName(), installed: magnitudeInfo(), running: !!service, starting: !!starting, soon: times === 0 && !!next, known: counted, preparing, problem,
     job: job && (job.status === "running" || job.status === "failed") ? { status: job.status, state: job.state, error: job.error } : null,
     // The best first, as Magnitude ranks them. Others only show when they are here or on their way.
     models: all.filter((m) => rank.has(m.id) || m.state).sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9)).map((m) => withSpace(m, free)),
