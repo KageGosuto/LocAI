@@ -80,7 +80,7 @@ test("a model is downloaded, chats, makes room and is deleted", async () => {
 test("the light goes by speed, memory and free disk space", () => {
   const fits = (n, place = {}) => ({ _tag: "Fits", served: { contextLength: 32768 }, placement: place, residency: { performance: n ? { _tag: "Estimated", samples: [{ contextTokens: 32768, estimatedTokensPerSecond: n }] } : { _tag: "Pending" } } });
   assert.equal(t.lightOf(fits(25)).level, "good"); assert.equal(t.lightOf(fits(4)).level, "fair"); assert.match(t.lightOf(fits(4, { deviceBytes: 8e9, diskBytes: 3e10 })).text, /8.0 GB on the graphics card, 30 GB read from the disk/);
-  assert.match(t.lightOf(fits(0)).text, /still measuring/); assert.equal(t.lightOf({ _tag: "DoesNotFit" }).level, "poor");
+  assert.equal(t.lightOf(fits(0.02)).word, "Too slow"); assert.match(t.lightOf(fits(0)).text, /still measuring/); assert.equal(t.lightOf({ _tag: "DoesNotFit" }).level, "poor");
   const m = { size: 20e9, state: "", suits: { level: "good" } };
   assert.equal(t.withSpace(m, 15e9).suits.word, "Disk too full"); assert.equal(t.withSpace(m, 30e9).suits.level, "good"); assert.equal(t.withSpace({ ...m, state: "ready" }, 1e9).suits.level, "good", "one that is here already isn't affected");
 });

@@ -135,7 +135,7 @@ export const licenseOf = (name = ""): License => known[name.toLowerCase()] || (n
 
 export interface Best {
   id: string; local: string; name: string; variant: string; about: string; by: string; page: string; terms: License; size: number; context: number; smart: number | null;
-  sees: boolean; tools: boolean; thinks: boolean; suits: Suits; speed: number;
+  sees: boolean; tools: boolean; thinks: boolean; suits: Suits; speed: number; fits: boolean;
   state: "" | "getting" | "preparing" | "ready" | "failed"; received: number; total: number; error: string;
 }
 const gb = (n: number) => `${n >= 1e10 ? Math.round(n / 1e9) : (n / 1e9).toFixed(1)} GB`;
@@ -147,6 +147,7 @@ export function lightOf(fit: any): Suits & { speed: number } {
   const where = [place.deviceBytes && `${gb(place.deviceBytes)} on the graphics card`, place.hostBytes && `${gb(place.hostBytes)} in main memory`, place.diskBytes && `${gb(place.diskBytes)} read from the disk as needed`].filter(Boolean).join(", ");
   const uses = where ? ` It takes ${where}.` : "", words = `about ${speed < 10 ? speed.toFixed(1) : Math.round(speed)} tokens a second in a long chat`;
   if (!speed) return { level: "fair", word: "Fits", text: `It fits on this computer. How fast it will be isn't known${p?._tag === "Pending" ? " yet, because Magnitude is still measuring" : ""}.${uses}`, speed };
+  if (speed < 1) return { level: "poor", word: "Too slow", text: `It fits, but Magnitude expects less than one word a second on this computer.${uses}`, speed };
   return speed >= 10 ? { level: "good", word: "Works well", text: `Magnitude expects ${words} on this computer.${uses}`, speed } : { level: "fair", word: "Slow", text: `It fits, but Magnitude expects only ${words} on this computer.${uses}`, speed };
 }
 const failures: Record<string, string> = {
@@ -162,23 +163,26 @@ export function readBest(m: any): Best {
   return {
     id: m.modelId, local: here ? magnitudeId(m.modelId) : "", name: p.displayName || m.modelId, variant: p.variantLabel || x.quant?.name || "", about: x.description || p.description || "", by: x.developer?.name || "", page: pages[0] || "",
     terms: licenseOf(p.license), size: a.installation?.installedBytes || m.storageBytes || x.quant?.downloadBytes || 0, context: s.assessment?.served?.contextLength || 0, smart: x.intelligence ?? null,
-    sees: !!can.vision, tools: !!can.tools, thinks: !!can.reasoning?.supported, suits, speed,
+    sees: !!can.vision, tools: !!can.tools, thinks: !!can.reasoning?.supported, suits, speed, fits: s.assessment?._tag === "Fits",
     state: getting ? "getting" : a._tag === "Optimizing" ? "preparing" : here ? "ready" : a._tag === "InstallFailed" ? "failed" : "",
     received: t.completedBytes || t.completed || 0, total: t.totalBytes || t.total || 0, error: a._tag === "InstallFailed" ? why(a.failure) : "",
   };
 }
 
 // The list as last read. The page shows this at once while a fresh one is on its way.
-let order: string[] = [], all: Best[] = [], preparing = "", reading: Promise<void> | null = null;
+let order: string[] = [], all: Best[] = [], counted = false, preparing = "", reading: Promise<void> | null = null;
 const read = () => (reading ??= (async () => {
   try {
     // The commands start a program each, so they run side by side.
     const [best, list] = await Promise.all([ask("recommend", "--limit", "40"), ask("list", "--all")]);
     const work = list.preparation?.measurement;
     preparing = best.initializing || list.initializing ? "Magnitude is getting its list of models" : work && !["Measured", "Failed"].includes(work._tag) ? "Magnitude is measuring how fast this computer is" : list.preparation?.assessment?.complete === false ? "Magnitude is working out what fits" : "";
+    if (!best.initializing && !list.initializing) counted = true;
     if (!best.initializing) order = best.models.map((x: any) => x.model.modelId);
-    if (!list.initializing) {
-      all = list.models.map(readBest);
+    if (!best.initializing && !list.initializing) {
+      // "list" only has what is on this computer or on its way, and "recommend" doesn't say what is.
+      const here = list.models.map(readBest), has = new Set(here.map((m: Best) => m.id));
+      all = [...here, ...best.models.map((x: any) => readBest(x.model)).filter((m: Best) => !has.has(m.id))];
       keep(list.models);
     }
     problem = "";
@@ -209,13 +213,13 @@ function watch() {
 export function withSpace(m: Best, free: number): Best {
   // Magnitude wants some room beside the model itself.
   if (m.state || free >= m.size * 1.05 + 1e9) return m;
-  return { ...m, suits: { level: "poor", word: "Disk too full", text: `It needs ${gb(m.size)} on the drive where LocAI keeps its models, and only ${gb(free)} is free there. Make some room first.` } };
+  return { ...m, fits: false, suits: { level: "poor", word: "Disk too full", text: `It needs ${gb(m.size)} on the drive where LocAI keeps its models, and only ${gb(free)} is free there. Make some room first.` } };
 }
 export function magnitudeState() {
   const free = space()?.free ?? Infinity;
   const job = listJobs("magnitude")[0], rank = new Map(order.map((id, i) => [id, i]));
   return {
-    offered: !!hostName(), installed: magnitudeInfo(), running: !!service, starting: !!starting, preparing, problem,
+    offered: !!hostName(), installed: magnitudeInfo(), running: !!service, starting: !!starting, known: counted, preparing, problem,
     job: job && (job.status === "running" || job.status === "failed") ? { status: job.status, state: job.state, error: job.error } : null,
     // The best first, as Magnitude ranks them. Others only show when they are here or on their way.
     models: all.filter((m) => rank.has(m.id) || m.state).sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9)).map((m) => withSpace(m, free)),

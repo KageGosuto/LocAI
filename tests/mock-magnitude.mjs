@@ -49,8 +49,8 @@ if (cmd === "serve") {
     let b = ""; for await (const c of q) b += c;
     if (q.url === "/mock") {
       const [name, id] = JSON.parse(b), initializing = Date.now() - born < 600, full = models.map((m) => ({ ...m, acquisitionState: state[m.modelId] }));
-      if (name === "recommend") return r.end(JSON.stringify({ initializing, models: initializing ? [] : full.map((m, i) => ({ base: i === 0, rungs: 1, meetsTarget: true, model: m })) }));
-      if (name === "list") return r.end(JSON.stringify({ initializing, models: initializing ? [] : full, preparation: { assessment: { complete: true }, measurement: { _tag: "Measured" } }, unsupported: [], hidden: [], warnings: [] }));
+      if (name === "recommend") return r.end(JSON.stringify({ initializing, models: initializing ? [] : full.map((m, i) => ({ base: i === 0, rungs: 1, meetsTarget: true, model: { ...m, acquisitionState: undefined } })) }));
+      if (name === "list") return r.end(JSON.stringify({ initializing, models: initializing ? [] : full.filter((m) => m.acquisitionState._tag !== "NotInstalled"), preparation: { assessment: { complete: true }, measurement: { _tag: "Measured" } }, unsupported: [], hidden: [], warnings: [] }));
       if (!state[id]) { r.statusCode = 400; return r.end(JSON.stringify({ error: { message: `No model ${id}` } })); }
       act[name](id); return r.end("{}");
     }
