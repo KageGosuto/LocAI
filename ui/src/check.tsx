@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { post, size, when } from "./api";
-import { BestModels } from "./best";
+import { BestModels, useMagnitude } from "./best";
 import { Button, Page, Problem, useApp } from "./ui";
 
 const names: Record<string, string> = { image: "Pictures", video: "Video", speech: "Speech", music: "Music", sound: "Sound effects", listen: "Speech to text" };
@@ -37,9 +37,11 @@ export function useCheck(now = false) {
 export function FirstCheck({ done }: { done: () => void }) {
   const { c, busy, error, run } = useCheck(true);
   const { status } = useApp(), [next, setNext] = useState(false);
+  // Nothing has to be downloaded to go on.
+  const has = !!useMagnitude().data?.installed;
   if (next) return <Page title="Chat models your PC can run" about="These are the strongest open models that fit your memory, graphics card and disk, the best first. Get one now, or do it later on the Models page.">
     <BestModels most={6} />
-    <div className="row end"><Button onClick={() => setNext(false)}>Back</Button><Button kind="main" onClick={done}>Start using LocAI</Button></div>
+    <div className="row end"><Button onClick={() => setNext(false)}>Back</Button><Button kind={has ? "main" : ""} onClick={done}>{has ? "Start using LocAI" : "Skip for now"}</Button></div>
   </Page>;
   return <Page title={c ? "This is what your PC can do" : "Checking this PC"} about="LocAI runs everything on your own computer, so it first looks at what that computer has. Then every model can show a green, yellow or red light that is right for you. Nothing about your computer is sent anywhere.">
     <section className="card">{busy && <p className="wait" role="status"><span className="spin" />Looking at the processor, memory, graphics card and drives</p>}<Problem text={error} /><CheckResult c={c} />

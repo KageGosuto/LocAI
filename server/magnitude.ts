@@ -4,6 +4,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { contain } from "./contain.ts";
 import { AppError, announce, dir, errText, exe, fmtBytes, isWin, kvGet, kvSet, sleep } from "./core.ts";
 import { fetchFile } from "./downloads.ts";
 import { space } from "./drives.ts";
@@ -71,7 +72,7 @@ export function installMagnitude() {
 }
 
 // The running program
-interface Service { child: ChildProcess; port: number; env: NodeJS.ProcessEnv; log: string[] }
+interface Service { child: ChildProcess; port: number; env: NodeJS.ProcessEnv; log: string[]; end(): void }
 let service: Service | null = null, starting: Promise<Service> | null = null, used = 0, problem = "";
 export const magnitudeBase = () => (service ? `http://127.0.0.1:${service.port}/inference/v1` : "");
 
@@ -88,7 +89,10 @@ async function start(): Promise<Service> {
   // A folder and port of its own keep it apart from a Magnitude that the person installed themselves.
   const env = { ...process.env, MAGNITUDE_DEV_DATA_DIR: data, MAGNITUDE_DESKTOP_STATE_DIR: state, MAGNITUDE_DEV_PORT: String(port), MAGNITUDE_PORT: String(port) };
   const child = track(spawn(path.join(app.folder, exe("magnitude")), ["serve"], { cwd: app.folder, env, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] }));
-  const s: Service = { child, port, env, log: [] };
+  // On Windows it only serves inside a group that ends as a whole. Its own launcher makes one, but always runs the copy in the person's home folder.
+  let end: (() => void) | null;
+  try { end = contain(child.pid); } catch (e) { killTree(child); throw new AppError(`Magnitude couldn't start. ${errText(e)}`); }
+  const s: Service = { child, port, env, log: [], end: end || (() => killTree(child)) };
   const onData = (d: Buffer) => { s.log.push(...d.toString().split(/\r?\n/).filter(Boolean)); if (s.log.length > 200) s.log.splice(0, 100); };
   child.stdout!.on("data", onData); child.stderr!.on("data", onData);
   let dead = "";
@@ -98,7 +102,7 @@ async function start(): Promise<Service> {
     if (dead) throw new AppError(`Magnitude couldn't start. ${dead}`);
     try { if ((await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(3000) })).ok) { service = s; watch(); return s; } } catch { /* Not listening yet. */ }
   }
-  killTree(child);
+  s.end();
   throw new AppError("Magnitude took too long to start.");
 }
 export async function stopMagnitude() {
@@ -108,9 +112,9 @@ export async function stopMagnitude() {
   service = null; dropBest();
   const over = new Promise((r) => (s.child.exitCode !== null ? r(0) : s.child.once("exit", r)));
   // Elsewhere it ends its own helpers when asked. Windows can't ask, so there everything it started is ended with it.
-  if (isWin) killTree(s.child); else s.child.kill("SIGTERM");
+  if (isWin) s.end(); else s.child.kill("SIGTERM");
   await Promise.race([over, sleep(6000)]);
-  killTree(s.child);
+  s.end();
   announce("magnitude");
 }
 
@@ -190,6 +194,7 @@ function keep(models: any[]) {
 // While something is going on the list is read again and again. A Magnitude that nobody uses is closed.
 let timer: NodeJS.Timeout | undefined;
 const going = () => !!preparing || all.some((m) => m.state === "getting" || m.state === "preparing");
+export const gettingBest = () => all.some((m) => m.state === "getting");
 function watch() {
   clearTimeout(timer);
   timer = setTimeout(async () => {

@@ -8,9 +8,9 @@ Created by **Shaun Rustage**. All i ask is for credit to be given (Shaun Rustage
 
 Get the newest setup file from [Releases](https://github.com/KageGosuto/LocAI/releases) and run it. If you prefer not to install anything, unzip the zip file and open `LocAI.exe`. The build isn't signed, so Windows shows a blue SmartScreen notice. Choose **More info**, then **Run anyway**.
 
-1. Choose **Set up the engine**. LocAI picks the llama.cpp build for your graphics card.
-2. Open **Models** and get one, or use a model you already have.
-3. Choose it at the top of **Chat**.
+1. LocAI checks your PC, then shows the strongest chat models it can run. Choose **Set up Magnitude** to see them, and **Get** the one you like. You can skip this and do it later.
+2. Choose the model at the top of **Chat**.
+3. To use models from other places, or ones you already have, also choose **Set up the engine**. LocAI picks the llama.cpp build for your graphics card.
 
 LocAI keeps itself up to date: it fetches new versions from this page's releases and puts them in when you quit or when nothing is running. **Settings**, then **Updates**, has a switch for that. A copy from the zip file only tells you about new versions.
 
@@ -20,6 +20,7 @@ Training sets up its own Python the first time, which is a download of several g
 
 ## Where models come from
 
+- **Best for this PC**: the strongest open models that your computer can run, best first, with the speed to expect. The free engine [Magnitude](https://github.com/magnitudedev/magnitude) measures your PC, ranks them and runs them. It can spread a large model over the graphics card, the memory and the disk
 - **Hugging Face**: search, with versions marked by how well they fit your computer
 - **GitHub**: model files in releases, repositories and Git LFS
 - **Ollama library**: by name, such as `qwen3:4b`. You don't need Ollama itself
@@ -43,7 +44,7 @@ Open **Create**, choose a kind and pick from 133 models. A green, yellow or red 
 
 Models that nobody has tried in LocAI yet say so. Well known models that can't run here are listed too, with the reason. That includes the ones from OpenAI, Google and SpaceXSI that exist only as online services: LocAI never connects to those. Some licenses don't allow business use, so look at the title before you earn money with a result.
 
-The first time you open LocAI, it checks your PC: processor, memory, graphics card and free disk space. It takes a few seconds, everyone has to do it once, and nothing about your computer leaves it.
+The first time you open LocAI, it checks your PC: processor, memory, graphics card, and every SSD and hard disk with its size and free space. It takes a few seconds, everyone has to do it once, and nothing about your computer leaves it.
 
 Clips are up to five seconds long, and only the LTX models add sound. LocAI can't copy a real person's voice. Chat models can make all of these as well, and you can turn that off on the **Access** page.
 

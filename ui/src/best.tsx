@@ -22,7 +22,7 @@ export function BestModels({ most = Infinity }: { most?: number }) {
   useEffect(() => { if (here) void post("magnitude/look").catch(() => {}); }, [here]);
   if (!data) return <Problem text={error} />;
   if (!data.offered) return <Empty title="Not for this kind of computer"><p>Magnitude has no version for it. The other tabs have models that work.</p></Empty>;
-  if (!here) return <section className="card"><h2>Find the best models for this PC</h2><p>LocAI uses {page}, a free and open source engine, for this. It measures your memory, graphics card and disk, then lists the strongest open models that run well here. It can also spread a large model over all three. Everything stays on this computer.</p><MagnitudeSetup data={data} reload={reload} /></section>;
+  if (!here) return <section className="card"><h2>Find the best models for this PC</h2><p>LocAI uses {page}, a free and open source engine, for this. It measures your memory, graphics card and disk, then lists the strongest open models that run well here. It can also spread a large model over all three. Everything stays on this computer. Magnitude itself is a download of about 360 MB.</p><MagnitudeSetup data={data} reload={reload} /></section>;
   const shown = data.models.filter((m: any, i: number) => i < most || m.state), first = !data.models.some((m: any) => m.state), top = shown.find((m: any) => m.suits.level === "good") || shown[0];
   const wait = data.preparing || (data.starting && "Starting Magnitude") || (!data.models.length && !data.problem && "Getting the list of models");
   return <>

@@ -1,5 +1,11 @@
 # Changes
 
+## Next
+
+- **The best chat models for your PC.** A new tab on the Models page, **Best for this PC**, lists the strongest open models your computer can run, best first, with the speed to expect, a green, yellow or red light and what each license means. The free, open source engine Magnitude ranks and runs them. It can spread a large model over the graphics card, the memory and the disk.
+- **It is part of the first setup.** After the check of your PC, LocAI shows the chat models that fit it, and you can get one right there or skip it. Magnitude is a download of about 360 MB.
+- **The PC check looks at your drives.** It lists every built-in SSD and hard disk with its size and free space, and says which one holds your models. Everyone goes through the check once more after this update. A model that doesn't fit on the disk gets a red light.
+
 ## 0.7.0
 
 This is the last version you have to install by hand. From here on LocAI keeps itself up to date. If you have 0.6.0 or older, install this version once by hand, on the computer and on the phone.

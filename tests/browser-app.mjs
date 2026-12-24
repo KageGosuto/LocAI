@@ -15,7 +15,7 @@ export const until = async (f, what = "it", ms = 15000) => { for (const t = Date
 export async function pastCheck(win) {
   await win.waitForSelector(".side, .first .btn.main:enabled");
   // The check, and after it the models that this computer can run.
-  const go = win.locator(".first .row.end .btn.main"); for (let i = 0; i < 2 && (await go.count()); i++) await go.click();
+  const go = win.locator(".first .row.end .btn").last(); for (let i = 0; i < 2 && (await go.count()); i++) await go.click();
   await win.waitForSelector(".side");
 }
 
