@@ -80,7 +80,14 @@ try {
   await p.click("text=See versions"); await p.click("dialog >> text=Download");
   const model = path.join(root, "data/models/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"); await until(() => fs.existsSync(model), "the model on the computer", 40000);
   await p.click("[role=tab] >> text=On this computer"); await p.waitForSelector('[aria-label^="Delete acme"]'); shot("5-models");
-  await p.click('[aria-label^="Delete acme"]'); sh("input keyevent KEYCODE_BACK"); await p.waitForSelector("dialog", { state: "detached" }); assert.ok(fs.existsSync(model), "Back keeps the model");
+  await p.click('[aria-label^="Delete acme"]'); 
+  // Android's own keyboard takes the first press of Back when it is open.
+  const keyboard = () => /mInputShown=true/.test(sh("dumpsys input_method"));
+  await p.evaluate(() => { window.heard = []; window.native.addEventListener?.("message", (e) => window.heard.push(String(e.data).slice(0, 60))); for (const t of ["keydown", "cancel", "close"]) document.addEventListener(t, (e) => window.heard.push(`${t} ${e.key || ""}`), true); });
+  if (keyboard()) { step("the keyboard was open, so Back closes it first"); sh("input keyevent KEYCODE_BACK"); await until(() => !keyboard(), "the keyboard to go"); }
+  sh("input keyevent KEYCODE_BACK");
+  await p.waitForSelector("dialog", { state: "detached", timeout: 15000 }).catch(async (e) => { shot("back-failed"); console.log(`After Back the page heard ${JSON.stringify(await p.evaluate(() => window.heard))}. Keyboard: ${keyboard()}. ${sh("dumpsys window windows").match(/mCurrentFocus.*/)?.[0]}`); throw e; });
+  assert.ok(fs.existsSync(model), "Back keeps the model");
   await p.click('[aria-label^="Delete acme"]'); await p.click("dialog >> text=Delete model"); await until(() => !fs.existsSync(model), "the model to go", 40000);
   step("the phone puts a model on the computer and deletes it"); await p.click('[aria-label="Back to chats"]');
 
