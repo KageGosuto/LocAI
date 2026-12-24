@@ -15,7 +15,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -57,7 +57,7 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
-          script: HUNT=1 NEWER_APP="$RUNNER_TEMP/newer.apk" xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs 2>&1 | tee hunt.log; grep -q "HUNT closed" hunt.log
+          script: HUNT=${{ matrix.n }} NEWER_APP="$RUNNER_TEMP/newer.apk" xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs 2>&1 | tee hunt.log; grep -q "HUNT closed" hunt.log
       - uses: actions/upload-artifact@v6
         if: always()
         with: { name: 'android-pictures-${{ matrix.n }}', path: shots, if-no-files-found: ignore }

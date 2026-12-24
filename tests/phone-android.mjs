@@ -37,6 +37,13 @@ try {
   const code = `LOCAI1.${Buffer.from(JSON.stringify({ ...j, a: ["10.99.99.99"] })).toString("base64url")}`;
 
   adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
+  if (process.env.HUNT) {
+    // TEMPORARY: the home screen hangs on purpose, once with and once without the setting that keeps Android from asking about it.
+    const quiet = process.env.HUNT % 2 === 1; if (quiet) sh("settings put global hide_error_dialogs 1");
+    adb("root"); await wait(3000); adb("wait-for-device"); sh("input keyevent KEYCODE_HOME"); await wait(3000);
+    const id = sh("pidof com.google.android.apps.nexuslauncher").trim(); sh(`kill -STOP ${id}`); sh("input keyevent --async KEYCODE_DPAD_DOWN"); sh("input keyevent --async KEYCODE_DPAD_DOWN"); await wait(12000);
+    console.log(`HUNT ${quiet ? "with" : "without"} the setting, home screen hung. ${sh("dumpsys window | grep mCurrentFocus").trim()}\n${sh("logcat -b events -d").split("\n").filter((l) => /am_anr/.test(l)).join("\n").slice(0, 600)}`);
+  }
   const start = () => sh(`am start -W -n ${pkg}/.MainActivity`);
   start();
   const [device] = await _android.devices();
