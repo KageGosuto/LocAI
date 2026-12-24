@@ -8,6 +8,7 @@ import { AppError, announce, dir, errText, exe, isWin, kvGet, kvSet, settings, s
 import { fetchFile } from "./downloads.ts";
 import { hardware, type Hardware } from "./hardware.ts";
 import { createJob, getJob, killTree, patchJob, runLines, track } from "./jobs.ts";
+import { loadBest, magnitudeBase, unloadBest } from "./magnitude.ts";
 import { findModel, type LocalModel } from "./models.ts";
 
 const RELEASES = process.env.LOCAI_ENGINE_RELEASES || "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15";
@@ -129,11 +130,15 @@ export function findUp(root: string, name: string): string | null {
 export interface LoadOptions { contextSize?: number; gpuLayers?: number }
 export interface Loaded {
   id: string; name: string; status: "loading" | "ready"; port: number; key: string; context: number; vision: boolean; tools?: boolean; since: number; lastUsed: number; busy: number;
-  options: LoadOptions; child: ChildProcess; log: string[]; ready: Promise<void>;
+  options: LoadOptions; log: string[]; ready: Promise<void>;
+  /** Where requests go. */
+  base: string;
+  /** The llama.cpp process, or Magnitude's name for a model that runs there together with others. */
+  child?: ChildProcess; magnitude?: string;
 }
 const loaded = new Map<string, Loaded>();
 export const contextOf = (id: string) => loaded.get(id)?.context || 0;
-export const publicLoaded = () => [...loaded.values()].map(({ child, key, ready, log, ...rest }) => ({ ...rest, pid: child.pid, log: log.slice(-60) }));
+export const publicLoaded = () => [...loaded.values()].map(({ child, key, ready, log, base, ...rest }) => ({ ...rest, pid: child?.pid, log: log.slice(-60) }));
 
 export const freePort = () => new Promise<number>((ok, bad) => {
   const s = net.createServer();
@@ -156,6 +161,8 @@ const queue = new Map<string, Promise<Loaded>>();
 export async function loadModel(id: string, options: LoadOptions = {}): Promise<Loaded> {
   const pending = queue.get(id);
   if (pending) return pending;
+  // Magnitude decides about context and layers itself.
+  if (findModel(id).magnitude) options = {};
   const cur = loaded.get(id);
   const changed = cur && Object.keys(options).some((k) => (options as any)[k] !== undefined && (options as any)[k] !== (cur.options as any)[k]);
   // Reloading with other options would cut off whoever is using it, such as an agent at work.
@@ -186,7 +193,7 @@ export async function together(ids: string[]) {
 async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   if (m.problem) throw new AppError(m.problem);
   if (m.format !== "gguf") throw new AppError("Chat needs a GGUF model. Convert this one on the Export page first.");
-  const server = engineFile("llama-server");
+  const server = m.magnitude ? "" : engineFile("llama-server");
   const s = settings();
   while (loaded.size >= Math.max(1, s.maxLoadedModels)) {
     const idle = [...loaded.values()].filter((l) => !l.busy).sort((a, b) => a.lastUsed - b.lastUsed)[0];
@@ -199,6 +206,7 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
     if ([...loaded.keys()].reduce((n, id) => n + size(id), takes(m)) <= have) break;
     if (!l.busy) await unloadModel(l.id);
   }
+  if (m.magnitude) return startBest(m, m.magnitude);
   const port = await freePort();
   const key = randomBytes(24).toString("hex");
   const wanted = options.contextSize ?? s.contextSize;
@@ -217,7 +225,7 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   // The key goes through the environment so that it doesn't show in the process list.
   const env = { ...process.env, LLAMA_API_KEY: key, ...(isWin ? {} : { LD_LIBRARY_PATH: [folder, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") }) };
   const child = track(spawn(server, args, { cwd: folder, env, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] }));
-  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, tools: m.info?.tools, since: Date.now(), lastUsed: Date.now(), busy: 0, options, child, log: [], ready: Promise.resolve() };
+  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, tools: m.info?.tools, since: Date.now(), lastUsed: Date.now(), busy: 0, options, base: `http://127.0.0.1:${port}/v1`, child, log: [], ready: Promise.resolve() };
   const onData = (d: Buffer) => { l.log.push(...d.toString().split(/\r?\n/).filter(Boolean)); if (l.log.length > 400) l.log.splice(0, 200); };
   child.stdout!.on("data", onData);
   child.stderr!.on("data", onData);
@@ -253,13 +261,35 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   return l;
 }
 
+async function startBest(m: LocalModel, ref: string): Promise<Loaded> {
+  const l: Loaded = { id: m.id, name: m.name, status: "loading", port: 0, key: "", context: 0, vision: !!m.projector, tools: m.info?.tools, since: Date.now(), lastUsed: Date.now(), busy: 0, options: {}, base: "", magnitude: ref, log: [], ready: Promise.resolve() };
+  loaded.set(m.id, l);
+  announce("engine");
+  l.ready = (async () => {
+    try {
+      l.context = await loadBest(ref, () => loaded.get(m.id) === l);
+      l.base = magnitudeBase();
+      l.status = "ready";
+    } catch (e) { if (loaded.get(m.id) === l) loaded.delete(m.id); throw e; } finally { announce("engine"); }
+  })();
+  await l.ready;
+  return l;
+}
+export const holdsBest = () => [...loaded.values()].some((l) => l.magnitude);
+/** Magnitude has ended, and every model it held with it. */
+export function dropBest() { for (const l of loaded.values()) if (l.magnitude) loaded.delete(l.id); announce("engine"); }
+
 export async function unloadModel(id: string) {
   const l = loaded.get(id);
   if (!l) return;
   loaded.delete(id);
-  const gone = new Promise((r) => (l.child.exitCode !== null ? r(0) : l.child.once("exit", r)));
-  killTree(l.child);
-  await Promise.race([gone, sleep(5000)]);
+  const child = l.child;
+  if (l.magnitude) await unloadBest(l.magnitude);
+  else if (child) {
+    const gone = new Promise((r) => (child.exitCode !== null ? r(0) : child.once("exit", r)));
+    killTree(child);
+    await Promise.race([gone, sleep(5000)]);
+  }
   announce("engine");
 }
 export const unloadAll = async () => void (await Promise.all([...loaded.keys()].map(unloadModel)));

@@ -1,0 +1,54 @@
+// The real Magnitude inside LocAI: install, check of the computer, list of models, download, chat, tools and clean closing.
+// Run it with GH_TOKEN set when GitHub limits lookups from this network.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-real-"))), H = { cookie: "locai=tok" }, win = process.platform === "win32", began = Date.now();
+const log = (...a) => console.log(`${((Date.now() - began) / 1000).toFixed(0).padStart(4)}s`, ...a);
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const until = async (f, minutes, what) => { for (const at = Date.now(); Date.now() - at < minutes * 60000; ) { const v = await f(); if (v) return v; await wait(1000); } throw new Error(`Timed out waiting for ${what}`); };
+const releases = await (await fetch("https://api.github.com/repos/magnitudedev/magnitude/releases?per_page=10", { headers: process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {} })).text();
+const relay = http.createServer((q, r) => r.end(releases)); await new Promise((ok) => relay.listen(0, "127.0.0.1", ok));
+process.env.LOCAI_MAGNITUDE_RELEASES = `http://127.0.0.1:${relay.address().port}`;
+const t = await import("../dist-test/testing.mjs"), s = await t.startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}/api`;
+const api = async (m, p, b) => { const r = await fetch(`${base}/${p}`, { method: m, headers: { ...H, ...(b ? { "content-type": "application/json" } : {}) }, body: b && JSON.stringify(b) }), j = await r.json().catch(() => null); if (!r.ok) throw new Error(`${p}: ${j?.error}`); return j; };
+const mine = () => (win ? spawnSync("tasklist").stdout : spawnSync("ps", ["-eo", "pid,args"]).stdout).toString().split("\n").filter((l) => /magnitude(-|\.exe|\b.*serve)|icn/i.test(l) && !/magnitude-real/.test(l));
+async function say(model, text, options, access) {
+  await api("PATCH", "settings", { access: "off", ...access });
+  const c = await api("POST", "chats", { model, options }), at = Date.now(), { run } = await api("POST", `chats/${c.id}/send`, { text }), r = await fetch(`${base}/runs/${run}`, { headers: H });
+  let rest = "", last; for await (const x of r.body) { const l = (rest + Buffer.from(x)).split("\n"); rest = l.pop(); for (const y of l) if (y.startsWith("data:")) last = JSON.parse(y.slice(5)); }
+  log("ANSWER", `${((Date.now() - at) / 1000).toFixed(1)}s`, JSON.stringify(last.message.parts).slice(0, 1500), JSON.stringify(last.message.meta)); return last.message;
+}
+let failed = false;
+try {
+  const c = await api("POST", "check"); log("DRIVES", JSON.stringify(c.drives)); assert.ok(c.drives.some((d) => d.here && d.free > 0));
+  await api("PATCH", "settings", { searchOtherApps: false });
+  await api("POST", "magnitude/install"); let last = "";
+  await until(async () => { const m = await api("GET", "magnitude"), x = m.job && `${m.job.state.phase} ${m.job.error || ""}`; if (x !== last) log("INSTALL", (last = x)); if (m.job?.status === "failed") throw new Error(m.job.error); return m.installed && !m.job; }, 15, "the install");
+  log("RUNNING", mine());
+  const list = await until(async () => { const m = await api("POST", "magnitude/look"), x = `${m.preparing} ${m.models.length} ${m.problem}`; if (x !== last) log("LIST", (last = x)); await wait(3000); return m.models.length && !m.preparing && m; }, 12, "the list");
+  for (const m of list.models) log("MODEL", JSON.stringify(m));
+  assert.ok(list.models.every((m) => m.name && m.size > 0 && m.context > 0 && m.terms.title && m.suits.text));
+  const pick = [...list.models].sort((a, b) => a.size - b.size)[0]; log("PICK", pick.id);
+  await api("POST", "magnitude/get", { id: pick.id });
+  const here = await until(async () => { const m = (await api("GET", "magnitude")).models.find((x) => x.id === pick.id), x = `${m?.state} ${Math.floor((m?.received / m?.total) * 4) / 4}`; if (x !== last) log("GET", (last = x), m?.error); if (m?.state === "failed") throw new Error(m.error); return m?.local && m; }, 12, "the download");
+  log("HERE", JSON.stringify((await api("GET", "models"))[0]));
+  const ref = `local:${here.local}`, text = (m) => m.parts.filter((p) => p.type === "text").map((p) => p.text).join("");
+  assert.match(text(await say(ref, "What is the capital of France? Answer in one word.", { thinking: false, sampling: { repeat_penalty: 1.05, top_k: 40, min_p: 0.05, temperature: 0.2 } })), /Paris/);
+  log("LOADED", JSON.stringify((await api("GET", "status")).loaded.map(({ log, ...l }) => l)));
+  fs.mkdirSync(path.join(root, "files")); fs.writeFileSync(path.join(root, "files", "code.txt"), "The secret number is 7351.");
+  const used = await say(ref, `Read the file ${path.join(root, "files", "code.txt")} and tell me the secret number.`, {}, { access: "read", accessFolders: [path.join(root, "files")], accessAsk: "never" });
+  log(/7351/.test(text(used)) ? "TOOLS work" : "TOOLS failed, which can be the small model's fault");
+  const score = await api("POST", `models/${here.local}/check-tools`); log("SCORE", JSON.stringify(score));
+  assert.ok(score.passed > 0, "at least one tool call gets through");
+  const long = await say(ref, "word ".repeat(400000)); log("TOO LONG", JSON.stringify(long).slice(-400));
+  await api("POST", `models/${here.local}/unload`); assert.equal((await api("GET", "status")).loaded.length, 0);
+  await api("DELETE", `models/${here.local}`); assert.equal((await api("GET", "models")).length, 0);
+} catch (e) { failed = true; console.error(e); const f = path.join(root, "data/magnitude/data/logs/service.log"); if (fs.existsSync(f)) console.error(fs.readFileSync(f, "utf8").slice(-6000)); }
+await s.close(); relay.close(); await wait(3000);
+const left = mine(); log("LEFT", left); if (left.length) failed = true;
+process.exit(failed ? 1 : 0);

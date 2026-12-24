@@ -2,13 +2,17 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { AppError, announce, db, dir, home, notFound, settings } from "./core.ts";
+import { AppError, announce, db, dir, home, kvGet, notFound, settings } from "./core.ts";
 import { type GgufInfo, quantFromName, readGguf } from "./gguf.ts";
 
 export interface LocalModel {
   id: string; name: string; path: string; size: number; format: "gguf" | "safetensors"; source: string;
   quant?: string; projector?: string; info?: GgufInfo; owned: boolean; modified: number; adapter?: boolean; problem?: string;
+  /** Magnitude's own name for a model that it runs. The others run in llama.cpp. */
+  magnitude?: string;
 }
+/** A model that Magnitude downloaded, as it was when LocAI last asked. */
+export interface MagnitudeModel { ref: string; name: string; size: number; context: number; max: number; arch: string; sees: boolean; tools: boolean; thinks: boolean; path: string }
 
 export const modelsDir = () => dir("models");
 const idOf = (p: string) => createHash("sha1").update(p).digest("hex").slice(0, 16);
@@ -90,6 +94,15 @@ function scanFolder(root: string, source: string, owned: boolean, out: Map<strin
   }
 }
 
+export const magnitudeId = (ref: string) => idOf(`magnitude:${ref}`);
+function listMagnitude(out: Map<string, LocalModel>) {
+  for (const m of kvGet<MagnitudeModel[]>("magnitudeModels", [])) {
+    const id = magnitudeId(m.ref);
+    out.set(id, { id, name: m.name, path: m.path, size: m.size, format: "gguf", source: "Magnitude", projector: m.sees ? m.path : undefined, owned: true, modified: 0, magnitude: m.ref,
+      info: { arch: m.arch, context: m.max, layers: 0, template: true, tools: m.tools, thinking: m.thinks, projector: false, embedding: false } });
+  }
+}
+
 /** Ollama keeps weights as unnamed blobs, so names come from its manifests. */
 function scanOllama(out: Map<string, LocalModel>) {
   const root = process.env.OLLAMA_MODELS || path.join(home, ".ollama", "models");
@@ -119,6 +132,7 @@ export function localModels(fresh = false): LocalModel[] {
   const s = settings();
   const out = new Map<string, LocalModel>();
   scanFolder(modelsDir(), "LocAI", true, out);
+  listMagnitude(out);
   for (const f of s.modelFolders) scanFolder(f, "Your folder", false, out);
   for (const f of s.modelFiles) if (fs.existsSync(f)) scanFolder(path.dirname(f), "Your file", false, out, f);
   if (s.searchOtherApps) {

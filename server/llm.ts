@@ -40,16 +40,18 @@ export async function stream(i: StreamInput, onDelta: OnDelta): Promise<StreamRe
 
 /** plain describes the tools in words, for models without a tool format of their own. */
 async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boolean): Promise<StreamResult> {
-  const base = `http://127.0.0.1:${l.port}/v1`, tools = i.tools || [];
+  const tools = i.tools || [];
   const s = Object.fromEntries(Object.entries(i.sampling || {}).filter(([, v]) => v !== undefined && v !== null)) as Sampling;
-  const body: any = { model: l.name, messages: plain ? asText(i.messages, tools) : i.messages, stream: true, stream_options: { include_usage: true }, ...s };
+  const body: any = { model: l.magnitude || l.name, messages: plain ? asText(i.messages, tools) : i.messages, stream: true, stream_options: { include_usage: true }, ...s };
   if (body.max_tokens !== undefined && body.max_tokens <= 0) delete body.max_tokens;
+  // Magnitude knows this setting under another name.
+  if (l.magnitude && "repeat_penalty" in body) { body.repetition_penalty = body.repeat_penalty; delete body.repeat_penalty; }
   if (tools.length && !plain) body.tools = tools;
   if (i.schema) body.response_format = { type: "json_schema", json_schema: { name: "answer", schema: i.schema } };
   if (i.thinking !== undefined) body.chat_template_kwargs = { enable_thinking: i.thinking };
   let res: Response;
   try {
-    res = await fetch(`${base}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${l.key}` }, body: JSON.stringify(body), signal: i.signal });
+    res = await fetch(`${l.base}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", ...(l.key ? { authorization: `Bearer ${l.key}` } : {}) }, body: JSON.stringify(body), signal: i.signal });
   } catch (e) {
     if (i.signal.aborted) throw e;
     throw new AppError("The model stopped unexpectedly. Send the message again to reload it.", 502);

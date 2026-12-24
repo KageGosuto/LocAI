@@ -1,0 +1,23 @@
+# Installs the real Magnitude through LocAI, and downloads and chats with the smallest model it recommends.
+name: Magnitude
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/project-thread-l8lf43"]
+    paths: ["server/magnitude.ts", "tests/magnitude-real.mjs", ".github/workflows/magnitude.yml"]
+permissions:
+  contents: read
+concurrency: { group: "magnitude-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  real:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest] } }
+    runs-on: "${{ matrix.os }}"
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build:server
+      - run: node tests/magnitude-real.mjs
+        env: { GH_TOKEN: "${{ github.token }}" }

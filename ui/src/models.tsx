@@ -1,6 +1,7 @@
 import { Download, FolderOpen, Pause, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, count, del, patch, post, size, useData } from "./api";
+import { BestModels } from "./best";
 import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, Page, Problem, Tabs, toast, useAction, useApp } from "./ui";
 
 export const fits: Record<string, [string, string]> = { gpu: ["Fits your graphics card", "good"], split: ["Shared with main memory, slower", "fair"], cpu: ["Runs on the processor", "fair"], "too-big": ["Too large for this computer", "poor"] };
@@ -79,7 +80,7 @@ function CheckTools({ m }: { m: any }) {
 
 export function ModelsPage() {
   const { go, status, arg } = useApp();
-  const [tab, setTab] = useState(arg === "train" ? "train" : arg === "find" ? "gguf" : "mine");
+  const [tab, setTab] = useState(arg === "train" ? "train" : arg === "find" ? "gguf" : arg === "best" ? "best" : "mine");
   const [q, setQ] = useState(""), later = useLater(q);
   const [sort, setSort] = useState("trendingScore");
   const mine = useData<any[]>("models?fresh", ["models"]);
@@ -87,20 +88,21 @@ export function ModelsPage() {
   const [repo, setRepo] = useState(""), [hub, setHub] = useState(""), [gone, setGone] = useState<any>(null);
   const [busy, act] = useAction();
   const loaded = new Set((status?.loaded || []).map((l: any) => l.id));
-  useEffect(() => { if (mine.data && !mine.data.length && tab === "mine") setTab("gguf"); }, [mine.data]);
-  return <Page title="Models" about="Keep the models on this computer in one place, and get new ones from Hugging Face, GitHub, Ollama or a link.">
+  useEffect(() => { if (mine.data && !mine.data.length && tab === "mine") setTab(status?.best === false ? "gguf" : "best"); }, [mine.data]);
+  useEffect(() => { if (arg === "best") setTab("best"); }, [arg]);
+  return <Page title="Models" about="Keep the models on this computer in one place, and see which ones run best here, and get new ones from Hugging Face, GitHub, Ollama or a link.">
     <Downloads />
-    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", "Link or file"], ["train", "To train"]]} />
+    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ...(status?.best === false ? [] : [["best", "Best for this PC"] as [string, string]]), ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", "Link or file"], ["train", "To train"]]} />
     {tab === "mine" ? <>
       {mine.data?.length === 0 && <Empty title="No models yet"><p>Download one, or use a file you already have.</p></Empty>}
       <ul className="rows">{mine.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b>{m.projector && <span className="tag">Sees images</span>}<ToolTag m={m} />{m.info?.thinking && <span className="tag">Thinks</span>}{m.format === "safetensors" && <span className="tag">{m.adapter ? "Adapter" : "For training"}</span>}
         <small>{m.source}{m.info?.context ? `, up to ${count(m.info.context)} tokens` : ""}</small><Problem text={m.problem} /></div><span>{size(m.size)}</span>
         {m.format === "gguf" ? loaded.has(m.id) ? <Button disabled={busy} onClick={() => act(() => post(`models/${m.id}/unload`))}>Unload</Button> : <Button disabled={busy || !!m.problem} onClick={() => act(() => post(`models/${m.id}/load`), "Loaded")}>Load</Button> : !m.adapter && <Button onClick={() => go("train", m.id)}>Train</Button>}
         {m.format === "gguf" && !m.info?.embedding && !m.problem && <CheckTools m={m} />}
-        {window.desktop && <Icon label="Show in folder" onClick={() => void window.desktop!.showFolder(m.format === "gguf" ? m.path.replace(/[\\/][^\\/]+$/, "") : m.path)}><FolderOpen size={16} /></Icon>}
+        {window.desktop && !m.magnitude && <Icon label="Show in folder" onClick={() => void window.desktop!.showFolder(m.format === "gguf" ? m.path.replace(/[\\/][^\\/]+$/, "") : m.path)}><FolderOpen size={16} /></Icon>}
         {m.source === "Your file" && <Button disabled={busy} onClick={() => act(async () => { await patch("settings", { modelFiles: status.settings.modelFiles.filter((f: string) => f !== m.path) }); await mine.reload(); }, "Removed from the list. The file is untouched.")}>Remove from list</Button>}
         {m.owned && <Icon label={`Delete ${m.name}`} onClick={() => setGone(m)}><Trash2 size={16} /></Icon>}</li>)}</ul>
-    </> : tab === "github" ? <Github open={setHub} /> : tab === "ollama" ? <OllamaLibrary /> : tab === "link" ? <LinkOrFile found={(site, r) => (site === "github" ? setHub(r) : setRepo(r))} added={() => { void mine.reload(); setTab("mine"); }} /> : <>
+    </> : tab === "best" ? <BestModels /> : tab === "github" ? <Github open={setHub} /> : tab === "ollama" ? <OllamaLibrary /> : tab === "link" ? <LinkOrFile found={(site, r) => (site === "github" ? setHub(r) : setRepo(r))} added={() => { void mine.reload(); setTab("mine"); }} /> : <>
       <div className="row filters"><input type="search" aria-label="Search Hugging Face" placeholder="Search Hugging Face" value={q} onChange={(e) => setQ(e.target.value)} /><select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}><option value="trendingScore">Popular now</option><option value="downloads">Most downloaded</option><option value="likes">Most liked</option><option value="lastModified">Recently updated</option></select></div>
       {tab === "train" && <p className="muted">Training needs the original weights. Models of 1 to 8 billion parameters suit most home graphics cards.</p>}
       <Problem text={found.error} />{found.loading && !found.data && <p className="wait"><span className="spin" />Searching</p>}
