@@ -15,6 +15,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -44,7 +45,7 @@ jobs:
           version=$(node -p "require('./package.json').version"); cd android/app/build/outputs/apk/release; mkdir -p "$GITHUB_WORKSPACE/app"
           if [ -f app-release.apk ]; then cp app-release.apk "$GITHUB_WORKSPACE/app/LocAI-$version-android.apk"; "$(ls -d $ANDROID_HOME/build-tools/36.*/ | tail -1)apksigner" verify --print-certs app-release.apk; else cp app-release-unsigned.apk "$GITHUB_WORKSPACE/app/LocAI-$version-android-unsigned.apk"; fi
       - uses: actions/upload-artifact@v6
-        with: { name: LocAI-android, path: app/*.apk, if-no-files-found: error }
+        with: { name: 'LocAI-android-${{ matrix.n }}', path: app/*.apk, if-no-files-found: error }
       - run: npx install-electron
       - run: node scripts/godot.mjs
       - name: Let the emulator use the processor directly
@@ -56,7 +57,7 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disable-animations: true
-          script: HUNT=1 NEWER_APP="$RUNNER_TEMP/newer.apk" xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs
+          script: HUNT=1 NEWER_APP="$RUNNER_TEMP/newer.apk" xvfb-run -a -s "-screen 0 1280x800x24" node tests/phone-android.mjs 2>&1 | tee hunt.log; grep -q "HUNT closed" hunt.log
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: android-pictures, path: shots, if-no-files-found: ignore }
+        with: { name: 'android-pictures-${{ matrix.n }}', path: shots, if-no-files-found: ignore }
