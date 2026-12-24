@@ -23,8 +23,9 @@ test("nobody gets past the first check, and it isn't asked again", { skip, timeo
     assert.match(await win.locator(".first .facts").innerText(), /Processor[\s\S]*Memory[\s\S]*Graphics card[\s\S]*free/); await shot("check");
     await win.getByRole("button", { name: "Continue" }).click();
     // The chat models that this computer can run are part of the first setup.
-    await win.getByRole("button", { name: "Set up Magnitude" }).waitFor(); assert.equal(await win.locator(".side").count(), 0); await shot("setup-models");
-    await win.getByRole("button", { name: "Set up Magnitude" }).click(); await win.waitForSelector(".models > li", { timeout: 60000 });
+    await win.getByRole("heading", { name: "Chat models your PC can run" }).waitFor(); assert.equal(await win.locator(".side").count(), 0); await shot("setup-models");
+    // Nobody has to ask for Magnitude.
+    await win.waitForSelector(".models > li", { timeout: 60000 });
     assert.match(await win.locator(".models > li").first().innerText(), /Works well[\s\S]*Smart 9B[\s\S]*Best for this PC[\s\S]*Free for any use[\s\S]*30 tokens a second/); await shot("setup-list");
     await win.getByRole("button", { name: "Get Smart 9B Q4" }).click(); await win.locator(".models .bar").waitFor(); await shot("setup-getting"); await win.locator(".models > li").first().getByText("Ready").waitFor();
     await win.getByRole("button", { name: "Start using LocAI" }).click(); await win.waitForSelector(".side");

@@ -8,7 +8,7 @@ Created by **Shaun Rustage**. All i ask is for credit to be given (Shaun Rustage
 
 Get the newest setup file from [Releases](https://github.com/KageGosuto/LocAI/releases) and run it. If you prefer not to install anything, unzip the zip file and open `LocAI.exe`. The build isn't signed, so Windows shows a blue SmartScreen notice. Choose **More info**, then **Run anyway**.
 
-1. LocAI checks your PC, then shows the strongest chat models it can run. Choose **Set up Magnitude** to see them, and **Get** the one you like. You can skip this and do it later.
+1. LocAI checks your PC, then shows the strongest chat models it can run. The engine behind that list, Magnitude, installs by itself (about 360 MB). **Get** the one you like, or do it later.
 2. Choose the model at the top of **Chat**.
 3. To use models from other places, or ones you already have, also choose **Set up the engine**. LocAI picks the llama.cpp build for your graphics card.
 

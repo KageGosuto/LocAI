@@ -14,7 +14,7 @@ const until = async (f, minutes, what) => { for (const at = Date.now(); Date.now
 const releases = await (await fetch("https://api.github.com/repos/magnitudedev/magnitude/releases?per_page=10", { headers: process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {} })).text();
 const relay = http.createServer((q, r) => r.end(releases)); await new Promise((ok) => relay.listen(0, "127.0.0.1", ok));
 process.env.LOCAI_MAGNITUDE_RELEASES = `http://127.0.0.1:${relay.address().port}`;
-const t = await import("../dist-test/testing.mjs"), s = await t.startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}/api`;
+const t = await import("../dist-test/testing.mjs"), s = await t.startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok", magnitude: true }), base = `http://127.0.0.1:${s.port}/api`;
 const api = async (m, p, b) => { const r = await fetch(`${base}/${p}`, { method: m, headers: { ...H, ...(b ? { "content-type": "application/json" } : {}) }, body: b && JSON.stringify(b) }), j = await r.json().catch(() => null); if (!r.ok) throw new Error(`${p}: ${j?.error}`); return j; };
 const mine = () => (win ? spawnSync("tasklist").stdout : spawnSync("ps", ["-eo", "pid,args"]).stdout).toString().split("\n").filter((l) => /magnitude(-|\.exe|\b.*serve)|icn/i.test(l) && !/magnitude-real/.test(l));
 async function say(model, text, options, access) {
@@ -27,7 +27,7 @@ let failed = false;
 try {
   const c = await api("POST", "check"); log("DRIVES", JSON.stringify(c.drives)); assert.ok(c.drives.some((d) => d.here && d.free > 0));
   await api("PATCH", "settings", { searchOtherApps: false });
-  await api("POST", "magnitude/install"); let last = "";
+  let last = "";
   await until(async () => { const m = await api("GET", "magnitude"), x = m.job && `${m.job.state.phase} ${m.job.error || ""}`; if (x !== last) log("INSTALL", (last = x)); if (m.job?.status === "failed") throw new Error(m.job.error); return m.installed && !m.job; }, 15, "the install");
   log("RUNNING", mine());
   let quiet = 0;

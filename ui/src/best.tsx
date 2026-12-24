@@ -10,7 +10,8 @@ const page = <a href="https://github.com/magnitudedev/magnitude" target="_blank"
 export function MagnitudeSetup({ data, reload, again }: { data: any; reload: () => Promise<void>; again?: boolean }) {
   const [busy, act] = useAction(), j = data.job;
   if (j?.status === "running") return <div><p className="wait" role="status"><span className="spin" />{j.state.phase}{j.state.total ? `, ${size(j.state.received || 1)} of ${size(j.state.total)}` : ""}</p>{j.state.total > 0 && <Bar value={j.state.received} total={j.state.total} />}</div>;
-  return <><Problem text={j?.error} /><Button kind={again ? "" : "main"} busy={busy} onClick={() => act(async () => { await post("magnitude/install"); await reload(); })}>{again ? "Update or reinstall" : "Set up Magnitude"}</Button></>;
+  if (data.soon) return <p className="wait" role="status"><span className="spin" />Starting the download</p>;
+  return <><Problem text={j?.error} /><Button kind={again ? "" : "main"} busy={busy} onClick={() => act(async () => { await post("magnitude/install"); await reload(); })}>{again ? "Update or reinstall" : j?.error ? "Try again" : "Set up Magnitude"}</Button></>;
 }
 export const useMagnitude = () => useData<any>("magnitude", ["magnitude", "jobs", "models"], 1500);
 
@@ -22,7 +23,7 @@ export function BestModels({ most = Infinity }: { most?: number }) {
   useEffect(() => { if (here) void post("magnitude/look").catch(() => {}); }, [here]);
   if (!data) return <Problem text={error} />;
   if (!data.offered) return <Empty title="Not for this kind of computer"><p>Magnitude has no version for it. The other tabs have models that work.</p></Empty>;
-  if (!here) return <section className="card"><h2>Find the best models for this PC</h2><p>LocAI uses {page}, a free and open source engine, for this. It measures your memory, graphics card and disk, then lists the strongest open models that run well here. It can also spread a large model over all three. Everything stays on this computer. Magnitude itself is a download of about 360 MB.</p><MagnitudeSetup data={data} reload={reload} /></section>;
+  if (!here) return <section className="card"><h2>{data.soon || data.job?.status === "running" ? "Setting up Magnitude" : "Find the best models for this PC"}</h2><p>LocAI uses {page}, a free and open source engine, for this. It measures your memory, graphics card and disk, then lists the strongest open models that run well here. It can also spread a large model over all three. Everything stays on this computer. LocAI downloads it once, about 360 MB, and that goes on when you leave this page.</p><MagnitudeSetup data={data} reload={reload} /></section>;
   const shown = data.models.filter((m: any, i: number) => i < most || m.state), first = !data.models.some((m: any) => m.state), top = shown.find((m: any) => m.suits.level === "good") || shown.find((m: any) => m.suits.level === "fair");
   const wait = data.preparing || (data.starting && "Starting Magnitude") || (!data.known && !data.models.length && !data.problem && "Getting the list of models");
   return <>
