@@ -80,7 +80,7 @@ function real(p: string): string {
   for (let head = p; ; ) {
     try { return path.join(fs.realpathSync.native(head), ...tail); } catch (e) {
       const code = (e as any).code;
-      if (code !== "ENOENT") throw new AppError(code === "EACCES" || code === "EPERM" ? "Windows or the system doesn't allow opening that path." : `That path can't be used (${code}).`);
+      if (code !== "ENOENT") throw new AppError(code === "EACCES" || code === "EPERM" ? "The system doesn't allow opening that path." : `That path can't be used (${code}).`);
       if (fs.lstatSync(head, { throwIfNoEntry: false })) throw new AppError("That path is a link to something that doesn't exist.");
       const up = path.dirname(head);
       if (up === head) throw new AppError("That drive or folder doesn't exist.");
@@ -92,14 +92,15 @@ function real(p: string): string {
 
 // Keys and saved passwords stay closed at every level.
 const secret = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", "keychains", ".mozilla", ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc"]);
-const secretPairs = [["microsoft", "credentials"], ["microsoft", "protect"], ["microsoft", "vault"], ["chrome", "user data"], ["edge", "user data"], ["brave-browser", "user data"], ["mozilla", "firefox"], [".config", "gcloud"], [".config", "gh"], [".config", "google-chrome"], [".config", "chromium"], [".cache", "huggingface", "token"]];
+const secretPairs = [["microsoft", "credentials"], ["microsoft", "protect"], ["microsoft", "vault"], ["chrome", "user data"], ["edge", "user data"], ["brave-browser", "user data"], ["mozilla", "firefox"], [".config", "gcloud"], [".config", "gh"], [".config", "google-chrome"], [".config", "chromium"], [".cache", "huggingface", "token"],
+  ...["google", "firefox", "bravesoftware", "microsoft edge", "chromium", "com.apple.tcc"].map((x) => ["application support", x]), ...["cookies", "safari", "mail", "messages"].map((x) => ["library", x])];
 const segments = (p: string) => p.toLowerCase().split(/[\\/]+/).filter(Boolean);
 function isSecret(p: string) {
   const s = segments(p);
   return s.some((x, i) => secret.has(x) || secretPairs.some((w) => w.every((y, j) => s[i + j] === y)));
 }
 // Files that run by themselves later. Changing one would be a way around the "no programs" rule.
-const startup = new Set([".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", "profile.ps1", "microsoft.powershell_profile.ps1", "microsoft.vscode_profile.ps1", "autostart", "launchagents", ".gitconfig"]);
+const startup = new Set([".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", "profile.ps1", "microsoft.powershell_profile.ps1", "microsoft.vscode_profile.ps1", "autostart", "launchagents", "launchdaemons", ".gitconfig"]);
 function runsLater(rel: string) {
   const s = segments(rel);
   return s.some((x, i) => startup.has(x) || (x === ".git" && s.length > i + 1) || (x === ".config" && s[i + 1] === "systemd"));
@@ -136,7 +137,7 @@ export function allowedPath(input: unknown, change = false, itself = false): str
   const root = list.filter((r) => under(target, r.real)).sort((a, b) => b.real.length - a.real.length)[0];
   if (!root) throw new AppError(list.length ? `That is outside the folders the user chose: ${list.map((r) => r.shown).join(", ")}.` : "The user hasn't chosen any folders yet.");
   const rel = path.relative(root.real, target);
-  if (segments(rel).includes("appdata")) throw new AppError("Program data is off limits at this access level.");
+  if (segments(rel).includes("appdata") || (process.platform === "darwin" && [target, root.real].map((p) => under(p, path.join(home, "Library"))).join() === "true,false")) throw new AppError("Program data is off limits at this access level.");
   if (change && runsLater(rel)) throw new AppError("That file can start programs, so it can't be changed at this access level.");
   return target;
 }

@@ -1,0 +1,42 @@
+# Tests LocAI on a Mac with an Apple chip, packs it as a dmg file, and uses the packed app with real models.
+name: Mac
+on:
+  # The Windows workflow runs this on main, before it publishes a release.
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run build:phone
+      - run: npx install-electron
+      - run: npm run dist:mac
+      - name: Open the packed app and chat in it
+        run: node tests/mac-app.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: mac-pictures, path: shots, if-no-files-found: ignore }
+      - run: npm test
+      - uses: actions/upload-artifact@v6
+        with: { name: LocAI-mac, path: "release/LocAI-*.dmg", if-no-files-found: error }
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          curl -sSfL https://download.blender.org/release/Blender5.3/blender-5.3.1.sha256
+          curl -sSfL -o b.dmg https://download.blender.org/release/Blender5.3/blender-5.3.1-macos-arm64.dmg && shasum -a 256 b.dmg && ls -l b.dmg
+          hdiutil attach b.dmg -nobrowse -readonly -mountpoint "$PWD/m" >/dev/null; ls m; du -sh m/Blender.app; codesign -dv m/Blender.app 2>&1; m/Blender.app/Contents/MacOS/Blender --background --version; ls m/Blender.app/Contents/Resources
+          curl -sSfL https://github.com/godotengine/godot-builds/releases/download/4.8-stable/SHA512-SUMS.txt | grep -i macos
+          curl -sSfLO https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_macos.universal.zip; shasum -a 512 Godot*.zip; unzip -q Godot*.zip; du -sh Godot.app; find Godot.app -maxdepth 4; codesign -dv Godot.app 2>&1; Godot.app/Contents/MacOS/Godot --headless --version

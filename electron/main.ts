@@ -104,7 +104,7 @@ if (!app.requestSingleInstanceLock() || ends(process.argv)) app.quit();
 else {
   app.on("second-instance", (_e, args) => { if (ends(args)) { justEnd = true; return app.quit(); } if (hidden(args)) return; if (server) open(); else wanted = true; });
   app.on("window-all-closed", () => { /* Training and agents keep going. Quit from the tray. */ });
-  app.on("activate", () => open());
+  app.on("activate", () => { if (server) open(); else wanted = true; });
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -144,9 +144,12 @@ else {
       ipcMain.on("program-place", (e, id, r, covered) => { if (e.sender === win?.webContents) frame.place(typeof id === "string" ? server!.programs.window(id) : "", box(r) || null, covered === true); });
       ipcMain.on("browser-focus", (e) => { if (e.sender === win?.webContents) browser.focus(); });
       if (!hidden() || wanted) open();
-      tray = new Tray(icon().resize({ width: 16, height: 16 }));
+      const small = icon().resize({ width: 16, height: 16 });
+      if (process.platform === "darwin") small.addRepresentation({ scaleFactor: 2, buffer: icon().resize({ width: 32, height: 32 }).toPNG() });
+      tray = new Tray(small);
       trayMenu();
-      tray.on("click", () => open());
+      // On a Mac a click opens the menu.
+      if (process.platform !== "darwin") tray.on("click", () => open());
       tray.on("balloon-click", () => open(noticed));
     } catch (e) {
       dialog.showErrorBox("LocAI couldn't start", e instanceof Error ? e.message : String(e));
