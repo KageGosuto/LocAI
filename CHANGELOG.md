@@ -5,6 +5,7 @@
 - **MLX, a third engine.** Apple's free, open source engine now has versions for Windows and Linux too. Set it up on the Models page, under **MLX**, and search Hugging Face for models made for it. It needs an NVIDIA card (RTX 20 or GTX 16 series and newer, with an up-to-date driver) and is a download of about 1.5 GB. Nothing downloads until you press the button. On other PCs the tab doesn't show, because MLX is far too slow without such a card.
 - With MLX set up, LocAI can also chat with original weights, such as the ones for training, without converting them first.
 - The first start of a model with MLX on an NVIDIA card can take several minutes, because MLX prepares the card for it. After that it takes seconds.
+- Setting up Python, for training, MLX and some tools, no longer hangs on a slow connection to GitHub.
 - **LocAI for Mac.** For Macs with an Apple chip, as a dmg file, with Blender and Godot inside and MLX or llama.cpp to run models. macOS stops it the first time, because Apple hasn't checked it. The install guide shows how to open it. On a Mac, models can't control the screen, new versions go in by hand, and Blender and Godot open in windows of their own.
 
 ## 0.8.1

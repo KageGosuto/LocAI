@@ -28,6 +28,9 @@ jobs:
         env: { CSC_FOR_PULL_REQUEST: "true" }
       - name: Open the packed app and chat in it
         run: node tests/mac-app.mjs
+      - name: Pictures of the app
+        if: always()
+        run: for f in shots/*.png; do sips -s format jpeg -s formatOptions 45 -Z 1000 "$f" --out s.jpg >/dev/null; echo "LOOK $f $(base64 -i s.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v6
         if: always()
         with: { name: mac-pictures, path: shots, if-no-files-found: ignore }
