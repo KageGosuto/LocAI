@@ -17,7 +17,7 @@
     "start": "npm run build && electron .",
     "test": "npm run build:server && node scripts/test.mjs",
     "dist:win": "npm run build && npm run licenses && node scripts/blender.mjs win && node scripts/godot.mjs win && electron-builder --win zip --x64 --publish never && node scripts/installer.mjs",
-    "dist:mac": "npm run build && npm run licenses && electron-builder --mac dmg --arm64 --publish never",
+    "dist:mac": "npm run build && npm run licenses && node scripts/blender.mjs mac && node scripts/godot.mjs mac && electron-builder --mac dmg --arm64 --publish never",
     "dist:linux": "npm run build && node scripts/godot.mjs linux && electron-builder --linux --x64",
     "licenses": "node scripts/licenses.mjs"
   },
@@ -135,7 +135,18 @@
           "filter": [
             "*.node"
           ]
+        },
+        {
+          "from": "vendor/blender/mac",
+          "to": "blender"
+        },
+        {
+          "from": "vendor/godot/mac",
+          "to": "godot"
         }
+      ],
+      "signIgnore": [
+        "/Contents/Resources/(blender|godot)/"
       ],
       "target": [
         "dmg"

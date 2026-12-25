@@ -10,6 +10,11 @@
       "file": "Godot_v4.8-stable_win64.exe",
       "sha512": "77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a"
     },
+    "mac": {
+      "zip": "Godot_v4.8-stable_macos.arm64.zip",
+      "file": "Godot.app/Contents/MacOS/Godot",
+      "sha512": "3df1db4f3b3ecfaf9d759166e3129881a3cf88e3c2ad9190cbd6d7831c42826aa13aa468e71d83c27368c6fabd0f5689b6902ce3ce350e60a04ac081ae8991b5"
+    },
     "linux": {
       "zip": "Godot_v4.8-stable_linux.x86_64.zip",
       "file": "Godot_v4.8-stable_linux.x86_64",

@@ -1,6 +1,6 @@
 // Takes LocAI out of the finished dmg file, opens it, gets both engines and a small model for each, chats, and quits.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +16,10 @@ assert.ok(fs.lstatSync(path.join(disk, "Applications")).isSymbolicLink(), "the d
 execFileSync("ditto", [path.join(disk, "LocAI.app"), at]); execFileSync("hdiutil", ["detach", disk, "-force"], { stdio: "ignore" });
 // Without a whole signature, macOS calls a downloaded app damaged and offers no way to open it.
 execFileSync("codesign", ["--verify", "--deep", "--strict", at], { stdio: "inherit" });
+const inside = path.join(at, "Contents", "Resources"), read = (f) => JSON.parse(fs.readFileSync(f, "utf8")), blender = read("blender/version.json"), godot = read("godot/version.json");
+assert.ok(execFileSync(path.join(inside, "blender", blender.mac.exe), ["--background", "--version"], { encoding: "utf8" }).includes(`Blender ${blender.version}`));
+assert.match(execFileSync(path.join(inside, "godot", godot.editor.mac.file), ["--headless", "--version"], { encoding: "utf8" }), new RegExp(`^${godot.folder}`));
+for (const a of ["blender/Blender.app", "godot/Godot.app"]) assert.match(spawnSync("codesign", ["-dv", path.join(inside, a)], { encoding: "utf8" }).stderr, /TeamIdentifier=\w{10}/, `${a} keeps its maker's signature`);
 log(`dmg ${Math.round(fs.statSync(dmg).size / 1e6)} MB, app ${execFileSync("du", ["-sh", at], { encoding: "utf8" }).split("\t")[0]}`);
 
 const data = path.join(root, "data"), args = ["--remote-debugging-port=9344", `--user-data-dir=${path.join(root, "profile")}`, "--use-mock-keychain"], env = { ...process.env, LOCAI_DATA: data };

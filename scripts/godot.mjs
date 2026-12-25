@@ -1,14 +1,15 @@
 // Gets the official Godot editor and the parts that LocAI ships with it, and checks each one against a fixed fingerprint.
-// Nothing of it is kept in the repository. Usage: node scripts/godot.mjs [win|linux]
+// Nothing of it is kept in the repository. Usage: node scripts/godot.mjs [win|mac|linux]
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { unzipSync } from "fflate";
 
-const v = JSON.parse(fs.readFileSync("godot/version.json", "utf8")), which = process.argv[2] || (process.platform === "win32" ? "win" : "linux");
+const v = JSON.parse(fs.readFileSync("godot/version.json", "utf8")), which = process.argv[2] || (process.platform === "win32" ? "win" : process.platform === "darwin" ? "mac" : "linux");
 const out = path.join("vendor", "godot", which), ed = v.editor[which];
-if (!ed) throw new Error("Choose win or linux.");
+if (!ed) throw new Error("Choose win, mac or linux.");
 fs.mkdirSync(out, { recursive: true });
 const hash = (kind, b) => createHash(kind).update(b).digest("hex");
 async function get(url, range) {
@@ -25,6 +26,11 @@ const mark = path.join(out, "version.txt"), fresh = fs.existsSync(mark) && fs.re
 
 const jobs = [];
 if (!fresh || !fs.existsSync(path.join(out, ed.file))) jobs.push(get(`${v.from}/${ed.zip}`).then((b) => {
+  if (which === "mac") {
+    // Its signature covers every file, so the app is unpacked whole.
+    const zip = path.join(out, ed.zip); fs.writeFileSync(zip, right(b, ed.sha512, "sha512", ed.zip)); fs.rmSync(path.join(out, "Godot.app"), { recursive: true, force: true });
+    execFileSync("ditto", ["-x", "-k", zip, out]); fs.rmSync(zip); return;
+  }
   const inside = unzipSync(right(b, ed.sha512, "sha512", ed.zip), { filter: (f) => f.name === ed.file });
   put(ed.file, inside[ed.file]);
   fs.chmodSync(path.join(out, ed.file), 0o755);

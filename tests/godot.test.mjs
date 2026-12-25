@@ -30,9 +30,9 @@ test("a program is asked about first, and an agent with its own limits needs its
 });
 // Godot can end without a word while it makes help pages for a small game's scripts, so LocAI gives it an empty list of them.
 test("Godot doesn't make help pages while it opens a game", { skip: skip || (process.platform === "linux" && !process.env.DISPLAY ? "This needs a screen." : false), timeout: 120000 }, () => {
-  const g = godot.createGame({ name: "Quiet", starter: "2d" }), win = process.platform === "win32", folder = path.resolve("vendor/godot", win ? "win" : "linux");
+  const g = godot.createGame({ name: "Quiet", starter: "2d" }), win = process.platform === "win32", folder = path.resolve("vendor/godot", win ? "win" : process.platform === "darwin" ? "mac" : "linux");
   godot.prepare(g.folder);
-  const r = spawnSync(path.join(folder, version.editor[win ? "win" : "linux"].file), ["--editor", "--verbose", "--path", g.folder, "--quit-after", "40", "--position", "-24000,-24000"], { encoding: "utf8", timeout: 100000, maxBuffer: 5e7 }), said = r.stdout + r.stderr;
+  const r = spawnSync(path.join(folder, version.editor[win ? "win" : process.platform === "darwin" ? "mac" : "linux"].file), ["--editor", "--verbose", "--path", g.folder, "--quit-after", "40", "--position", "-24000,-24000"], { encoding: "utf8", timeout: 100000, maxBuffer: 5e7 }), said = r.stdout + r.stderr;
   assert.match(said, /Loading resource: \S*editor_script_doc_cache/); assert.doesNotMatch(said, /documentation cache not found|doc cache is corrupted/);
   fs.rmSync(g.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 });
