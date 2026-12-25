@@ -39,7 +39,15 @@ try {
   adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
   // On a phone that was just set up, Android's home screen can freeze. Android then asks about it on top of this app, and the
   // question takes every key that is pressed. The app's own freezes are looked for at the end.
+  if (process.env.HUNT < 3) {
+    adb("root"); await wait(3000); adb("wait-for-device"); sh("input keyevent KEYCODE_HOME"); await wait(3000);
+    sh(`kill -STOP ${sh("pidof com.google.android.apps.nexuslauncher").trim()}`); sh("input keyevent --async KEYCODE_DPAD_DOWN"); sh("input keyevent --async KEYCODE_DPAD_DOWN"); await wait(12000);
+  }
+  console.log(`HUNT before: ${sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0]}`);
   sh("settings put global hide_error_dialogs 1");
+  // It can also have asked already, before this setting. Ending the frozen app takes its question away.
+  const focus = () => sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0] || "";
+  await until(() => { const frozen = focus().match(/Not Responding: ([\w.]+)/)?.[1]; if (frozen) { console.log(`${frozen} was frozen.`); sh(`am force-stop ${frozen}`); } return !frozen; }, "Android's question about a frozen app to go", 60000);
   const start = () => sh(`am start -W -n ${pkg}/.MainActivity`);
   start();
   const [device] = await _android.devices();
@@ -91,7 +99,7 @@ try {
     sh("input keyevent KEYCODE_BACK");
     await p.waitForSelector("dialog", { state: "detached", timeout: 8000 }).catch(async () => {
       missed++; shot(`back-missed-${i}`);
-      console.log(`Back ${i} was missed. The page heard ${JSON.stringify(await p.evaluate(() => window.heard))}. ${sh("dumpsys input_method").match(/mInputShown=\w+/)?.[0]}. ${sh("dumpsys window windows").match(/mCurrentFocus.*/)?.[0]}`);
+      console.log(`Back ${i} was missed. The page heard ${JSON.stringify(await p.evaluate(() => window.heard))}. ${sh("dumpsys input_method").match(/mInputShown=\w+/)?.[0]}. ${focus()}`);
       sh("input keyevent KEYCODE_BACK"); await p.waitForSelector("dialog", { state: "detached", timeout: 8000 }); console.log("The second press closed it.");
     });
     assert.ok(await p.isVisible(".phone-models"), `Back ${i} stays on the page`);
