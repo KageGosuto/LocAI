@@ -62,11 +62,11 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 
 ## What has been tested
 
-Every change runs over 100 tests on Linux and on a Windows machine at GitHub, where the finished installer is also installed and opened. Real models from several families then do jobs with the tools, make pictures and sound, and work as agents, all without a graphics card.
+Every change runs over 100 tests on Linux, on Windows and on a Mac at GitHub, where the finished installer or dmg file is also opened. Real models from several families then do jobs with the tools, make pictures and sound, and work as agents, all without a graphics card.
 
 Not tested yet:
 
-- A person's own Windows PC
+- A person's own Windows PC, or a person's own Mac
 - Chatting, making video or training on a graphics card, including QLoRA and the Unsloth trainer
 - Search services with a real key, and signing in to a real online tool server
 - Office files opened in Microsoft Office
