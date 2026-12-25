@@ -283,7 +283,14 @@ function answering(chat: any): string[] {
   return all.filter((m) => !chat.options.answering || chat.options.answering.includes(m));
 }
 /** Starts answers to a new message, again to an old one (retry), or adds another model's reply after an answer (after). */
-export async function send(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[]; skills?: string[]; research?: boolean }, meta: any = {}) {
+/** Chats whose answer is about to start. Reading files comes first, and a second message must not slip in meanwhile. */
+const starting = new Set<string>();
+export async function send(...a: Parameters<typeof begun>) {
+  if (starting.has(a[0])) throw new AppError("This chat is still answering. Stop it first.");
+  starting.add(a[0]);
+  try { return await begun(...a); } finally { starting.delete(a[0]); }
+}
+async function begun(chatId: string, b: { text?: string; attachments?: Attachment[]; parent?: string | null; retry?: string; after?: string; models?: string[]; skills?: string[]; research?: boolean }, meta: any = {}) {
   const chat = getChat(chatId);
   if (chat.run) throw new AppError("This chat is still answering. Stop it first.");
   const host = hostFor(chat), about = findProject(chat.project);
@@ -341,7 +348,7 @@ async function researchTurn(run: Run, model: string, o: ChatOptions, history: Me
   const words = (m: Message) => m.parts.map((p) => (p.type === "text" || p.type === "file" ? p.text.slice(0, 3000) : "")).filter(Boolean).join("\n");
   const said = history.slice(-5).map((m, i, all) => (i === all.length - 1 ? words(m) : `${m.role === "user" ? "The user said" : "The answer was"}: ${words(m).slice(0, 600)}`)).filter(Boolean), about = describeMemory(projectOf(run.chat), o.memory !== false && settings().memory);
   const add = (p: Part) => { const index = answer.parts.push(p) - 1; emit(run, { type: "part", index, part: { ...p } }); return index; };
-  const lookAt = [...history, answer], files = lookAt.some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p))) || lookAt.some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
+  const lookAt = [...history, answer], files = holdsFiles(lookAt) || lookAt.some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
   let output = 0;
   const count = (r: StreamResult) => { output += r.output || 0; Object.assign(answer.meta, { output, input: r.input, speed: r.speed, finish: r.finish }); return r; };
   try {
@@ -408,7 +415,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const skill = settings().autoSkills ? skillTool(fitting(wish).filter((s) => !known.has(s.id))) : [];
     // What the person wrote and attached, and the skills in use, decide which of the rarer tools are offered.
     const said = () => [...history, answer].flatMap((m) => m.parts.map((p) => (m.role === "user" ? (p.type === "file" ? p.name : "text" in p ? p.text : "") : p.type === "tool" ? (p.name === "use_skill" ? p.result || "" : p.args) : ""))).join("\n");
-    const sawFiles = () => !!host?.private() || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && seesComputer(p)));
+    const sawFiles = () => !!host?.private() || holdsFiles([...history, answer]);
     const sawPages = () => !!host?.sites().length || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds. An agent keeps to the limit it was given.
     const most = () => (answer.parts.some((p) => p.type === "tool" && (p.name.startsWith("browse_") || p.kind === "screen" || p.kind === "program")) && !host ? 80 : limit);
@@ -542,7 +549,10 @@ const ownSteps: Record<string, string> = { skills_list: "Look through its skills
 const projectOf = (chat: string): string | null => (db.prepare("SELECT project FROM chats WHERE id=?").get(chat) as any)?.project ?? null;
 /** Whether words that the person didn't write came in, such as an attached file, a document or a web page. */
 const sawOthers = (msgs: Message[]) => msgs.some((m) => m.meta.from || m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && (p.name === "skill_view" || ["web", "docs", "mcp", "browse", "screen", "look", "run"].includes(p.kind || "")))));
-const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name, t.args) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online) || t.name === "search_chats";
+const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name, t.args) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online) || t.name === "search_chats" || t.kind === "docs";
+
+/** Whether the person's own files or documents are in these messages, however they got there. */
+const holdsFiles = (msgs: Message[]) => msgs.some((m) => m.parts.some((p) => (p.type === "tool" ? seesComputer(p) : m.role === "user" && (p.type === "file" || p.type === "image" || p.type === "sources"))));
 
 async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, outside: boolean, known: () => Known, model: string, sent: Pick<ToolContext, "picture" | "given">, host?: Host) {
   const usable = [...specs, ...narrow(specs, run.opened).filter((s) => s.kind === "find")], name = pickTool(c.name, usable.map((s) => s.name)), t = usable.find((s) => s.name === name);

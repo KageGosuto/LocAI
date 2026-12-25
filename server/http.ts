@@ -67,7 +67,8 @@ export function sse(res: ServerResponse) {
 }
 
 export async function dispatch(router: Router, req: IncomingMessage, res: ServerResponse, url: URL) {
-  const hit = router.match(req.method || "GET", url.pathname);
+  let hit: ReturnType<Router["match"]>;
+  try { hit = router.match(req.method || "GET", url.pathname); } catch { return sendJson(res, 400, { error: "That address can't be read." }); }
   if (!hit) return sendJson(res, 404, { error: "There is nothing at this address." });
   const ctx: Ctx = {
     req, res, params: hit.params, query: url.searchParams,
@@ -96,9 +97,12 @@ const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".ico": "image/x-icon",
 };
-const csp = "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+// Pictures from the internet stay out, because the address of one could carry away what a model read.
+const csp = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 export function serveStatic(root: string, pathname: string, res: ServerResponse) {
-  let file = path.join(root, path.normalize(decodeURIComponent(pathname)));
+  let name: string;
+  try { name = decodeURIComponent(pathname); } catch { return sendJson(res, 400, { error: "That address can't be read." }); }
+  let file = path.join(root, path.normalize(name));
   if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, "index.html");
   if (!fs.existsSync(file)) return sendJson(res, 404, { error: "The interface files are missing. Install LocAI again." });
   res.writeHead(200, {

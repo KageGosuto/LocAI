@@ -46,6 +46,17 @@ export function createBrowser(o: { window: () => BrowserWindow | null; folder: (
     return ses;
   }
 
+  /** A site's small picture, fetched the way its page is. LocAI's own window loads nothing from the internet. */
+  async function siteIcon(url: string) {
+    try {
+      const r = await profile().fetch(url, { credentials: "omit", signal: AbortSignal.timeout(10000) }), type = (r.headers.get("content-type") || "").split(";")[0].trim(), chunks: Uint8Array[] = [];
+      if (!r.ok || !r.body || !/^image\/[\w.+-]+$/.test(type)) return "";
+      let size = 0;
+      for await (const c of r.body as any as AsyncIterable<Uint8Array>) { if ((size += c.length) > 100_000) return ""; chunks.push(c); }
+      return `data:${type};base64,${Buffer.concat(chunks).toString("base64")}`;
+    } catch { return ""; }
+  }
+
   function wire(v: View) {
     const { wc, id } = v;
     const tell = (extra = {}) => { if (!wc.isDestroyed()) hooks.changed(id, { url: web(wc.getURL()) ? wc.getURL() : undefined, title: wc.getTitle(), loading: wc.isLoadingMainFrame(), back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(), ...extra }); };
@@ -53,7 +64,7 @@ export function createBrowser(o: { window: () => BrowserWindow | null; folder: (
     wc.on("did-navigate", () => { tell(); hooks.visited(id); });
     wc.on("did-navigate-in-page", (_e, _u, main) => { if (main) { tell(); hooks.visited(id); } });
     wc.on("page-title-updated", () => { tell(); hooks.visited(id); });
-    wc.on("page-favicon-updated", (_e, list) => tell({ icon: list.find((u) => /^https:/.test(u)) || "" }));
+    wc.on("page-favicon-updated", (_e, list) => { const u = list.find((x) => /^https:/.test(x)), site = () => URL.parse(wc.getURL())?.host, at = site(); void (u ? siteIcon(u) : Promise.resolve("")).then((icon) => { if (!wc.isDestroyed() && site() === at) tell({ icon }); }); });
     for (const e of ["did-start-loading", "did-stop-loading"] as const) wc.on(e as any, () => tell());
     wc.on("did-fail-load", (_e, code, text, url, main) => { if (main && code !== -3) tell({ url, error: code === -20 ? "LocAI blocked this address for models." : reason(code, text) }); });
     wc.on("render-process-gone", (_e, d) => { if (d.reason !== "clean-exit") tell({ error: "This page crashed. Reload it to try again." }); });

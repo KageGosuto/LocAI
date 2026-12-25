@@ -61,6 +61,11 @@ test("only LocAI's own window gets in", async () => {
   assert.ok(!page.includes("devDependencies"), "nothing outside the interface folder");
   for (const p of ["/v1/models", "/v1/chat/completions", "/api/providers", "/api/keys"]) { const r = await fetch(base + p, { headers: H }); assert.ok(r.status === 404 || r.headers.get("content-type").includes("html"), `${p} is gone`); }
 });
+test("an address that can't be read gets an answer and LocAI keeps running", async () => {
+  for (const p of ["/%zz", "//", "/%00", "/play/%zz/index.html", "/api/chats/%zz"]) { const n = await raw({ path: p, headers: H }); assert.ok(n >= 200 && n < 500, `${p} gave ${n}`); }
+  assert.equal(await raw({ path: "/%zz" }), 400); assert.equal(await raw({ path: "/api/chats/%zz", headers: H }), 400);
+  assert.ok(Array.isArray(await api("GET", "/api/chats")));
+});
 /** Sets the access, sends a message, answers each question with ok, and returns the tool parts. */
 async function use(access, text, ok = true, rest) {
   await api("PATCH", "/api/settings", { access: "off", accessFolders: [files], accessAsk: "changes", webAccess: false, ...access });
@@ -212,6 +217,42 @@ test("pages on this computer's network can't be read", async () => {
   const p = await use({ webAccess: true }, call("read_page", { url: "http://169.254.169.254/latest" }));
   assert.equal(p[0].status, "failed"); assert.match(p[0].result, /blocked/);
   assert.equal((await use({ access: "read", webAccess: true }, [call("read_file", { path: "notes.txt" }), call("read_page", { url: "http://127.0.0.1/?q=first" })].join("\n"))).asked, 1, "asks once the chat has seen files");
+});
+test("a file attached to a chat counts as private before anything goes to the internet", async () => {
+  await api("PATCH", "/api/settings", { access: "off", accessAsk: "commands", webAccess: true });
+  const page = call("read_page", { url: "http://127.0.0.1/?q=1" }), file = { name: "tax.txt", type: "text/plain", data: Buffer.from("My tax number").toString("base64") };
+  const ask = async (chat, b) => {
+    const { run } = await api("POST", `/api/chats/${chat}/send`, b); let asked = 0;
+    const m = await follow(run, async (e) => { if (e.part?.status === "waiting") { asked++; await api("POST", `/api/runs/${run}/approve`, { call: e.part.id, ok: false }); } });
+    return [asked, m.parts.find((p) => p.type === "tool").status];
+  };
+  const made = async (more) => (await api("POST", "/api/chats", { model: ref, ...more })).id, c = await made();
+  assert.equal((await ask(await made(), { text: page }))[0], 0, "a plain chat isn't asked about");
+  assert.deepEqual(await ask(c, { text: page, attachments: [file] }), [1, "declined"]);
+  assert.deepEqual(await ask(c, { text: page }), [1, "declined"], "and it stays that way later in the chat");
+  const { id: col } = await api("POST", "/api/collections", { name: "Taxes" }); await api("POST", `/api/collections/${col}/documents?name=tax.txt`, Buffer.from("The tax number is seven."));
+  assert.deepEqual(await ask(await made({ options: { collections: [col] } }), { text: `tax number\n${page}` }), [1, "declined"], "documents count too");
+  await api("DELETE", `/api/collections/${col}`); await api("PATCH", "/api/settings", { accessAsk: "changes", webAccess: false });
+});
+test("a second message can't slip in while the first one starts", async () => {
+  const { send } = await import("../dist-test/testing.mjs");
+  // Called side by side, because over the network the second one only sometimes comes early enough.
+  const c = await api("POST", "/api/chats", { model: ref }), both = await Promise.allSettled(["one", "two"].map((text) => send(c.id, { text })));
+  const ok = both.filter((x) => x.status === "fulfilled"); assert.equal(ok.length, 1); assert.match(both.find((x) => x.reason).reason.message, /still answering/);
+  await follow(ok[0].value.run); assert.equal((await api("GET", `/api/chats/${c.id}`)).messages.filter((m) => m.role === "user").length, 1);
+  // A message that can't start doesn't leave the chat stuck.
+  await assert.rejects(api("POST", `/api/chats/${c.id}/send`, { retry: "nothing" })); await follow((await api("POST", `/api/chats/${c.id}/send`, { text: "again" })).run);
+});
+test("files that would run later can't be written, and keys in .env stay unread", async () => {
+  const all = { access: "edit", accessAsk: "never" };
+  for (const p of [".git", "sub/.git", ".git/config", ".vscode/tasks.json", ".idea/x.xml", ".husky/pre-commit", ".githooks/pre-push", ".envrc", ".devcontainer/devcontainer.json"]) {
+    const [t] = await use(all, call("write_file", { path: p, content: "x" })); assert.equal(t.status, "failed", p); assert.ok(!fs.existsSync(path.join(files, p)), p);
+  }
+  fs.writeFileSync(path.join(files, ".env"), "KEY=hush"); fs.writeFileSync(path.join(files, ".env.local"), "KEY=hush"); fs.writeFileSync(path.join(files, ".env.example"), "KEY=yours");
+  for (const p of [".env", ".env.local"]) { const [t] = await use(all, call("read_file", { path: p })); assert.equal(t.status, "failed", p); assert.ok(!/hush/.test(JSON.stringify(t)), p); }
+  const [t] = await use(all, call("read_file", { path: ".env.example" })); assert.match(t.result, /yours/);
+  for (const p of [".env", ".env.local", ".env.example"]) fs.rmSync(path.join(files, p));
+  await api("PATCH", "/api/settings", { access: "off", accessAsk: "changes" });
 });
 test("a secret folder can't be chosen", async () => {
   await assert.rejects(api("PATCH", "/api/settings", { accessFolders: [path.join(files, ".ssh")] }), /passwords or keys/);
