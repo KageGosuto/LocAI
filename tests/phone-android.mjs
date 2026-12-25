@@ -18,7 +18,7 @@ const shot = (n) => fs.writeFileSync(path.join(out, `${n}.png`), adb("exec-out",
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-android-")), step = (t) => console.log(`- ${t}`), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // This one does use the public relays.
 process.env.LOCAI_RELAY = "";
-let live;
+let live, seen;
 try {
   const { startServer, kvSet } = await import("../dist-test/testing.mjs");
   const s = await startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" });
@@ -41,7 +41,7 @@ try {
   // question takes every key that is pressed. The app's own freezes are looked for at the end.
   if (process.env.HUNT < 3) {
     adb("root"); await wait(3000); adb("wait-for-device"); sh("input keyevent KEYCODE_HOME"); await wait(3000);
-    sh(`kill -STOP ${sh("pidof com.google.android.apps.nexuslauncher").trim()}`); sh("input keyevent --async KEYCODE_DPAD_DOWN"); sh("input keyevent --async KEYCODE_DPAD_DOWN"); await wait(12000);
+    sh(`kill -STOP ${sh("pidof com.google.android.apps.nexuslauncher").trim()}`); sh("input keyevent --async KEYCODE_DPAD_DOWN"); sh("input keyevent --async KEYCODE_DPAD_DOWN"); await until(() => /Not Responding/.test(sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0] || ""), "the question", 60000);
   }
   console.log(`HUNT before: ${sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0]}`);
   sh("settings put global hide_error_dialogs 1");
@@ -55,7 +55,7 @@ try {
     // Right after a restart the list can still lead to the page of the app that has ended, so one counts once it stays open.
     for (let i = 0; i < 12; i++) try {
       const v = await device.webView({ pkg }, { timeout: 60000 }), p = await Promise.race([v.page(), wait(10000).then(() => null)]);
-      await wait(2000); if (p && !p.isClosed()) { p.setDefaultTimeout(45000); return p; }
+      await wait(2000); if (p && !p.isClosed()) { p.setDefaultTimeout(45000); return (seen = p); }
     } catch { await wait(1000); }
     throw new Error("The app shows no page.");
   };
@@ -155,5 +155,5 @@ try {
   }
   assert.deepEqual(sh("logcat -b events -d").split("\n").filter((l) => /am_(anr|crash)/.test(l) && l.includes(pkg)), [], "the app never froze or crashed");
   console.log("Passed.");
-} catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
+} catch (e) { console.error(e); try { shot("failed"); console.log(`The phone said: ${await seen?.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 1500))}`); console.log(`LOOK failed ${await live.app.evaluate(({ nativeImage }, b) => nativeImage.createFromBuffer(Buffer.from(b, "base64")).resize({ width: 320 }).toJPEG(60).toString("base64"), fs.readFileSync(path.join(out, "failed.png")).toString("base64"))}`); } catch { /* No emulator, or no page. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
 await live?.close(); process.exit();
