@@ -30,7 +30,9 @@ export function mlxParts(hw: Pick<Hardware, "platform" | "arch" | "gpus" | "cuda
   return { variant: "cuda", parts: [`mlx-cuda-${hw.cuda >= 13 ? 13 : 12}==${WANT.mlx}`], size: 1.5e9, why: "" };
 }
 
-export const mlxEnv = () => ({ PYTHONUTF8: "1", PYTHONNOUSERSITE: "1", HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", HF_HUB_DISABLE_TELEMETRY: "1", TOKENIZERS_PARALLELISM: "false" });
+/** Programs that MLX makes for the graphics card, which takes a minute or two. In the temporary folder they could be cleaned away. */
+const kernels = () => path.join(dir("mlx"), "kernels");
+export const mlxEnv = () => ({ PYTHONUTF8: "1", PYTHONNOUSERSITE: "1", HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1", HF_HUB_DISABLE_TELEMETRY: "1", TOKENIZERS_PARALLELISM: "false", MLX_PTX_CACHE_DIR: kernels() });
 
 let installing = false;
 export function installMlx() {
@@ -47,7 +49,7 @@ export function installMlx() {
       kvSet("mlx", null); announce("models");
       const env = { UV_CACHE_DIR: dir("python", "cache"), UV_PYTHON_INSTALL_DIR: dir("python", "runtime"), VIRTUAL_ENV: envDir() };
       const go = (...args: string[]) => runLines(uv, args, { env, onLine: log, jobId: job.id });
-      fs.rmSync(envDir(), { recursive: true, force: true });
+      for (const d of [envDir(), kernels()]) fs.rmSync(d, { recursive: true, force: true });
       await go("venv", "--no-config", "--python", "3.12", "--managed-python", envDir());
       phase(pick.variant === "cuda" ? "Downloading MLX for your NVIDIA card, about 1.5 GB" : "Downloading MLX");
       await go("pip", "install", "--no-config", `mlx==${WANT.mlx}`, `mlx-lm==${WANT.lm}`, `transformers==${WANT.transformers}`, "pillow", ...pick.parts);

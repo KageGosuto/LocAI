@@ -19,22 +19,43 @@ from pathlib import Path
 if sys.platform == "win32":
     # mlx-lm raises the number of files it may open, with a part of Python that Windows doesn't have and doesn't need.
     sys.modules["resource"] = types.SimpleNamespace(RLIMIT_NOFILE=0, setrlimit=lambda *_: None)
+    # NVIDIA's libraries load parts of themselves by name while a model runs, and Windows looks for those only in PATH.
+    parts = {str(f.parent) for f in (Path(sys.prefix) / "Lib" / "site-packages" / "nvidia").rglob("*.dll")}
+    os.environ["PATH"] = os.pathsep.join([*sorted(parts), os.environ.get("PATH", "")])
 
 
 def check():
-    """Does a small sum the way a model would, and says which kinds of models this version knows."""
+    """Lets a tiny model without any training write a few words, and says which kinds of models this version knows.
+
+    It goes the same way as a chat, so a missing part shows up here. It also gets the graphics card's programs ready.
+    """
     import mlx.core as mx
     import mlx.nn as nn
     import mlx_lm
     import mlx_lm.models
+    from mlx_lm.generate import BatchGenerator
+    from mlx_lm.models import qwen3
     from mlx_lm.processors import PROCESSORS
     from mlx_lm.utils import MODEL_REMAPPING
 
-    layer = nn.QuantizedLinear(256, 256, bias=False, group_size=64, bits=4)
-    out = layer(mx.random.normal((8, 256)))
-    mx.eval(out)
-    if not mx.all(mx.isfinite(out)).item():
+    model = qwen3.Model(qwen3.ModelArgs(
+        model_type="qwen3", hidden_size=256, num_hidden_layers=2, intermediate_size=512, num_attention_heads=4, rms_norm_eps=1e-6,
+        vocab_size=512, num_key_value_heads=2, max_position_embeddings=2048, head_dim=64, tie_word_embeddings=True, rope_theta=1e6,
+    ))
+    model.set_dtype(mx.float16)
+    nn.quantize(model, group_size=64, bits=4)
+    mx.eval(model.parameters())
+    if not mx.all(mx.isfinite(model(mx.array([list(range(32))])))).item():
         raise RuntimeError("MLX gave a wrong result on this computer.")
+    writer = BatchGenerator(model, max_tokens=8)
+    writer.insert([list(range(32))])
+    words = 0
+    while words < 8:
+        new = writer.next_generated()
+        if not new:
+            raise RuntimeError("MLX stopped in the middle of an answer.")
+        words += len(new)
+    writer.close()
     folder = Path(mlx_lm.models.__path__[0])
     here = {f.stem for f in folder.glob("*.py") if re.search(r"^class Model\(", f.read_text(encoding="utf-8"), re.M)}
     known = sorted(here | {k for k, v in MODEL_REMAPPING.items() if v in here})

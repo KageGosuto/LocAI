@@ -104,6 +104,8 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
     if (plain && reader?.calls.length) break;
   }
   if (rest) line(rest);
+  // When MLX crashes in the middle, the answer just ends.
+  if (l.mlx && !out.finish && !(plain && reader?.calls.length)) throw new AppError("The model stopped unexpectedly. Send the message again to reload it.", 502);
   reader?.end();
   if (reader?.calls.length && !out.calls.length) out.calls = reader.calls;
   out.calls = out.calls.filter((c) => c?.name);
