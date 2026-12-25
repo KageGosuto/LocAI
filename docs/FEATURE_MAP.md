@@ -58,6 +58,7 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 | First check of the computer | Looks at the hardware once for each person and again when it changes, and stores the result only on that computer | `server/check.ts`, `ui/src/check.tsx` |
 | Training and export | A private Python setup, made on first use | `python/`, `server/training.ts`, `server/exporter.ts` |
 | Agents | Instructions, memory, tasks, background work and handing work over, on top of the same chat loop and access checks | `server/agents.ts` |
+| Agents on Hermes | Hermes Agent 1.1.1 as a separate program for one answer at a time, with LocAI's tools, access checks and model, and the skills it writes | `server/hermes.ts`, `python/hermes.py` |
 | Interface | React | `ui/src` |
 
 ## What has been tested

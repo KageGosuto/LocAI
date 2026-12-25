@@ -5,6 +5,7 @@ import { KeepGoing } from "./agents";
 import { EngineSetup, MagnitudeSetup, useMagnitude } from "./best";
 import { ThisComputer } from "./check";
 import { MlxCard } from "./mlx";
+import { HermesCard } from "./hermes";
 import { Notes } from "./projects";
 import { Updates } from "./updates";
 import { Bar, Button, Field, Icon, Num, Page, Problem, Switch, Tabs, useAction, useApp } from "./ui";
@@ -33,6 +34,7 @@ function Engine() {
     <EngineSetup /></section>
   <Magnitude />
   <MlxCard />
+  <HermesCard />
   <section className="card"><h2>Loading models</h2><p className="help">New values apply the next time a model loads. Magnitude chooses these itself, except for how many are loaded at once. MLX goes by the context length and that number.</p><div className="grid3">
     <Field label="Context length" help="0 uses the model's own maximum."><Num value={x.contextSize} min={0} step={1024} set={(contextSize) => setX({ ...x, contextSize })} /></Field>
     <Field label="Layers on the graphics card" help="-1 fits as many as there's room for."><Num value={x.gpuLayers} min={-1} set={(gpuLayers) => setX({ ...x, gpuLayers })} /></Field>

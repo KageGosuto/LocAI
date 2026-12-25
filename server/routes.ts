@@ -26,6 +26,7 @@ import { mediaFile } from "./media.ts";
 import * as scenes from "./scenes.ts";
 import { starters } from "./starters.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
+import { forgetSkill, hermesState, installHermes, shareSkill } from "./hermes.ts";
 import { cancelBest, getBest, hostName, installMagnitude, lookMagnitude, magnitudeInfo, magnitudeState, removeBest } from "./magnitude.ts";
 import { deleteModel, findModel, forgetModels, localModels } from "./models.ts";
 import * as godot from "./godot.ts";
@@ -104,6 +105,8 @@ router
   .on("POST /api/magnitude/cancel", async (c) => cancelBest((await c.json()).id))
   .on("GET /api/mlx", () => mlxState())
   .on("POST /api/mlx/install", () => installMlx())
+  .on("GET /api/hermes", () => hermesState())
+  .on("POST /api/hermes/install", () => installHermes())
   .on("GET /api/hub/models", (c) => searchModels(c.query.get("q") || "", c.query.get("kind") === "train" ? "train" : c.query.get("kind") === "mlx" ? "mlx" : "gguf", c.query.get("sort") || ""))
   .on("GET /api/hub/versions", async (c) => { const { groups, ...v } = await modelVersions(c.query.get("repo") || ""); return v; })
   .on("GET /api/hub/mlx", (c) => mlxVersion(c.query.get("repo") || ""))
@@ -173,6 +176,8 @@ router
   .on("POST /api/agents/:id/notes", async (c) => agents.saveNote(c.params.id, await c.json()))
   .on("DELETE /api/agents/:id/notes", (c) => agents.clearNotes(c.params.id))
   .on("DELETE /api/agents/:id/notes/:note", (c) => agents.deleteNote(c.params.id, Number(c.params.note)))
+  .on("POST /api/agents/:id/skills/share", async (c) => shareSkill(c.params.id, (await c.json()).id))
+  .on("DELETE /api/agents/:id/skills", (c) => forgetSkill(c.params.id, c.query.get("id") || ""))
   .on("POST /api/agents/:id/tasks", async (c) => agents.saveTask(c.params.id, await c.json()))
   .on("DELETE /api/agents/:id/tasks/:task", (c) => agents.deleteTask(c.params.id, c.params.task))
   // Phones. None of these can be reached from a phone.

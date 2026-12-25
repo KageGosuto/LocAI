@@ -162,6 +162,8 @@ An agent is a model with a job that lasts. You name it, write its instructions a
 - **Teamwork**: an agent can hand part of a job to another one and gets its report back. Handed-over work may only do what both agents may do. What one agent read privately stays private when it is passed on. An agent that is already in the line can't be asked again, and one job is handed over at most 20 times. You can keep an agent out of this under Setup.
 - **Control**: every step and report is kept, and you can stop one piece of work, stop a whole job that several agents share, pause one agent or pause them all.
 
+An agent runs on LocAI's own engine, or on [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. Choose it under Setup, then **What runs it**. Hermes looks back at longer work and writes down how to do it as a skill, which it uses and improves the next time. The agent's **Skills** tab lists them, and you can copy one to your own skills. LocAI installs Hermes by itself (about 200 MB). It uses LocAI's tools and keeps to the same access, asks at the same moments, and has no connection of its own to the internet. It needs a model that can keep 64,000 tokens in mind, so a small PC may be better off with LocAI's own engine. Its links to messengers such as Telegram aren't included.
+
 Agents go on for as long as the computer is on:
 
 - LocAI starts when you sign in to Windows, as an icon near the clock and without a window. This begins once you have an agent or a paired phone, needs no administrator rights, and can be turned off on the Agents page or in Settings.

@@ -10,8 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { partsId } from "../server/parts.ts";
-// The real Magnitude has a test of its own.
-process.env.LOCAI_MAGNITUDE_RELEASES = "none";
+// The real Magnitude and the real Hermes have tests of their own.
+process.env.LOCAI_MAGNITUDE_RELEASES = process.env.LOCAI_HERMES_SOURCE = "none";
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const at = path.join(process.env.LOCALAPPDATA, "Programs", "LocAI"), exe = path.join(at, "LocAI.exe");
 const wait = async (f, s, what) => { for (let i = 0; i < s * 2; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 500)); } throw new Error(`Timed out: ${what}`); };

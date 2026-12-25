@@ -7,7 +7,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 import { pastCheck } from "./browser-app.mjs";
 
-process.env.LOCAI_MAGNITUDE_RELEASES = "none";
+process.env.LOCAI_MAGNITUDE_RELEASES = process.env.LOCAI_HERMES_SOURCE = "none";
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8")), began = Date.now(), log = (...a) => console.log(`${Math.round((Date.now() - began) / 1000)}s`, ...a);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), until = async (f, s, what) => { for (const at = Date.now(); Date.now() - at < s * 1000; await wait(500)) { const v = await f(); if (v) return v; } throw new Error(`Timed out: ${what}`); };
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-mac-"))), disk = path.join(root, "disk"), at = path.join(root, "LocAI.app"), exe = path.join(at, "Contents", "MacOS", "LocAI"), dmg = path.resolve(`release/LocAI-${version}-mac-arm64.dmg`);

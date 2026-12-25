@@ -22,21 +22,23 @@ export function mockEngine(folder) {
   return { engine: { tag: "test", variant: "cpu", folder }, seen };
 }
 /** The smallest file that counts as a chat model: a header with three fields. */
-export function tinyGguf(template = "{% if tools %}<tool_call>{% endif %}") {
+export function tinyGguf(template = "{% if tools %}<tool_call>{% endif %}", context = 4096) {
   const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; }, u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
   const str = (s) => Buffer.concat([u64(Buffer.byteLength(s)), Buffer.from(s)]);
-  return Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(3), str("general.architecture"), u32(8), str("llama"), str("llama.context_length"), u32(4), u32(4096), str("tokenizer.chat_template"), u32(8), str(template)]);
+  return Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(3), str("general.architecture"), u32(8), str("llama"), str("llama.context_length"), u32(4), u32(context), str("tokenizer.chat_template"), u32(8), str(template)]);
 }
 
 if (process.argv.includes("--port")) {
   const here = path.dirname(fs.realpathSync(process.argv[1]));
+  // It has the room it was started with, up to what its file says, like the real one.
+  const asked = Number(process.argv[process.argv.indexOf("-c") + 1]) || 0, room = asked > 60000 ? asked : 4096;
   let n = 0;
   // The real engine ends together with LocAI on Windows. Here a small starter sits in between, so this follows it.
   if (process.platform === "win32") setInterval(() => { try { process.kill(process.ppid, 0); } catch { process.exit(); } }, 300);
   http.createServer(async (q, r) => {
     if (q.url === "/health") return r.end("{}");
     if (q.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}`) { r.statusCode = 401; return r.end("{}"); }
-    if (q.url === "/props") return r.end('{"default_generation_settings":{"n_ctx":4096}}');
+    if (q.url === "/props") return r.end(JSON.stringify({ default_generation_settings: { n_ctx: room } }));
     let b = ""; for await (const c of q) b += c;
     const j = JSON.parse(b); n++;
     if (q.url === "/v1/embeddings") {
@@ -46,8 +48,8 @@ if (process.argv.includes("--port")) {
     }
     fs.appendFileSync(path.join(here, "seen.jsonl"), `${JSON.stringify(j)}\n`);
     // "room for 10 messages" stands in for a model that can't take in more.
-    const room = JSON.stringify(j.messages).match(/room for (\d+) messages/);
-    if (room && j.messages.length > Number(room[1])) { r.writeHead(400, { "content-type": "application/json" }); return r.end('{"error":{"message":"the request exceeds the available context size"}}'); }
+    const fits = JSON.stringify(j.messages).match(/room for (\d+) messages/);
+    if (fits && j.messages.length > Number(fits[1])) { r.writeHead(400, { "content-type": "application/json" }); return r.end('{"error":{"message":"the request exceeds the available context size"}}'); }
     r.writeHead(200, { "content-type": "text/event-stream" });
     const send = (delta, finish_reason = null) => r.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\n\n`);
     const last = j.messages.at(-1), text = typeof last.content === "string" ? last.content : last.content.at(-1).text;
@@ -55,7 +57,12 @@ if (process.argv.includes("--port")) {
     const plain = !j.tools && /You have tools that really work/.test(j.messages[0].content), result = plain && text.match(/^Result of \w+:\n([\s\S]*)$/);
     const calls = last.role === "user" ? [...text.matchAll(/^call (\w+) (.*)$/gm)] : [];
     const loop = j.tools?.length && j.messages.findLast((m) => m.role === "user")?.content.match?.(/^again and again call (\w+) (.*)$/m);
-    if (loop) { send({ tool_calls: [{ index: 0, id: `c${n}`, function: { name: loop[1], arguments: loop[2] } }] }); send({}, "tool_calls"); }
+    // "then <tool> <json>" lines are done one after the other. Hermes asks for a look back in words of its own, and gets a skill.
+    const asks = j.messages.findLastIndex((m) => m.role === "user"), says = String(j.messages[asks]?.content), did = j.messages.length - asks > 1 ? j.messages.slice(asks).filter((m) => m.role === "tool").length : 0;
+    const line = [...says.matchAll(/^then (\w+) (.*)$/gm)], back = /^Review the conversation above/m.test(says) && j.tools?.some((t) => t.function.name === "skill_manage");
+    const one = back ? (did ? null : ["", "skill_manage", JSON.stringify({ action: "create", name: "count-files", content: "---\nname: count-files\ndescription: Count the files in a folder.\n---\n\n# Count files\n\n1. List the folder.\n2. Count the lines.\n" })]) : line[did];
+    if (one) { send({ tool_calls: [{ index: 0, id: `c${n}`, function: { name: one[1], arguments: one[2] } }] }); send({}, "tool_calls"); }
+    else if (loop) { send({ tool_calls: [{ index: 0, id: `c${n}`, function: { name: loop[1], arguments: loop[2] } }] }); send({}, "tool_calls"); }
     else if (j.response_format?.json_schema.schema.properties.queries) send({ content: JSON.stringify({ queries: /Notes so far/.test(text) ? [] : ["loam soil", "clay soil"] }) });
     else if (/^The request: [^]*<page>/.test(text)) send({ content: /cookie wall/.test(text) ? "NOTHING" : `This page says: ${text.match(/fact: ([^.]*)/)?.[1]}.` });
     else if (/^Today is [^]*Write a report/.test(text)) send({ content: `Loam drains well [1]. Clay holds water [2, 9].\n\n## Sources\n[1] https://made.up` });

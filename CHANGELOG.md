@@ -11,6 +11,11 @@
 - The first start of a model with MLX on an NVIDIA card can take several minutes, because MLX prepares the card for it. After that it takes seconds.
 - Setting up Python, for training, MLX and some tools, no longer hangs on a slow connection to GitHub.
 - **LocAI for Mac.** For Macs with an Apple chip, as a dmg file, with Blender and Godot inside and MLX or llama.cpp to run models. macOS stops it the first time, because Apple hasn't checked it. The install guide shows how to open it. On a Mac, models can't control the screen, new versions go in by hand, and Blender and Godot open in windows of their own.
+- **Agents can run on Hermes.** Hermes Agent by Nous Research, free and open source, is a second way for agents to work. After longer work it writes down how to do it as a skill, uses that the next time and improves it. Choose it for an agent under **Setup**, then **What runs it**. Agents you already have stay as they are.
+- **Hermes installs by itself.** LocAI downloads it once, about 200 MB, when it starts. **Settings**, then **Engine**, shows how far it is.
+- **An agent's limits hold with Hermes too.** It has only the tools that LocAI hands it, and each step is checked and asked about as before. Its program gets none of your passwords or keys, and has no connection of its own to the internet.
+- **You see what it learned.** An agent's **Skills** tab lists the skills it wrote. You can read them, delete them, or copy one to your own skills for every chat.
+- Hermes needs a model that can keep 64,000 tokens in mind, and takes a few seconds longer to start an answer. Its links to Telegram, Discord and other messengers aren't part of LocAI.
 
 ## 0.8.1
 
