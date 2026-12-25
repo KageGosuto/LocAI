@@ -27,6 +27,7 @@ Fixes for what a full check of the program found.
 - **An agent's limits hold with Hermes too.** It has only the tools that LocAI hands it, and each step is checked and asked about as before. Its program gets none of your passwords or keys, and has no connection of its own to the internet.
 - **You see what it learned.** An agent's **Skills** tab lists the skills it wrote. You can read them, delete them, or copy one to your own skills for every chat.
 - Hermes needs a model that can keep 64,000 tokens in mind, and takes a few seconds longer to start an answer. Its links to Telegram, Discord and other messengers aren't part of LocAI.
+- After signing in to an online tool server, LocAI could keep asking you to sign in for another minute. Now it connects at once.
 
 ## 0.8.1
 

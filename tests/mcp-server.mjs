@@ -40,10 +40,13 @@ export async function webServer({ auth = true } = {}) {
     if (u.pathname === "/token") {
       const p = new URLSearchParams(body.toString()), good = codes.get(p.get("code")) === createHash("sha256").update(p.get("code_verifier") || "").digest("base64url");
       if (!good) return json({ error: "invalid_grant" }, 400);
+      await new Promise((ok) => setTimeout(ok, 60));
       const t = randomUUID(); tokens.add(t); return json({ access_token: t, token_type: "Bearer", expires_in: 3600 });
     }
     if (u.pathname !== "/mcp") return json({ error: "no" }, 404);
-    if (auth && !tokens.has((q.headers.authorization || "").slice(7))) { r.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"` }); return r.end(); }
+    if (auth && !tokens.has((q.headers.authorization || "").slice(7))) {
+      await new Promise((ok) => setTimeout(ok, 200)); // Long enough for a sign-in to finish while a connection without it still waits.
+      r.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"` }); return r.end(); }
     seen.calls++;
     const out = await handler.fetch(new Request(u, { method: q.method, headers: Object.entries(q.headers).filter(([k]) => !["connection", "content-length", "transfer-encoding"].includes(k)), body: ["GET", "HEAD"].includes(q.method) ? undefined : body }));
     r.writeHead(out.status, Object.fromEntries(out.headers)); if (out.body) for await (const c of out.body) r.write(c); r.end();

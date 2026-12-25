@@ -336,7 +336,8 @@ export async function signIn(id: string) {
     try {
       if (!params.has("code")) throw new AppError(`The sign-in was cancelled. ${params.get("error_description") || ""}`.trim());
       await new StreamableHTTPClientTransport(new URL(r.target), { authProvider: auth }).finishAuth(params);
-      problems.delete(id);
+      // A page that lists the servers may have tried again meanwhile, and that connection doesn't have the sign-in.
+      await drop(id);
       await connect(r);
     } catch (e) { problems.set(id, { text: errText(e), signIn: true }); announce("mcp"); } finally { setTimeout(done, 500).unref(); }
   });

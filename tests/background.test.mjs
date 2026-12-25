@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { page, skip, until } from "./browser-app.mjs";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 
-test("agents work without a window, and LocAI comes back after a crash and goes on", { skip, timeout: 120000 }, async () => {
+test("agents work without a window, and LocAI comes back after a crash and goes on", { skip, timeout: 240000 }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-hidden-"))), data = path.join(root, "data"), exe = createRequire(import.meta.url)("electron");
   const { startServer, kvSet } = await import("../dist-test/testing.mjs"), llm = mockEngine(path.join(root, "engine"));
   fs.writeFileSync(path.join(root, "mock.gguf"), tinyGguf());
@@ -27,13 +27,16 @@ test("agents work without a window, and LocAI comes back after a crash and goes 
   const proxy = http.createServer((q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end(page("Shop", "<main><h1>Lamps for sale</h1></main>")); });
   await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
   const args = [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--proxy-server=http://127.0.0.1:${proxy.address().port}`, `--user-data-dir=${path.join(root, "profile")}`, "."], env = { ...process.env, LOCAI_DATA: data };
-  const run = (...more) => spawn(exe, [...args, ...more], { env, stdio: "ignore" });
+  const run = (...more) => spawn(exe, [...args, ...more], { env, stdio: more[0] === "--hidden" ? ["ignore", "pipe", "pipe"] : "ignore" });
   // Programs that were started from this test's folder or profile, without the asking one.
   const left = () => (process.platform === "win32" ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.Name) $($_.CommandLine)\" }"], { encoding: "utf8" }) : execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" })).split(/\r?\n/).filter((l) => l.includes(path.basename(root))).join("\n");
   const works = () => db("SELECT * FROM agent_runs ORDER BY id");
   try {
     const app = run("--hidden");
-    await until(() => works()[1].status === "running", "the second piece of work", 40000);
+    // This is the first start of the app in a run of all tests. GitHub's Mac can take most of a minute for that.
+    const began = Date.now(), lines = []; for (const o of [app.stdout, app.stderr]) o.on("data", (d) => lines.push(String(d)));
+    await until(() => works()[1].status === "running", "the second piece of work", process.platform === "darwin" ? 100000 : 40000).catch((e) => { throw new Error(`${e.message}. The work: ${works().map((w) => w.status)}. The app ${app.exitCode ?? "still runs"} and said: ${lines.join("").slice(-1500)}`); });
+    console.log(`The work began after ${Math.round((Date.now() - began) / 1000)} s.`);
     assert.equal(works()[0].status, "done"); assert.match(db("SELECT parts FROM messages WHERE chat=? AND role='assistant'", works()[0].chat)[0].parts, /Lamps for sale/);
     app.kill("SIGKILL");
     await until(() => works()[1].tries === 1, "LocAI to come back", 40000);
