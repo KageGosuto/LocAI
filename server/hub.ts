@@ -88,8 +88,8 @@ export async function mlxVersion(repo: string) {
   const [files, hw, config] = await Promise.all([tree(repo), hardware(), hf(`/${repoOk(repo)}/resolve/main/config.json`).catch((e) => { if (e.status === 404) return null; throw e; })]);
   const size = files.filter((f) => !f.path.includes("/") && /\.safetensors$/.test(f.path)).reduce((s, f) => s + (f.lfs?.size ?? f.size), 0), app = mlxInfo(), type = config?.model_type || "";
   const bits = config?.quantization?.bits;
-  // MLX keeps the whole model in one place: the graphics card when it uses one, or else main memory.
-  const card = app?.variant === "cuda" ? fit(size, hw) : fit(size, { ...hw, gpus: app?.variant === "metal" ? hw.gpus : [] });
+  // On a PC, MLX keeps the whole model on the NVIDIA card. A Mac has one memory for everything.
+  const room = app?.variant === "metal" ? fit(size, hw) : fit(size, { ...hw, gpus: hw.gpus.filter((g) => g.vendor === "nvidia") }) === "gpu" ? "gpu" : "too-big";
   const why = !size || !config ? "This repository has no model that MLX can run." : app && !app.types.includes(type) ? `MLX doesn't know this type of model yet${type ? ` (${type})` : ""}.` : "";
-  return { repo, size, quant: bits ? `${bits}-bit` : "Full size", fit: card === "split" ? "too-big" : card, why };
+  return { repo, size, quant: bits ? `${bits}-bit` : "Full size", fit: room, why };
 }

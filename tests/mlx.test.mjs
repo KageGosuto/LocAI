@@ -30,20 +30,19 @@ before(async () => {
 after(async () => { await s.close(); hub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); setTimeout(() => process.exit(), 200).unref(); });
 
 test("each computer gets the MLX that suits it", () => {
-  const nv = [{ vendor: "nvidia" }], pc = { platform: "win32", arch: "x64", gpus: nv, cuda: 13.1 }, pick = (x) => { const p = t.mlxParts({ ...pc, ...x }); return [p.variant, p.parts[0]?.split("=")[0], !!p.note]; };
+  const pc = { platform: "win32", arch: "x64", gpus: [{ vendor: "nvidia" }], cuda: 13.1 }, pick = (x) => { const p = t.mlxParts({ ...pc, ...x }); return [p.variant, p.parts[0]?.split("=")[0], !!p.why]; };
   assert.deepEqual(pick({}), ["cuda", "mlx-cuda-13", false]);
   assert.deepEqual(pick({ cuda: 12.8, platform: "linux" }), ["cuda", "mlx-cuda-12", false]);
-  assert.deepEqual(pick({ cuda: 12.2 }), ["cpu", "mlx-cpu", true]);
-  assert.deepEqual(pick({ gpus: [{ vendor: "amd" }] }), ["cpu", "mlx-cpu", false]);
-  assert.deepEqual(pick({ arch: "arm64" }), ["cpu", "mlx-cpu", true]);
+  assert.deepEqual(pick({ cuda: 12.2 }), [undefined, undefined, true], "an old driver is explained");
+  assert.deepEqual(pick({ gpus: [{ vendor: "amd" }] }), [undefined, undefined, false], "too slow to offer");
   assert.deepEqual(pick({ platform: "darwin", arch: "arm64", gpus: [] }), ["metal", undefined, false]);
-  assert.ok(t.mlxOffered("darwin", "arm64") && t.mlxOffered("win32", "x64") && !t.mlxOffered("darwin", "x64"));
+  assert.deepEqual(pick({ platform: "darwin", gpus: [] }), [undefined, undefined, false]);
 });
 
 test("without MLX its models say what they need, and nothing else tries to use them", async () => {
   const m = await find("small");
-  assert.ok(m.onlyMlx && !m.mlx); assert.match(m.problem, /Set up MLX/);
-  await assert.rejects(api("POST", `models/${m.id}/load`, {}), /Set up MLX/);
+  assert.ok(m.onlyMlx && !m.mlx); assert.match(m.problem, /needs MLX/);
+  await assert.rejects(api("POST", `models/${m.id}/load`, {}), /needs MLX/);
   await assert.rejects(api("POST", "export", { kind: "model", source: m.id, format: "gguf", name: "x" }), /original weights/);
   const w = await find("whole"); assert.ok(!w.mlx && !w.onlyMlx && !w.problem);
   await assert.rejects(api("POST", `models/${w.id}/load`, {}), /GGUF/);
@@ -52,7 +51,7 @@ test("without MLX its models say what they need, and nothing else tries to use t
 test("with MLX, models of a known type can be used", async () => {
   // Any program will do as its Python here, because nothing is loaded.
   const py = path.join(root, "data/mlx/env", win ? "Scripts/python.exe" : "bin/python"); fs.mkdirSync(path.dirname(py), { recursive: true }); fs.writeFileSync(py, "");
-  t.kvSet("mlx", { mlx: "0.33.0", lm: "0.32.2", variant: "cpu", note: "", types: ["llama"], sees: [] });
+  t.kvSet("mlx", { mlx: "0.33.0", lm: "0.32.2", variant: "cuda", types: ["llama"], sees: [] });
   const m = await find("small"); assert.ok(m.mlx && m.info.tools && !m.problem);
   assert.match((await find("odd")).problem, /doesn't know this type/);
   assert.ok((await find("whole")).mlx, "original weights run as they are");
@@ -63,7 +62,7 @@ test("with MLX, models of a known type can be used", async () => {
 
 test("models from Hugging Face say what they need before the download", async () => {
   assert.equal((await api("GET", "hub/models?kind=mlx")).length, 2);
-  const v = await api("GET", "hub/mlx?repo=demo/tiny-4bit"); assert.deepEqual([v.quant, v.size, v.why, v.fit], ["4-bit", 1000, "", "cpu"]);
+  const v = await api("GET", "hub/mlx?repo=demo/tiny-4bit"); assert.deepEqual([v.quant, v.size, v.why, v.fit], ["4-bit", 1000, "", "too-big"]);
   assert.match((await api("GET", "hub/mlx?repo=demo/odd-4bit")).why, /brandnew/);
   await api("POST", "hub/download", { repo: "demo/tiny-4bit", weights: true });
   const m = await until(() => find("demo/tiny-4bit")); assert.ok(m.mlx && m.owned);

@@ -1,5 +1,5 @@
 # Installs the real MLX through LocAI, then downloads a small model and chats with it. The Mac run is for the engine only: LocAI has no Mac app.
-# None of these machines has an NVIDIA card, and without one the version for those cards doesn't even start.
+# The Windows and Linux machines have no graphics card, so there it runs on the processor, which LocAI itself never offers.
 name: MLX
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ jobs:
   real:
     strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest, macos-latest] } }
     runs-on: "${{ matrix.os }}"
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -19,3 +19,4 @@ jobs:
       - run: npm ci
       - run: npm run build:server
       - run: node tests/mlx-real.mjs
+        env: { LOCAI_MLX_CPU: "${{ matrix.os != 'macos-latest' && '1' || '' }}" }

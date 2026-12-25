@@ -1,4 +1,5 @@
 // The real MLX inside LocAI: install, download, chat, tools, a chat that is too long, and clean closing.
+// Without a graphics card set LOCAI_MLX_CPU. It is so slow then that the tools are left out.
 // "node tests/mlx-real.mjs <python with mlx-lm> <model folder>" skips the install and the download, and only checks that it runs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -7,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-real-"))), H = { cookie: "locai=tok" }, win = process.platform === "win32", began = Date.now(), [python, folder] = process.argv.slice(2);
-const repo = process.env.LOCAI_TEST_MLX || "mlx-community/Qwen3-1.7B-4bit";
+const slow = !!process.env.LOCAI_MLX_CPU, repo = `mlx-community/Qwen3-${slow ? "0.6B" : "1.7B"}-4bit`;
 const log = (...a) => console.log(`${((Date.now() - began) / 1000).toFixed(0).padStart(4)}s`, ...a), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const until = async (f, minutes, what) => { for (const at = Date.now(); Date.now() - at < minutes * 60000; ) { const v = await f(); if (v) return v; await wait(500); } throw new Error(`Timed out waiting for ${what}`); };
 const t = await import("../dist-test/testing.mjs"), s = await t.startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" }), base = `http://127.0.0.1:${s.port}/api`;
@@ -29,7 +30,7 @@ try {
     const env = path.join(root, "data/mlx/env/bin"); fs.mkdirSync(env, { recursive: true });
     fs.writeFileSync(path.join(env, "python"), `#!/bin/sh\nexec "${path.resolve(python)}" "$@"\n`, { mode: 0o755 });
     const found = JSON.parse(spawnSync(python, ["python/mlx_serve.py", "--check"]).stdout.toString());
-    t.kvSet("mlx", { ...found, variant: found.device === "gpu" ? "cuda" : "cpu", note: "" });
+    t.kvSet("mlx", { ...found, variant: found.device === "gpu" ? "cuda" : "cpu" });
     await api("PATCH", "settings", { modelFolders: [path.resolve(folder)] });
   } else {
     log("NEXT", JSON.stringify(await api("GET", "mlx")));
@@ -43,10 +44,10 @@ try {
   }
   const m = (await api("GET", "models?fresh"))[0]; log("MODEL", JSON.stringify(m)); assert.ok(m.mlx && m.onlyMlx && !m.problem);
   const ref = `local:${m.id}`, sampling = { temperature: 0.2, repeat_penalty: 1.05, top_k: 40, min_p: 0.05 };
-  const hello = await say(ref, "What is the capital of France? Answer in one word.", { thinking: false, sampling: { ...sampling, ...(python ? { max_tokens: 40 } : {}) } });
+  const hello = await say(ref, "What is the capital of France? Answer in one word.", { thinking: false, sampling: { ...sampling, max_tokens: 40 } });
   const on = (await api("GET", "status")).loaded[0]; log("LOADED", JSON.stringify({ ...on, log: undefined })); assert.ok(on.mlx && on.context > 0);
-  if (!python) {
-    assert.match(text(hello), /Paris/);
+  if (!python) assert.match(text(hello), /Paris/);
+  if (!python && !slow) {
     fs.mkdirSync(path.join(root, "files")); fs.writeFileSync(path.join(root, "files", "code.txt"), "The secret number is 7351.");
     const used = await say(ref, `Read the file ${path.join(root, "files", "code.txt")} and tell me the secret number.`, { sampling }, { access: "read", accessFolders: [path.join(root, "files")], accessAsk: "never" });
     log(/7351/.test(text(used)) ? "TOOLS work" : "TOOLS failed, which can be the small model's fault");

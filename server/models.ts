@@ -58,7 +58,7 @@ function forMlx(folder: string, config: any, files: string[], onlyMlx: boolean):
   // Other ways of making weights smaller, such as GPTQ, are named in quantization_config.
   const plain = onlyMlx || !config.quantization_config, mlx = !!app && whole && plain && app.types.includes(config.model_type) && !config.model_file;
   return { onlyMlx, mlx, ...(mlx && config.vision_config && app!.sees.includes(config.model_type) ? { projector: folder } : {}),
-    ...(onlyMlx && !mlx ? { problem: !app ? "Set up MLX to use this model. The button is on the MLX tab." : whole ? "MLX doesn't know this type of model yet." : "Some files of this model are missing." } : {}) };
+    ...(onlyMlx && !mlx ? { problem: !app ? "This model needs MLX, which runs on NVIDIA cards and on Macs with an Apple chip. If this computer has one, set MLX up on the MLX tab." : whole ? "MLX doesn't know this type of model yet." : "Some files of this model are missing." } : {}) };
 }
 function readTemplate(folder: string) {
   const read = (f: string) => { try { return fs.readFileSync(path.join(folder, f), "utf8"); } catch { return ""; } };

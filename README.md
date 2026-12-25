@@ -22,7 +22,7 @@ Training sets up its own Python the first time, which is a download of several g
 
 - **Best for this PC**: the strongest open models that your computer can run, best first, with the speed to expect. The free engine [Magnitude](https://github.com/magnitudedev/magnitude) measures your PC, ranks them and runs them. It can spread a large model over the graphics card, the memory and the disk
 - **Hugging Face**: search, with versions marked by how well they fit your computer
-- **MLX**: models made for Apple's free engine [MLX](https://github.com/ml-explore/mlx), which also runs on Windows, best with an NVIDIA card. LocAI sets it up when you ask for it
+- **MLX**: models made for Apple's free engine [MLX](https://github.com/ml-explore/mlx), which also runs on Windows with an NVIDIA card. LocAI sets it up when you ask for it
 - **GitHub**: model files in releases, repositories and Git LFS
 - **Ollama library**: by name, such as `qwen3:4b`. You don't need Ollama itself
 - **A link** to a `.gguf` file or to a model's page

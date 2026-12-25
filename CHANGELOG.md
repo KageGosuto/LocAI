@@ -2,7 +2,7 @@
 
 ## Next
 
-- **MLX, a third engine.** Apple's free, open source engine now has versions for Windows and Linux too. Set it up on the Models page, under **MLX**, and search Hugging Face for models made for it. It uses an NVIDIA card (RTX 20 or GTX 16 series and newer, with an up-to-date driver), or else the processor. That is about 1.5 GB for an NVIDIA card and 120 MB without one, and nothing downloads until you press the button.
+- **MLX, a third engine.** Apple's free, open source engine now has versions for Windows and Linux too. Set it up on the Models page, under **MLX**, and search Hugging Face for models made for it. It needs an NVIDIA card (RTX 20 or GTX 16 series and newer, with an up-to-date driver) and is a download of about 1.5 GB. Nothing downloads until you press the button. On other PCs the tab doesn't show, because MLX is far too slow without such a card.
 - With MLX set up, LocAI can also chat with original weights, such as the ones for training, without converting them first.
 
 ## 0.8.1
