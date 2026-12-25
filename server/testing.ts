@@ -25,6 +25,7 @@ export { others } from "./makerlist.ts";
 export { checkFits } from "./check.ts";
 export { readLinux, readMac, readWindows } from "./drives.ts";
 export { ask as askMagnitude, hostName, licenseOf, lightOf, pickRelease, readBest, withSpace } from "./magnitude.ts";
+export { mlxParts } from "./mlx.ts";
 export { licenses } from "./licenses.ts";
 export { commandFor, cutSound, frame, pictureInfo, progress, tellApart, whyFailed } from "./create.ts";
 export { asDataUrl } from "./media.ts";

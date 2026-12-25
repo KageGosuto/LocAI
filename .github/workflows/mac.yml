@@ -1,0 +1,40 @@
+# Tests LocAI on a Mac with an Apple chip, packs it as a dmg file, and uses the packed app with real models.
+name: Mac
+on:
+  # The Windows workflow runs this on main, before it publishes a release.
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run build:phone
+      - run: npx install-electron
+      - uses: actions/cache@v5
+        with: { path: vendor/downloads, key: "blender-mac-${{ hashFiles('blender/version.json') }}" }
+      # There is no paid certificate. LocAI gets a signature without a name, which macOS wants of every program on an Apple chip.
+      - run: npm run dist:mac
+        env: { CSC_FOR_PULL_REQUEST: "true" }
+      - name: Open the packed app and chat in it
+        run: node tests/mac-app.mjs
+      - name: Pictures of the app
+        if: always()
+        run: for f in shots/*.png; do sips -s format jpeg -s formatOptions 45 -Z 1000 "$f" --out s.jpg >/dev/null; echo "LOOK $f $(base64 -i s.jpg | tr -d '\n')"; done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: mac-pictures, path: shots, if-no-files-found: ignore }
+      - run: npm test
+        if: always()
+      - uses: actions/upload-artifact@v6
+        with: { name: LocAI-mac, path: "release/LocAI-*.dmg", if-no-files-found: error }

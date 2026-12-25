@@ -6,6 +6,7 @@ import { AppError, announce, db, errText, newId, notFound, settings } from "./co
 import { contextOf, isLoaded } from "./engine.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { findModel } from "./models.ts";
+import { mlxInfo } from "./mlx.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type StreamResult, type ToolCall } from "./llm.ts";
 import { research } from "./research.ts";
 import { mendArgs, parseArgs, pickTool } from "./toolcalls.ts";
@@ -326,7 +327,7 @@ export async function send(chatId: string, b: { text?: string; attachments?: Att
 }
 function begin(run: Run, model: string, parent: string): Message {
   const answer: Message = { id: newId(), chat: run.chat, parent, role: "assistant", parts: [], meta: { model: refName(model), ref: model }, created: Date.now() };
-  try { const m = findModel(parseRef(model).id); if (!isLoaded(m.id)) answer.meta.wait = `Loading ${m.name}, ${(m.size / 1e9).toFixed(1)} GB`; } catch { /* The answer says what is wrong. */ }
+  try { const m = findModel(parseRef(model).id); if (!isLoaded(m.id)) answer.meta.wait = `Loading ${m.name}, ${(m.size / 1e9).toFixed(1)} GB${m.mlx && mlxInfo()?.variant === "cuda" ? ". The first start of a model can take several minutes." : ""}`; } catch { /* The answer says what is wrong. */ }
   addMessage(answer);
   emit(run, { type: "start", message: answer });
   return answer;

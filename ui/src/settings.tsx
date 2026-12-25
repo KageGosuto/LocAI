@@ -4,6 +4,7 @@ import { call, patch, post, size, useData } from "./api";
 import { KeepGoing } from "./agents";
 import { EngineSetup, MagnitudeSetup, useMagnitude } from "./best";
 import { ThisComputer } from "./check";
+import { MlxCard } from "./mlx";
 import { Notes } from "./projects";
 import { Updates } from "./updates";
 import { Bar, Button, Field, Icon, Num, Page, Problem, Switch, Tabs, useAction, useApp } from "./ui";
@@ -31,7 +32,8 @@ function Engine() {
     <Field label="Engine type"><select value={s.engineVariant} onChange={(ev) => act(async () => { await patch("settings", { engineVariant: ev.target.value }); reload(); })}><option value="auto">Choose for me</option>{status.hardware.platform !== "darwin" && <><option value="cuda">NVIDIA (CUDA)</option><option value="vulkan">Vulkan, for AMD and Intel</option><option value="cpu">Processor only</option></>}</select></Field>
     <EngineSetup /></section>
   <Magnitude />
-  <section className="card"><h2>Loading models</h2><p className="help">New values apply the next time a model loads. Magnitude chooses these itself, except for how many are loaded at once.</p><div className="grid3">
+  <MlxCard />
+  <section className="card"><h2>Loading models</h2><p className="help">New values apply the next time a model loads. Magnitude chooses these itself, except for how many are loaded at once. MLX goes by the context length and that number.</p><div className="grid3">
     <Field label="Context length" help="0 uses the model's own maximum."><Num value={x.contextSize} min={0} step={1024} set={(contextSize) => setX({ ...x, contextSize })} /></Field>
     <Field label="Layers on the graphics card" help="-1 fits as many as there's room for."><Num value={x.gpuLayers} min={-1} set={(gpuLayers) => setX({ ...x, gpuLayers })} /></Field>
     <Field label="Models loaded at once"><Num value={x.maxLoadedModels} min={1} max={8} set={(maxLoadedModels) => setX({ ...x, maxLoadedModels })} /></Field>

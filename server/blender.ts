@@ -9,16 +9,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { drawPattern, PATTERN_SIZE } from "../scene/pattern.ts";
 import { patterns, type PatternKind } from "../scene/doc.ts";
-import { AppError, announce, db, dir, errText, isWin, kvGet, kvSet, notFound, sleep } from "./core.ts";
+import { AppError, announce, db, dir, errText, isWin, kvGet, kvSet, notFound, sleep, system } from "./core.ts";
 import { sendToTrash } from "./files.ts";
 import { killTree, track } from "./jobs.ts";
 import { Program } from "./programs.ts";
 import { toPng } from "./scenes.ts";
 import version from "../blender/version.json";
 
-const here = path.dirname(fileURLToPath(import.meta.url)), own = version[isWin ? "win" : "linux"];
+const here = path.dirname(fileURLToPath(import.meta.url)), own = version[system];
 /** The program, or for tests a Python that has Blender built in. */
-const placed = () => [process.env.LOCAI_BLENDER, (process as any).resourcesPath && path.join((process as any).resourcesPath, "blender", own.exe), path.resolve(here, "../vendor/blender", isWin ? "win" : "linux", own.exe)].find((f) => f && fs.existsSync(f));
+const placed = () => [process.env.LOCAI_BLENDER, (process as any).resourcesPath && path.join((process as any).resourcesPath, "blender", own.exe), path.resolve(here, "../vendor/blender", system, own.exe)].find((f) => f && fs.existsSync(f));
 export const blenderReady = () => !!placed();
 export { version };
 const home = (...p: string[]) => dir("blender", ...p);

@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-blender-"))), files = path.join(root, "files"), win = process.platform === "win32";
-const here = process.env.LOCAI_BLENDER || path.resolve("vendor/blender", win ? "win/blender.exe" : "linux/blender"), skip = !fs.existsSync(here) && "Blender isn't here";
+const here = process.env.LOCAI_BLENDER || path.resolve("vendor/blender", win ? "win/blender.exe" : process.platform === "darwin" ? "mac/Blender.app/Contents/MacOS/Blender" : "linux/blender"), skip = !fs.existsSync(here) && "Blender isn't here";
 let s, base, ref, llm;
 const H = { cookie: "locai=tok" };
 const api = async (m, p, b) => { const raw = b instanceof Buffer, r = await fetch(base + p, { method: m, headers: { ...H, ...(b && !raw ? { "content-type": "application/json" } : {}) }, body: raw ? b : b && JSON.stringify(b) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
@@ -94,7 +94,9 @@ test("the person takes over, the model waits, and hands back", { skip }, async (
   await assert.rejects(api("POST", "/api/blender/close"), /Stop it first|Hand it back/);
   await api("POST", "/api/programs/blender/give"); assert.match((await later).result, /used Blender meanwhile/);
   await api("POST", "/api/programs/blender/take"); await api("POST", "/api/programs/blender/give");
-  const u = await ask(call("blender_arrange", { action: "undo" })); assert.match(u.result, /wasn't yours/);
+  const u = await ask(call("blender_arrange", { action: "undo" })); assert.match(u.result, /Undid your last step|wasn't yours/);
+  // Somebody who only looked leaves the model's steps as they were, unless Blender itself noted a change meanwhile.
+  if (/Undid/.test(u.result)) await works("blender_add", { objects: [{ name: "Late", shape: "box", size: [1, 1, 1] }] });
 });
 test("projects are kept, renamed, copied, reopened and removed", { skip }, async () => {
   await api("POST", "/api/blender/close"); await until(async () => !(await api("GET", "/api/blender")).state.running);

@@ -37,7 +37,7 @@ export function PhonePage() {
     actions={s.running && s.phones.length > 0 && <Button kind="main" onClick={() => setAdding(true)}>Add a phone</Button>}>
     <section className="card"><Switch label="Let paired phones connect" help="Off means no phone can reach LocAI. The connection is encrypted, and only phones you let in can use it." on={s.on} set={(on) => { if (!busy) void act(async () => { await call("PUT", "phone", { on }); await reload(); }); }} />
       <Problem text={s.problem} />
-      {s.running && <p className="help">When Windows asks, allow LocAI on private networks. LocAI has to be running and the computer awake.</p>}</section>
+      {s.running && <p className="help">{status?.hardware.platform === "darwin" ? "When macOS asks, let LocAI find devices on your local network." : "When Windows asks, allow LocAI on private networks."} LocAI has to be running and the computer awake.</p>}</section>
     {s.running && s.phones.length > 0 && s.background && <section className="card"><h2>Stay reachable</h2>
       {s.background.start && <Switch label="Start LocAI when I sign in to Windows" help={s.background.start.blocked ? "Turned off in Windows' own list of startup apps. Turning it on here allows it there too." : "It starts without a window, as an icon near the clock. Agents use this switch too."} on={s.background.start.on} set={(start) => void act(async () => { await post("agents/background", { start }); await reload(); })} />}
       <Switch label="Keep the computer awake for paired phones" help="The screen can still turn off. A laptop that runs on battery sleeps as usual." on={s.awake} set={(awake) => void act(async () => { await call("PUT", "phone", { awake }); await reload(); })} /></section>}

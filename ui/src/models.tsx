@@ -2,6 +2,7 @@ import { Download, FolderOpen, Pause, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, count, del, onPhone, patch, post, size, useData } from "./api";
 import { BestModels, EngineSetup } from "./best";
+import { MlxFirst, MlxVersion, useMlx } from "./mlx";
 import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, Page, Problem, Tabs, toast, useAction, useApp } from "./ui";
 
 export const fits: Record<string, [string, string]> = { gpu: ["Fits your graphics card", "good"], split: ["Shared with main memory, slower", "fair"], cpu: ["Runs on the processor", "fair"], "too-big": ["Too large for this computer", "poor"] };
@@ -67,9 +68,11 @@ function LinkOrFile({ found, added }: { found: (site: string, repo: string) => v
   </>;
 }
 
+/** Whether an engine on this computer can run it as it is. */
+const chats = (m: any) => (m.format === "gguf" || m.mlx) && !m.info?.embedding;
 const skill = (s: any) => (s.passed >= s.of - 1 ? "Good with tools" : s.passed >= s.of / 2 ? "Makes tool mistakes" : "Poor with tools");
 function ToolTag({ m }: { m: any }) {
-  if (m.format !== "gguf" || m.info?.embedding) return null;
+  if (!chats(m)) return null;
   return m.score ? <span className="tag" title={m.score.failed.length ? `Failed: ${m.score.failed.join(", ")}` : "Passed every check"}>{skill(m.score)}, {m.score.passed} of {m.score.of}</span> : m.info?.tools ? <span className="tag" title="This model was made to call tools">Built for tools</span> : null;
 }
 /** Runs five pretend jobs, which touch nothing on the computer. */
@@ -80,38 +83,41 @@ function CheckTools({ m }: { m: any }) {
 
 export function ModelsPage() {
   const { go, status, arg } = useApp();
-  const [tab, setTab] = useState(arg === "train" ? "train" : arg === "find" ? "gguf" : arg === "best" ? "best" : "mine");
+  const [tab, setTab] = useState(arg === "train" ? "train" : arg === "find" ? "gguf" : arg === "best" || arg === "mlx" ? arg : "mine");
   const [q, setQ] = useState(""), later = useLater(q);
   const [sort, setSort] = useState("trendingScore");
   const mine = useData<any[]>("models?fresh", ["models"]);
-  const found = useData<any[]>(tab !== "gguf" && tab !== "train" ? null : `hub/models?kind=${tab}&sort=${sort}&q=${encodeURIComponent(later)}`);
-  const [repo, setRepo] = useState(""), [hub, setHub] = useState(""), [gone, setGone] = useState<any>(null);
+  const mlx = useMlx();
+  const found = useData<any[]>(!["gguf", "train", "mlx"].includes(tab) || (tab === "mlx" && !mlx.data?.installed) ? null : `hub/models?kind=${tab}&sort=${sort}&q=${encodeURIComponent(later)}`);
+  const [repo, setRepo] = useState(""), [forMlx, setForMlx] = useState(""), [hub, setHub] = useState(""), [gone, setGone] = useState<any>(null);
   const [busy, act] = useAction();
   const loaded = new Set((status?.loaded || []).map((l: any) => l.id));
   useEffect(() => { if (mine.data && !mine.data.length && tab === "mine") setTab(status?.best === false ? "gguf" : "best"); }, [mine.data]);
-  useEffect(() => { if (arg === "best") setTab("best"); }, [arg]);
+  useEffect(() => { if (arg === "best" || arg === "mlx") setTab(arg); }, [arg]);
   return <Page title="Models" about="Keep the models on this computer in one place, and see which ones run best here, and get new ones from Hugging Face, GitHub, Ollama or a link.">
     {onPhone && status && !status.engine && <section className="card"><h2>Set up the model engine</h2><p>The computer needs this once to run most chat models. The ones under Best for this PC work without it.</p><EngineSetup /></section>}
     <Downloads />
-    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ...(status?.best === false ? [] : [["best", "Best for this PC"] as [string, string]]), ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", onPhone ? "Link" : "Link or file"], ["train", "To train"]]} />
+    <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ...(status?.best === false ? [] : [["best", "Best for this PC"] as [string, string]]), ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", onPhone ? "Link" : "Link or file"], ...(mlx.data?.offered && (!onPhone || mlx.data.installed) ? [["mlx", "MLX"] as [string, string]] : []), ["train", "To train"]]} />
     {tab === "mine" ? <>
       {mine.data?.length === 0 && <Empty title="No models yet"><p>{onPhone ? "Download one from the other tabs." : "Download one, or use a file you already have."}</p></Empty>}
-      <ul className="rows">{mine.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b>{m.projector && <span className="tag">Sees images</span>}<ToolTag m={m} />{m.info?.thinking && <span className="tag">Thinks</span>}{m.format === "safetensors" && <span className="tag">{m.adapter ? "Adapter" : "For training"}</span>}
+      <ul className="rows">{mine.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.name}</b>{m.projector && <span className="tag">Sees images</span>}<ToolTag m={m} />{m.info?.thinking && <span className="tag">Thinks</span>}{m.format === "safetensors" && <span className="tag">{m.adapter ? "Adapter" : m.onlyMlx ? "MLX" : "For training"}</span>}
         <small>{m.source}{m.info?.context ? `, up to ${count(m.info.context)} tokens` : ""}{loaded.has(m.id) && onPhone ? ", loaded now" : ""}</small>{onPhone && !m.owned && <small>{m.source === "Your file" || m.source === "Your folder" ? "LocAI didn't download this one, so it can only be deleted at the computer." : `Belongs to ${m.source}, so delete it there.`}</small>}<Problem text={m.problem} /></div><span>{size(m.size)}</span>
-        {!onPhone && <>{m.format === "gguf" ? loaded.has(m.id) ? <Button disabled={busy} onClick={() => act(() => post(`models/${m.id}/unload`))}>Unload</Button> : <Button disabled={busy || !!m.problem} onClick={() => act(() => post(`models/${m.id}/load`), "Loaded")}>Load</Button> : !m.adapter && <Button onClick={() => go("train", m.id)}>Train</Button>}
-        {m.format === "gguf" && !m.info?.embedding && !m.problem && <CheckTools m={m} />}
+        {!onPhone && <>{m.format === "gguf" || m.mlx ? loaded.has(m.id) ? <Button disabled={busy} onClick={() => act(() => post(`models/${m.id}/unload`))}>Unload</Button> : <Button disabled={busy || !!m.problem} onClick={() => act(() => post(`models/${m.id}/load`), "Loaded")}>Load</Button> : null}{m.format !== "gguf" && !m.adapter && !m.onlyMlx && <Button onClick={() => go("train", m.id)}>Train</Button>}
+        {chats(m) && !m.problem && <CheckTools m={m} />}
         {window.desktop && !m.magnitude && <Icon label="Show in folder" onClick={() => void window.desktop!.showFolder(m.format === "gguf" ? m.path.replace(/[\\/][^\\/]+$/, "") : m.path)}><FolderOpen size={16} /></Icon>}
         {m.source === "Your file" && <Button disabled={busy} onClick={() => act(async () => { await patch("settings", { modelFiles: status.settings.modelFiles.filter((f: string) => f !== m.path) }); await mine.reload(); }, "Removed from the list. The file is untouched.")}>Remove from list</Button>}</>}
         {m.owned && <Icon label={`Delete ${m.name}`} onClick={() => setGone(m)}><Trash2 size={16} /></Icon>}</li>)}</ul>
-    </> : tab === "best" ? <BestModels /> : tab === "github" ? <Github open={setHub} /> : tab === "ollama" ? <OllamaLibrary /> : tab === "link" ? <LinkOrFile found={(site, r) => (site === "github" ? setHub(r) : setRepo(r))} added={() => { void mine.reload(); setTab("mine"); }} /> : <>
+    </> : tab === "best" ? <BestModels /> : tab === "github" ? <Github open={setHub} /> : tab === "ollama" ? <OllamaLibrary /> : tab === "link" ? <LinkOrFile found={(site, r) => (site === "github" ? setHub(r) : setRepo(r))} added={() => { void mine.reload(); setTab("mine"); }} /> : tab === "mlx" && !mlx.data?.installed ? <MlxFirst data={mlx.data} reload={mlx.reload} error={mlx.error} /> : <>
       <div className="row filters"><input type="search" aria-label="Search Hugging Face" placeholder="Search Hugging Face" value={q} onChange={(e) => setQ(e.target.value)} /><select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}><option value="trendingScore">Popular now</option><option value="downloads">Most downloaded</option><option value="likes">Most liked</option><option value="lastModified">Recently updated</option></select></div>
       {tab === "train" && <p className="muted">Training needs the original weights. Models of 1 to 8 billion parameters suit most home graphics cards.</p>}
+      {tab === "mlx" && <p className="muted">These models were saved for MLX. MLX keeps a whole model in one place, so choose one that fits {mlx.data?.installed?.variant === "cuda" ? "your graphics card" : "your memory"}. Names with 4bit are among the smaller ones.</p>}
       <Problem text={found.error} />{found.loading && !found.data && <p className="wait"><span className="spin" />Searching</p>}
       {found.data?.length === 0 && <Empty title="Nothing matches"><p>Try a shorter name.</p></Empty>}
       <ul className="rows">{found.data?.map((m) => <li key={m.id}><div className="grow"><b>{m.id}</b>{m.vision && <span className="tag">Sees images</span>}{m.gated && <span className="tag">Needs permission</span>}<small>{count(m.downloads)} downloads, {count(m.likes)} likes{m.license ? `, ${m.license} license` : ""}</small></div>
-        {tab === "gguf" ? <Button onClick={() => setRepo(m.id)}>See versions</Button> : <Button disabled={busy} onClick={() => act(() => post("hub/download", { repo: m.id, weights: true }), "Download started")}><Download size={15} />Download</Button>}</li>)}</ul>
+        {tab === "gguf" ? <Button onClick={() => setRepo(m.id)}>See versions</Button> : tab === "mlx" ? <Button onClick={() => setForMlx(m.id)}>See size</Button> : <Button disabled={busy} onClick={() => act(() => post("hub/download", { repo: m.id, weights: true }), "Download started")}><Download size={15} />Download</Button>}</li>)}</ul>
     </>}
     {repo && <Versions repo={repo} close={() => setRepo("")} />}
+    {forMlx && <MlxVersion repo={forMlx} close={() => setForMlx("")} />}
     {hub && <GithubFiles repo={hub} close={() => setHub("")} />}
     {gone && <Confirm title="Delete this model?" text={`${gone.name} will be removed from this computer, freeing ${size(gone.size)}.${loaded.has(gone.id) ? " It is loaded now, so an answer it is writing stops." : ""}`} action="Delete model" close={() => setGone(null)} run={() => call("DELETE", `models/${gone.id}`)} />}
   </Page>;

@@ -92,7 +92,7 @@ export function ModelPicker({ value, set, compact, add, skip = [], align }: { va
   const local = useData<any[]>("models", ["models"]);
   const [q, setQ] = useState("");
   const all = useMemo(() => [
-    ...(local.data || []).filter((m) => m.format === "gguf" && !m.info?.embedding).map((m) => ({ ref: `local:${m.id}`, name: m.name, note: m.problem || `${size2(m.size)}, ${m.source}`, bad: !!m.problem })),
+    ...(local.data || []).filter((m) => (m.format === "gguf" || m.mlx || m.onlyMlx) && !m.info?.embedding).map((m) => ({ ref: `local:${m.id}`, name: m.name, note: m.problem || `${size2(m.size)}, ${m.source}`, bad: !!m.problem })),
   ], [local.data]);
   const now = all.find((m) => m.ref === value);
   const hits = all.filter((m) => !skip.includes(m.ref) && m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 150);

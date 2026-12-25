@@ -10,7 +10,7 @@ export function ExportPage() {
   const runs = useData<any[]>("jobs?kind=train", ["jobs"]), models = useData<any[]>("models", ["models"]), jobs = useData<any[]>("jobs?kind=export", ["jobs"], 1500), sizes = useData<string[]>("export/sizes");
   const [src, setSrc] = useState(arg ? `run:${arg}` : ""), [format, setFormat] = useState("gguf"), [q, setQ] = useState(["Q4_K_M"]), [name, setName] = useState(""), [folder, setFolder] = useState("");
   const [busy, act] = useAction();
-  const saved = runs.data?.filter((r) => r.state.saved) || [], full = models.data?.filter((m) => m.format === "safetensors" && !m.adapter) || [];
+  const saved = runs.data?.filter((r) => r.state.saved) || [], full = models.data?.filter((m) => m.format === "safetensors" && !m.adapter && !m.onlyMlx) || [];
   const run = saved.find((r) => src === `run:${r.id}`);
   useEffect(() => { const n = run?.name || full.find((m) => src === `model:${m.id}`)?.name.split("/").at(-1); if (n) setName(n.replace(/[^\w.-]+/g, "-")); }, [src, runs.data, models.data]);
   return <Page title="Export" about="Turn a trained model into files you can chat with here, or use in Ollama, LM Studio and vLLM.">

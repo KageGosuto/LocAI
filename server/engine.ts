@@ -9,7 +9,9 @@ import { fetchFile } from "./downloads.ts";
 import { hardware, type Hardware } from "./hardware.ts";
 import { createJob, getJob, killTree, patchJob, runLines, track } from "./jobs.ts";
 import { loadBest, magnitudeBase, unloadBest } from "./magnitude.ts";
+import { mlxEnv, mlxPython } from "./mlx.ts";
 import { findModel, type LocalModel } from "./models.ts";
+import { workerFile } from "./python.ts";
 
 const RELEASES = process.env.LOCAI_ENGINE_RELEASES || "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15";
 interface Installed { tag: string; variant: string; folder: string }
@@ -134,7 +136,7 @@ export interface Loaded {
   /** Where requests go. */
   base: string;
   /** The llama.cpp process, or Magnitude's name for a model that runs there together with others. */
-  child?: ChildProcess; magnitude?: string;
+  child?: ChildProcess; magnitude?: string; mlx?: boolean;
 }
 const loaded = new Map<string, Loaded>();
 export const contextOf = (id: string) => loaded.get(id)?.context || 0;
@@ -192,8 +194,8 @@ export async function together(ids: string[]) {
 
 async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   if (m.problem) throw new AppError(m.problem);
-  if (m.format !== "gguf") throw new AppError("Chat needs a GGUF model. Convert this one on the Export page first.");
-  const server = m.magnitude ? "" : engineFile("llama-server");
+  if (m.format !== "gguf" && !m.mlx) throw new AppError("Chat needs a GGUF model or one that MLX can run. Convert this one on the Export page first.");
+  const server = m.magnitude || m.mlx ? "" : engineFile("llama-server");
   const s = settings();
   while (loaded.size >= Math.max(1, s.maxLoadedModels)) {
     const idle = [...loaded.values()].filter((l) => !l.busy).sort((a, b) => a.lastUsed - b.lastUsed)[0];
@@ -211,6 +213,10 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   const key = randomBytes(24).toString("hex");
   const wanted = options.contextSize ?? s.contextSize;
   const context = wanted > 0 && m.info?.context ? Math.min(wanted, m.info.context) : wanted;
+  if (m.mlx) {
+    const limit = context > 0 ? context : m.info?.context || 32768;
+    return run(m, mlxPython(), ["-u", workerFile("mlx_serve.py"), "--model", m.path, "--port", String(port), "--context", String(limit)], { cwd: dir("mlx"), env: { ...process.env, ...mlxEnv(), LOCAI_MLX_KEY: key } }, { port, key, context: limit, options });
+  }
   const ngl = options.gpuLayers ?? s.gpuLayers;
   const args = ["-m", m.path, "--host", "127.0.0.1", "--port", String(port), "--no-ui", "--jinja", "--alias", m.name, "-fa", s.flashAttention];
   if (context > 0) args.push("-c", String(context));
@@ -224,8 +230,13 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   const folder = path.dirname(server);
   // The key goes through the environment so that it doesn't show in the process list.
   const env = { ...process.env, LLAMA_API_KEY: key, ...(isWin ? {} : { LD_LIBRARY_PATH: [folder, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") }) };
-  const child = track(spawn(server, args, { cwd: folder, env, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] }));
-  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, tools: m.info?.tools, since: Date.now(), lastUsed: Date.now(), busy: 0, options, base: `http://127.0.0.1:${port}/v1`, child, log: [], ready: Promise.resolve() };
+  return run(m, server, args, { cwd: folder, env }, { port, key, context, options });
+}
+
+/** Starts the program that holds a model, and waits until it answers. Both engines are asked the same questions. */
+async function run(m: LocalModel, server: string, args: string[], where: { cwd: string; env: NodeJS.ProcessEnv }, { port, key, context, options }: Pick<Loaded, "port" | "key" | "context" | "options">): Promise<Loaded> {
+  const child = track(spawn(server, args, { ...where, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] }));
+  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, tools: m.info?.tools, mlx: m.mlx, since: Date.now(), lastUsed: Date.now(), busy: 0, options, base: `http://127.0.0.1:${port}/v1`, child, log: [], ready: Promise.resolve() };
   const onData = (d: Buffer) => { l.log.push(...d.toString().split(/\r?\n/).filter(Boolean)); if (l.log.length > 400) l.log.splice(0, 200); };
   child.stdout!.on("data", onData);
   child.stderr!.on("data", onData);
@@ -238,7 +249,8 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   loaded.set(m.id, l);
   announce("engine");
   l.ready = (async () => {
-    const until = Date.now() + 10 * 60000;
+    // The first start of a model with MLX also makes its programs for the graphics card.
+    const until = Date.now() + (m.mlx ? 30 : 10) * 60000;
     while (Date.now() < until) {
       if (dead) throw new AppError(dead);
       try {
@@ -278,6 +290,9 @@ async function startBest(m: LocalModel, ref: string): Promise<Loaded> {
 export const holdsBest = () => [...loaded.values()].some((l) => l.magnitude);
 /** Magnitude has ended, and every model it held with it. */
 export function dropBest() { for (const l of loaded.values()) if (l.magnitude) loaded.delete(l.id); announce("engine"); }
+
+/** MLX is about to be replaced. */
+export const dropMlx = async () => void (await Promise.all([...loaded.values()].filter((l) => l.mlx).map((l) => unloadModel(l.id))));
 
 export async function unloadModel(id: string) {
   const l = loaded.get(id);

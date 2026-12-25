@@ -8,7 +8,7 @@ import { openApp, skip as noApp, until } from "./browser-app.mjs";
 import { frames, frameView } from "./frame-view.mjs";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 
-const isWin = process.platform === "win32", here = process.env.LOCAI_BLENDER || path.resolve("vendor/blender", isWin ? "win/blender.exe" : "linux/blender");
+const isWin = process.platform === "win32", here = process.env.LOCAI_BLENDER || path.resolve("vendor/blender", isWin ? "win/blender.exe" : process.platform === "darwin" ? "mac/Blender.app/Contents/MacOS/Blender" : "linux/blender");
 const skip = noApp || (/python/i.test(path.basename(here)) ? "This Blender has no window" : fs.existsSync(here) ? false : "Blender isn't here");
 const root = skip ? "" : fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-blend-")));
 let live, win, api, ref, chat, windowless = false;

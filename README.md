@@ -18,10 +18,26 @@ Closing the window keeps LocAI running near the clock so training and agents car
 
 Training sets up its own Python the first time, which is a download of several gigabytes. QLoRA needs an NVIDIA card.
 
+## Install on a Mac
+
+This needs a Mac with an Apple chip (M1 or newer). Get the newest file ending in `mac-arm64.dmg` from [Releases](https://github.com/KageGosuto/LocAI/releases), open it and drag LocAI to **Applications**.
+
+LocAI isn't signed with a paid Apple account, so macOS stops it the first time. Try to open it once, then go to **System Settings**, **Privacy & Security**, scroll down and choose **Open Anyway**.
+
+Most of LocAI works as on Windows. These parts are different:
+
+- Models can't use the mouse and keyboard, or read other windows.
+- LocAI tells you about a new version, and you put it in by hand: quit LocAI and drag the new one to **Applications**. macOS may ask for the approval above again, and for your password so that LocAI can reach its stored keys.
+- Blender and Godot open in windows of their own, and LocAI's pages show a live picture of them.
+- LocAI doesn't start by itself when you sign in.
+
+Closing the window keeps LocAI running in the menu bar. Chats, models and settings are in `~/Library/Application Support/LocAI/data`.
+
 ## Where models come from
 
 - **Best for this PC**: the strongest open models that your computer can run, best first, with the speed to expect. The free engine [Magnitude](https://github.com/magnitudedev/magnitude) measures your PC, ranks them and runs them. It can spread a large model over the graphics card, the memory and the disk
 - **Hugging Face**: search, with versions marked by how well they fit your computer
+- **MLX**: models made for Apple's free engine [MLX](https://github.com/ml-explore/mlx), for Macs with an Apple chip, and for PCs with an NVIDIA card. LocAI sets it up when you ask for it
 - **GitHub**: model files in releases, repositories and Git LFS
 - **Ollama library**: by name, such as `qwen3:4b`. You don't need Ollama itself
 - **A link** to a `.gguf` file or to a model's page
@@ -187,6 +203,7 @@ Needs Node 22 or newer.
 | `npm test` | Runs the tests. The browser tests also need `npx install-electron` and `npm run build` first |
 | `npm run build:phone` | Builds the pages inside the Android app. Then `./gradlew assembleDebug` in `android/` makes the app, which needs the Android SDK |
 | `npm run dist:win` | Builds the Windows zip and installer into `release/` |
+| `npm run dist:mac` | Builds the Mac dmg file into `release/`. This needs a Mac |
 
 `server/` is the local server, `ui/` the interface, `electron/` the window and the browser's pages, `python/` the training and export workers, `phone/` the pages of the Android app and `android/` the app around them. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
 

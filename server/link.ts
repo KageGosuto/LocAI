@@ -69,7 +69,7 @@ const allowed = list([
 ]);
 // Getting and deleting models, with the engines that run them. A file that is already on the computer can't be named from a phone.
 const forModels = list([
-  ["GET", `downloads|magnitude|create|jobs|hub/(models|versions)|github/(search|files)`],
+  ["GET", `downloads|magnitude|create|jobs|mlx|hub/(models|versions|mlx)|github/(search|files)`],
   ["POST", `(hub|github|ollama)/download|models/link|create/(makers|programs)/${id}|magnitude/(look|install|get|cancel)|engine/install|downloads/${id}/(pause|resume)`],
   ["DELETE", `(models|downloads|create/makers)/${id}`],
 ]);

@@ -13,23 +13,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import godot from "../godot/version.json" with { type: "json" };
-import { AppError, announce, dir, errText, isWin, kvGet, kvSet, newId, notFound, safeJoin, sleep } from "./core.ts";
+import { AppError, announce, dir, errText, isWin, kvGet, kvSet, newId, notFound, safeJoin, sleep, system } from "./core.ts";
 import { sendToTrash } from "./files.ts";
 import { addLog, childOf, createJob, killTree, patchJob, runLines, track } from "./jobs.ts";
 import { Program } from "./programs.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const editor = godot.editor[isWin ? "win" : "linux"];
+const editor = godot.editor[system];
 /** Where Godot is: beside LocAI's own program when installed, or in vendor/ after "node scripts/godot.mjs". */
-const placed = () => [process.env.LOCAI_GODOT, (process as any).resourcesPath && path.join((process as any).resourcesPath, "godot"), path.resolve(here, "../vendor/godot", isWin ? "win" : "linux")].find((d) => d && fs.existsSync(path.join(d, editor.file)));
+const placed = () => [process.env.LOCAI_GODOT, (process as any).resourcesPath && path.join((process as any).resourcesPath, "godot"), path.resolve(here, "../vendor/godot", system)].find((d) => d && fs.existsSync(path.join(d, editor.file)));
 export const godotReady = () => !!placed();
 const found = () => { const d = placed(); if (!d) throw new AppError("Godot is missing from this copy of LocAI. Install LocAI again to get it back."); return d; };
 const parts = (name: string) => path.join(here, "godot", name);
 
 /** Godot keeps its settings here, apart from a Godot that the person installed themselves. */
 const home = (...p: string[]) => dir("godot", "home", ...p);
-const own = () => (isWin ? { APPDATA: home("roaming"), LOCALAPPDATA: home("local") } : { XDG_DATA_HOME: home("data"), XDG_CONFIG_HOME: home("config"), XDG_CACHE_HOME: home("cache") });
-const templates = () => (isWin ? home("roaming", "Godot", "export_templates", godot.folder) : home("data", "godot", "export_templates", godot.folder));
+const own = () => (isWin ? { APPDATA: home("roaming"), LOCALAPPDATA: home("local") } : system === "mac" ? { HOME: home("mac") } : { XDG_DATA_HOME: home("data"), XDG_CONFIG_HOME: home("config"), XDG_CACHE_HOME: home("cache") });
+const templates = () => (isWin ? home("roaming", "Godot", "export_templates", godot.folder) : system === "mac" ? home("mac", "Library", "Application Support", "Godot", "export_templates", godot.folder) : home("data", "godot", "export_templates", godot.folder));
 
 // ---- Projects
 export interface Game { id: string; name: string; folder: string; /** A project of the person's own that lives somewhere else. */ outside: boolean; at: number }

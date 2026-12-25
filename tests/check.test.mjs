@@ -10,7 +10,7 @@ import { mockMagnitude } from "./mock-magnitude.mjs";
 
 test("nobody gets past the first check, and it isn't asked again", { skip, timeout: 120000 }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-check-"))), shots = process.env.LOCAI_SHOTS, errors = [];
-  const host = process.platform === "win32" ? "windows-x64-msvc" : `linux-${process.arch}-gnu`, mag = mockMagnitude(path.join(root, "mock"), host);
+  const host = process.platform === "win32" ? "windows-x64-msvc" : process.platform === "darwin" ? `darwin-${process.arch}` : `linux-${process.arch}-gnu`, mag = mockMagnitude(path.join(root, "mock"), host);
   const releases = http.createServer((q, r) => (q.url === "/file" ? r.end(fs.readFileSync(mag.archive)) : r.end(JSON.stringify([{ tag_name: "@magnitudedev/cli@1.2.3", assets: [{ name: mag.name, size: fs.statSync(mag.archive).size, browser_download_url: `http://127.0.0.1:${releases.address().port}/file` }] }]))));
   await new Promise((ok) => releases.listen(0, "127.0.0.1", ok)); process.env.LOCAI_MAGNITUDE_RELEASES = `http://127.0.0.1:${releases.address().port}`;
   let live = await openApp(path.join(root, "data"), path.join(root, "profile"), {}, true), { win, api } = live;
