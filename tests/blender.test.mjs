@@ -94,7 +94,8 @@ test("the person takes over, the model waits, and hands back", { skip }, async (
   await assert.rejects(api("POST", "/api/blender/close"), /Stop it first|Hand it back/);
   await api("POST", "/api/programs/blender/give"); assert.match((await later).result, /used Blender meanwhile/);
   await api("POST", "/api/programs/blender/take"); await api("POST", "/api/programs/blender/give");
-  const u = await ask(call("blender_arrange", { action: "undo" })); assert.match(u.result, /wasn't yours/);
+  const u = await ask(call("blender_arrange", { action: "undo" })); assert.match(u.result, /Undid your last step/, "a person who only looked leaves the model's steps as they were");
+  await works("blender_add", { objects: [{ name: "Late", shape: "box", size: [1, 1, 1] }] });
 });
 test("projects are kept, renamed, copied, reopened and removed", { skip }, async () => {
   await api("POST", "/api/blender/close"); await until(async () => !(await api("GET", "/api/blender")).state.running);

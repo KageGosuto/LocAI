@@ -28,8 +28,8 @@ const parts = (name: string) => path.join(here, "godot", name);
 
 /** Godot keeps its settings here, apart from a Godot that the person installed themselves. */
 const home = (...p: string[]) => dir("godot", "home", ...p);
-const own = () => (isWin ? { APPDATA: home("roaming"), LOCALAPPDATA: home("local") } : { XDG_DATA_HOME: home("data"), XDG_CONFIG_HOME: home("config"), XDG_CACHE_HOME: home("cache") });
-const templates = () => (isWin ? home("roaming", "Godot", "export_templates", godot.folder) : home("data", system === "mac" ? "Godot" : "godot", "export_templates", godot.folder));
+const own = () => (isWin ? { APPDATA: home("roaming"), LOCALAPPDATA: home("local") } : system === "mac" ? { HOME: home("mac") } : { XDG_DATA_HOME: home("data"), XDG_CONFIG_HOME: home("config"), XDG_CACHE_HOME: home("cache") });
+const templates = () => (isWin ? home("roaming", "Godot", "export_templates", godot.folder) : system === "mac" ? home("mac", "Library", "Application Support", "Godot", "export_templates", godot.folder) : home("data", "godot", "export_templates", godot.folder));
 
 // ---- Projects
 export interface Game { id: string; name: string; folder: string; /** A project of the person's own that lives somewhere else. */ outside: boolean; at: number }

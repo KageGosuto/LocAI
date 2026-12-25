@@ -23,7 +23,9 @@ jobs:
       - run: npx install-electron
       - uses: actions/cache@v5
         with: { path: vendor/downloads, key: "blender-mac-${{ hashFiles('blender/version.json') }}" }
+      # There is no paid certificate. LocAI gets a signature without a name, which macOS wants of every program on an Apple chip.
       - run: npm run dist:mac
+        env: { CSC_FOR_PULL_REQUEST: "true" }
       - name: Open the packed app and chat in it
         run: node tests/mac-app.mjs
       - uses: actions/upload-artifact@v6
