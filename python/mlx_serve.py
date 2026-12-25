@@ -6,12 +6,14 @@ the length of a chat, and answers about the model that LocAI also gets from llam
 
 import argparse
 import hmac
+import http.client
 import json
 import logging
 import os
 import re
 import sys
 import threading
+import time
 import traceback
 import types
 from pathlib import Path
@@ -42,7 +44,7 @@ def check():
         model_type="qwen3", hidden_size=256, num_hidden_layers=2, intermediate_size=512, num_attention_heads=4, rms_norm_eps=1e-6,
         vocab_size=512, num_key_value_heads=2, max_position_embeddings=2048, head_dim=64, tie_word_embeddings=True, rope_theta=1e6,
     ))
-    model.set_dtype(mx.float16)
+    model.set_dtype(mx.bfloat16)  # As most published models are.
     nn.quantize(model, group_size=64, bits=4)
     mx.eval(model.parameters())
     if not mx.all(mx.isfinite(model(mx.array([list(range(32))])))).item():
@@ -96,6 +98,38 @@ def serve(a):
     # The model loads in the generator's own thread.
     generator = server.ResponseGenerator(provider, LRUPromptCache(options.prompt_cache_size))
 
+    ready = threading.Event()
+
+    def loaded():
+        return provider.model is not None and provider.tokenizer is not None and provider.model_key is not None
+
+    def warm():
+        """Has two short answers written before the first chat.
+
+        For a graphics card MLX first makes the programs that a model needs, and that can take minutes. It keeps them.
+        Done here, it counts as loading, and a card or model that fails says so before anyone waits for an answer.
+        """
+        while not loaded():
+            time.sleep(0.1)
+        chat = [{"role": "user", "content": "Say hello. " * 40}]
+        done = 0
+        while done < 2:
+            body = {"messages": chat, "max_tokens": 8, "repetition_penalty": 1.05, "chat_template_kwargs": {"enable_thinking": False}}
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", a.port, timeout=1800)
+                c.request("POST", "/v1/chat/completions", json.dumps(body), {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+                r = c.getresponse()
+                r.read()
+                c.close()
+                if r.status != 200:
+                    break
+            except OSError:
+                time.sleep(0.5)  # The server is about to listen, or the model has crashed and this program ends.
+                continue
+            done += 1
+            chat = [*chat, {"role": "assistant", "content": "Hello."}, {"role": "user", "content": "Once more."}]
+        ready.set()
+
     class Handler(server.APIHandler):
         def allowed(self):
             given = self.headers.get("Authorization", "")
@@ -120,8 +154,7 @@ def serve(a):
 
         def do_GET(self):
             if self.path == "/health":
-                ready = provider.model is not None and provider.tokenizer is not None and provider.model_key is not None
-                return self.answer(200 if ready and generator.is_healthy else 503, {})
+                return self.answer(200 if ready.is_set() and generator.is_healthy else 503, {})
             if not self.allowed():
                 return
             if self.path != "/props":
@@ -158,6 +191,7 @@ def serve(a):
         os._exit(1)
 
     threading.Thread(target=watch, daemon=True).start()
+    threading.Thread(target=warm, daemon=True).start()
     server._run_http_server("127.0.0.1", a.port, generator, handler_class=Handler)
 
 

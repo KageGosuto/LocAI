@@ -249,7 +249,8 @@ async function run(m: LocalModel, server: string, args: string[], where: { cwd: 
   loaded.set(m.id, l);
   announce("engine");
   l.ready = (async () => {
-    const until = Date.now() + 10 * 60000;
+    // The first start of a model with MLX also makes its programs for the graphics card.
+    const until = Date.now() + (m.mlx ? 30 : 10) * 60000;
     while (Date.now() < until) {
       if (dead) throw new AppError(dead);
       try {
