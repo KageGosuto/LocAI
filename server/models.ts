@@ -4,13 +4,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { AppError, announce, db, dir, home, kvGet, notFound, settings } from "./core.ts";
 import { type GgufInfo, quantFromName, readGguf } from "./gguf.ts";
+import { mlxInfo } from "./mlx.ts";
 
 export interface LocalModel {
   id: string; name: string; path: string; size: number; format: "gguf" | "safetensors"; source: string;
   quant?: string; projector?: string; info?: GgufInfo; owned: boolean; modified: number; adapter?: boolean; problem?: string;
   /** Magnitude's own name for a model that it runs. The others run in llama.cpp. */
   magnitude?: string;
+  /** Weights that MLX can run as they are. */
+  mlx?: boolean;
+  /** Saved in MLX's own smaller form, which nothing else here can use. */
+  onlyMlx?: boolean;
 }
+export const canChat = (m: LocalModel) => (m.format === "gguf" || !!m.mlx) && !m.info?.embedding;
 /** A model that Magnitude downloaded, as it was when LocAI last asked. */
 export interface MagnitudeModel { ref: string; name: string; size: number; context: number; max: number; arch: string; sees: boolean; tools: boolean; thinks: boolean; path: string }
 
@@ -43,6 +49,22 @@ function label(root: string, file: string, source: string) {
   if (hf) return hf.slice(8).replace("--", "/");
   const rel = path.relative(root, path.dirname(file)).split(path.sep).filter(Boolean);
   return rel.length ? rel.slice(0, 2).join("/") : source === "Your folder" ? path.basename(root) : path.basename(file).replace(/\.gguf$/i, "");
+}
+
+/** What MLX can do with a folder of weights. Without MLX only its own kind of model is told apart. */
+function forMlx(folder: string, config: any, files: string[], onlyMlx: boolean): Partial<LocalModel> {
+  const app = mlxInfo(), has = (f: RegExp) => files.some((x) => path.dirname(x) === folder && f.test(path.basename(x)));
+  const whole = has(/^model.*\.safetensors$/) && has(/^(tokenizer(_config)?\.json|tokenizer\.model)$/);
+  // Other ways of making weights smaller, such as GPTQ, are named in quantization_config.
+  const plain = onlyMlx || !config.quantization_config, mlx = !!app && whole && plain && app.types.includes(config.model_type) && !config.model_file;
+  return { onlyMlx, mlx, ...(mlx && config.vision_config && app!.sees.includes(config.model_type) ? { projector: folder } : {}),
+    ...(onlyMlx && !mlx ? { problem: !app ? "Set up MLX to use this model. The button is on the MLX tab." : whole ? "MLX doesn't know this type of model yet." : "Some files of this model are missing." } : {}) };
+}
+function readTemplate(folder: string) {
+  const read = (f: string) => { try { return fs.readFileSync(path.join(folder, f), "utf8"); } catch { return ""; } };
+  let t = read("chat_template.jinja") || read("chat_template.json");
+  if (!t) try { t = JSON.stringify(JSON.parse(read("tokenizer_config.json")).chat_template || ""); } catch { /* No template. */ }
+  return { template: t.length > 2, tools: /tool_call|tools/.test(t), thinking: /enable_thinking|<think>|thinking/.test(t) };
 }
 
 const siblings = (file: string) => { try { return fs.readdirSync(path.dirname(file)).filter((f) => /^mmproj.*\.gguf$/i.test(f)).map((f) => path.join(path.dirname(file), f)); } catch { return []; } };
@@ -81,10 +103,11 @@ function scanFolder(root: string, source: string, owned: boolean, out: Map<strin
       let config: any = {};
       try { config = JSON.parse(fs.readFileSync(file, "utf8")); } catch { continue; }
       const size = weights.reduce((s, f) => { try { return s + fs.statSync(f).size; } catch { return s; } }, 0);
-      const text = config.text_config || config;
+      const text = config.text_config || config, onlyMlx = !adapter && !!config.quantization && !config.quantization.quant_method;
+      const kind = adapter ? null : forMlx(folder, config, files, onlyMlx);
       found.push({
-        id: idOf(folder), name: label(root, file, source), path: folder, size, format: "safetensors", source, owned, adapter, modified: fs.statSync(file).mtimeMs,
-        info: adapter ? undefined : { arch: config.model_type || "unknown", context: text.max_position_embeddings, layers: text.num_hidden_layers, template: true, tools: false, thinking: false, projector: false, embedding: false },
+        id: idOf(folder), name: label(root, file, source), path: folder, size, format: "safetensors", source, owned, adapter, modified: fs.statSync(file).mtimeMs, ...kind,
+        info: adapter ? undefined : { arch: config.model_type || "unknown", context: text.max_position_embeddings, layers: text.num_hidden_layers, projector: false, embedding: false, ...(kind?.mlx ? readTemplate(folder) : { template: true, tools: false, thinking: false }) },
       });
     }
   }

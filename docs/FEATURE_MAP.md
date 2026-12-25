@@ -8,7 +8,7 @@ This map comes from reading Unsloth's public repository at commit [28affbc](http
 
 | Area | Unsloth Desktop | LocAI 0.5 | Missing in LocAI |
 |---|---|---|---|
-| Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac, and with Magnitude, which spreads large models over graphics card, memory and disk | More engines, NPU, manual split across cards |
+| Run models | llama.cpp plus several other engines, NPU support | Yes, with llama.cpp on NVIDIA, Vulkan, processor or Mac, and with Magnitude, which spreads large models over graphics card, memory and disk, and MLX for models in its format | More engines, NPU, manual split across cards |
 | Find and manage models | Hugging Face browser, local folders, other apps' models | Yes, with resume and checksum. Sources are Hugging Face, GitHub, the Ollama library, links and files. Also finds Ollama, LM Studio and Hugging Face cache models | Model cards, trending lists |
 | Chat | Branches, thinking, files, images in, presets, projects, memory | Yes, with projects, memory, a panel beside the chat and several models in one chat | Summarizing long chats |
 | Chat tools | Web search, code, terminal, MCP, skills, computer use | File tools, sealed and full Python, commands, web search with five services, page reading, Office and PDF files, charts, the screen, mouse and keyboard on Windows, 43 skills, MCP servers on the computer and online | None |
@@ -52,6 +52,7 @@ LocAI needs no Python until someone trains or exports a model. Its server runs i
 | Desktop shell | Electron window, tray, folder picker, encryption of saved keys | `electron/` |
 | Local server | Node and TypeScript with a SQLite database, open only to LocAI's own window | `server/` |
 | Best models for a PC | Installs Magnitude, reads its ranking and runs its models | `server/magnitude.ts` |
+| MLX | Installs Apple's MLX in a Python folder of its own and runs its models, one process each | `server/mlx.ts`, `python/mlx_serve.py` |
 | Inference | Downloads the llama.cpp build that fits the graphics card and runs one process per loaded model | `server/engine.ts` |
 | Pictures, video and sound | Downloads stable-diffusion.cpp and audio.cpp and runs one of them for each request, one at a time | `server/create.ts`, `server/makers.ts`, `server/makerlist.ts`, `server/licenses.ts` |
 | First check of the computer | Looks at the hardware once for each person and again when it changes, and stores the result only on that computer | `server/check.ts`, `ui/src/check.tsx` |

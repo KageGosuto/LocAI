@@ -65,7 +65,7 @@ export function TrainPage() {
   if (!c || !special && !runs.data) return null;
   const set = (k: string) => (v: any) => setC({ ...c, [k]: v });
   const num = (k: string, label: string, p: any = {}, help?: string) => <Field label={label} help={help}><Num value={c[k]} set={set(k)} {...p} /></Field>;
-  const trainable = models.data?.filter((m) => m.format === "safetensors" && !m.adapter) || [];
+  const trainable = models.data?.filter((m) => m.format === "safetensors" && !m.adapter && !m.onlyMlx) || [];
   const lora = c.method !== "full";
   const d = sets.data?.find((x) => x.id === c.dataset);
   const rows = d ? Math.max(1, Math.round(((c.rowEnd || d.info.rows) - c.rowStart) * (1 - c.evalPercent / 100))) : 0;

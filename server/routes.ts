@@ -11,7 +11,7 @@ import * as dl from "./downloads.ts";
 import { engineInfo, installEngine, loadModel, publicLoaded, together, unloadModel } from "./engine.ts";
 import { cancelJob, quants, startExport } from "./exporter.ts";
 import { hardware } from "./hardware.ts";
-import { hf, downloadModel, downloadWeights, modelVersions, searchModels } from "./hub.ts";
+import { hf, downloadModel, downloadWeights, mlxVersion, modelVersions, searchModels } from "./hub.ts";
 import { Router, sendFile, sse } from "./http.ts";
 import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as cards from "./cards.ts";
@@ -35,6 +35,7 @@ import { watch, watchable } from "./watch.ts";
 import { accessLog, applySettings, clearAccessLog, programAccess } from "./access.ts";
 import { builtinTools } from "./tools.ts";
 import * as sources from "./sources.ts";
+import { installMlx, mlxState } from "./mlx.ts";
 import { pythonReady, setupPython } from "./python.ts";
 import { checkTools, toolScores } from "./toolcheck.ts";
 import * as search from "./search.ts";
@@ -101,8 +102,11 @@ router
   .on("POST /api/magnitude/install", () => installMagnitude())
   .on("POST /api/magnitude/get", async (c) => getBest((await c.json()).id))
   .on("POST /api/magnitude/cancel", async (c) => cancelBest((await c.json()).id))
-  .on("GET /api/hub/models", (c) => searchModels(c.query.get("q") || "", c.query.get("kind") === "train" ? "train" : "gguf", c.query.get("sort") || ""))
+  .on("GET /api/mlx", () => mlxState())
+  .on("POST /api/mlx/install", () => installMlx())
+  .on("GET /api/hub/models", (c) => searchModels(c.query.get("q") || "", c.query.get("kind") === "train" ? "train" : c.query.get("kind") === "mlx" ? "mlx" : "gguf", c.query.get("sort") || ""))
   .on("GET /api/hub/versions", async (c) => { const { groups, ...v } = await modelVersions(c.query.get("repo") || ""); return v; })
+  .on("GET /api/hub/mlx", (c) => mlxVersion(c.query.get("repo") || ""))
   .on("POST /api/hub/download", async (c) => { const b = await c.json(); return b.weights ? downloadWeights(b.repo) : downloadModel(b.repo, b.key); })
   .on("GET /api/github/search", (c) => sources.searchGithub(c.query.get("q") || ""))
   .on("GET /api/github/files", async (c) => { const { groups, ...v } = await sources.githubFiles(c.query.get("repo") || ""); return v; })

@@ -1,0 +1,70 @@
+// LocAI without the real MLX: which parts are chosen, how its models are told apart, and what a chat sends to it.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { mockHub } from "./mock-hub.mjs";
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-mlx-"))), H = { cookie: "locai=tok" }, win = process.platform === "win32";
+let t, s, hub, base;
+const api = async (m, p, b) => { const r = await fetch(`${base}/api/${p}`, { method: m, headers: { ...H, ...(b ? { "content-type": "application/json" } : {}) }, body: b && JSON.stringify(b) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
+const until = async (f) => { for (const at = Date.now(); Date.now() - at < 8000; ) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 30)); } throw new Error("Timed out"); };
+const make = (where, config, names = ["model.safetensors", "tokenizer.json"]) => { fs.mkdirSync(where, { recursive: true }); for (const n of names) fs.writeFileSync(path.join(where, n), Buffer.alloc(1000, 7)); fs.writeFileSync(path.join(where, "config.json"), JSON.stringify(config)); fs.writeFileSync(path.join(where, "tokenizer_config.json"), JSON.stringify({ chat_template: "{% if tools %}<tool_call>{% endif %}" })); };
+const own = path.join(root, "own"), small = { quantization: { group_size: 64, bits: 4 }, max_position_embeddings: 4096 };
+const find = async (name) => (await api("GET", "models?fresh")).find((m) => m.name.endsWith(name));
+
+before(async () => {
+  make(path.join(root, "hub/demo/tiny-4bit"), { model_type: "llama", ...small });
+  make(path.join(root, "hub/demo/odd-4bit"), { model_type: "brandnew", ...small });
+  make(path.join(own, "a/small"), { model_type: "llama", ...small });
+  make(path.join(own, "a/odd"), { model_type: "brandnew", ...small });
+  make(path.join(own, "a/whole"), { model_type: "llama", max_position_embeddings: 4096 });
+  make(path.join(own, "a/gptq"), { model_type: "llama", quantization_config: { quant_method: "gptq", bits: 4 } });
+  hub = await mockHub(path.join(root, "hub"));
+  t = await import("../dist-test/testing.mjs");
+  s = await t.startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" });
+  base = `http://127.0.0.1:${s.port}`;
+  await api("PATCH", "settings", { hfEndpoint: hub.url, searchOtherApps: false, modelFolders: [own] });
+});
+after(async () => { await s.close(); hub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); setTimeout(() => process.exit(), 200).unref(); });
+
+test("each computer gets the MLX that suits it", () => {
+  const nv = [{ vendor: "nvidia" }], pc = { platform: "win32", arch: "x64", gpus: nv, cuda: 13.1 }, pick = (x) => { const p = t.mlxParts({ ...pc, ...x }); return [p.variant, p.parts[0]?.split("=")[0], !!p.note]; };
+  assert.deepEqual(pick({}), ["cuda", "mlx-cuda-13", false]);
+  assert.deepEqual(pick({ cuda: 12.8, platform: "linux" }), ["cuda", "mlx-cuda-12", false]);
+  assert.deepEqual(pick({ cuda: 12.2 }), ["cpu", "mlx-cpu", true]);
+  assert.deepEqual(pick({ gpus: [{ vendor: "amd" }] }), ["cpu", "mlx-cpu", false]);
+  assert.deepEqual(pick({ arch: "arm64" }), ["cpu", "mlx-cpu", true]);
+  assert.deepEqual(pick({ platform: "darwin", arch: "arm64", gpus: [] }), ["metal", undefined, false]);
+  assert.ok(t.mlxOffered("darwin", "arm64") && t.mlxOffered("win32", "x64") && !t.mlxOffered("darwin", "x64"));
+});
+
+test("without MLX its models say what they need, and nothing else tries to use them", async () => {
+  const m = await find("small");
+  assert.ok(m.onlyMlx && !m.mlx); assert.match(m.problem, /Set up MLX/);
+  await assert.rejects(api("POST", `models/${m.id}/load`, {}), /Set up MLX/);
+  await assert.rejects(api("POST", "export", { kind: "model", source: m.id, format: "gguf", name: "x" }), /original weights/);
+  const w = await find("whole"); assert.ok(!w.mlx && !w.onlyMlx && !w.problem);
+  await assert.rejects(api("POST", `models/${w.id}/load`, {}), /GGUF/);
+});
+
+test("with MLX, models of a known type can be used", async () => {
+  // Any program will do as its Python here, because nothing is loaded.
+  const py = path.join(root, "data/mlx/env", win ? "Scripts/python.exe" : "bin/python"); fs.mkdirSync(path.dirname(py), { recursive: true }); fs.writeFileSync(py, "");
+  t.kvSet("mlx", { mlx: "0.33.0", lm: "0.32.2", variant: "cpu", note: "", types: ["llama"], sees: [] });
+  const m = await find("small"); assert.ok(m.mlx && m.info.tools && !m.problem);
+  assert.match((await find("odd")).problem, /doesn't know this type/);
+  assert.ok((await find("whole")).mlx, "original weights run as they are");
+  assert.ok(!(await find("gptq")).mlx, "weights made smaller in another way don't");
+  const state = await api("GET", "mlx"); assert.ok(state.installed && !state.newer);
+  t.kvSet("mlx", { ...t.kvGet("mlx"), lm: "0.1.0" }); assert.ok((await api("GET", "mlx")).newer);
+});
+
+test("models from Hugging Face say what they need before the download", async () => {
+  assert.equal((await api("GET", "hub/models?kind=mlx")).length, 2);
+  const v = await api("GET", "hub/mlx?repo=demo/tiny-4bit"); assert.deepEqual([v.quant, v.size, v.why, v.fit], ["4-bit", 1000, "", "cpu"]);
+  assert.match((await api("GET", "hub/mlx?repo=demo/odd-4bit")).why, /brandnew/);
+  await api("POST", "hub/download", { repo: "demo/tiny-4bit", weights: true });
+  const m = await until(() => find("demo/tiny-4bit")); assert.ok(m.mlx && m.owned);
+});

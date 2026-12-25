@@ -44,8 +44,8 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
   const s = Object.fromEntries(Object.entries(i.sampling || {}).filter(([, v]) => v !== undefined && v !== null)) as Sampling;
   const body: any = { model: l.magnitude || l.name, messages: plain ? asText(i.messages, tools) : i.messages, stream: true, stream_options: { include_usage: true }, ...s };
   if (body.max_tokens !== undefined && body.max_tokens <= 0) delete body.max_tokens;
-  // Magnitude knows this setting under another name.
-  if (l.magnitude && "repeat_penalty" in body) { body.repetition_penalty = body.repeat_penalty; delete body.repeat_penalty; }
+  // Magnitude and MLX know this setting under another name.
+  if ((l.magnitude || l.mlx) && "repeat_penalty" in body) { body.repetition_penalty = body.repeat_penalty; delete body.repeat_penalty; }
   if (tools.length && !plain) body.tools = tools;
   if (i.schema) body.response_format = { type: "json_schema", json_schema: { name: "answer", schema: i.schema } };
   if (i.thinking !== undefined) body.chat_template_kwargs = { enable_thinking: i.thinking };
@@ -61,7 +61,7 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
     // The engine can't hold every model to a fixed form. The prompt asks for it too, and that is often enough.
     if (i.schema && /sampler|grammar/i.test(t)) return request(l, { ...i, schema: undefined }, onDelta, plain);
     let msg = t.slice(0, 400);
-    try { const j = JSON.parse(t); msg = j.error?.message || j.message || msg; } catch { /* Plain text. */ }
+    try { const j = JSON.parse(t); msg = (typeof j.error === "string" ? j.error : j.error?.message) || j.message || msg; } catch { /* Plain text. */ }
     if (/exceed.*context|context.*(size|length|exceed)|prompt is too long/i.test(msg)) msg = "This chat is longer than the model's context. Raise the context length or start a new chat.";
     throw new AppError(msg || `The model answered with error ${res.status}.`, 502);
   }

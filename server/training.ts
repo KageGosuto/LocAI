@@ -62,6 +62,7 @@ export async function startTraining(input: any) {
   if (listJobs("train").some((j) => j.status === "running" || j.status === "stopping")) throw new AppError("Another training run is going. Wait for it or stop it first.");
   const m = findModel(c.model);
   if (m.format !== "safetensors" || m.adapter) throw new AppError("GGUF models and adapters can't be trained. Download the original weights from the Models page.");
+  if (m.onlyMlx) throw new AppError("This model was made smaller for MLX, so it can't be trained. Download the original weights from the Models page.");
   const hw = await hardware();
   if (c.method === "qlora" && !hw.gpus.some((g) => g.vendor === "nvidia")) throw new AppError("QLoRA needs an NVIDIA card. Choose LoRA instead.");
   const set = getDataset(c.dataset);
