@@ -13,7 +13,12 @@ import re
 import sys
 import threading
 import traceback
+import types
 from pathlib import Path
+
+if sys.platform == "win32":
+    # mlx-lm raises the number of files it may open, with a part of Python that Windows doesn't have and doesn't need.
+    sys.modules["resource"] = types.SimpleNamespace(RLIMIT_NOFILE=0, setrlimit=lambda *_: None)
 
 
 def check():
@@ -32,9 +37,9 @@ def check():
         raise RuntimeError("MLX gave a wrong result on this computer.")
     folder = Path(mlx_lm.models.__path__[0])
     here = {f.stem for f in folder.glob("*.py") if re.search(r"^class Model\(", f.read_text(encoding="utf-8"), re.M)}
-    types = sorted(here | {k for k, v in MODEL_REMAPPING.items() if v in here})
+    known = sorted(here | {k for k, v in MODEL_REMAPPING.items() if v in here})
     device = "gpu" if mx.default_device().type == mx.gpu else "cpu"
-    print(json.dumps({"mlx": mx.__version__, "lm": mlx_lm.__version__, "device": device, "types": types, "sees": sorted(PROCESSORS)}))
+    print(json.dumps({"mlx": mx.__version__, "lm": mlx_lm.__version__, "device": device, "types": known, "sees": sorted(PROCESSORS)}))
 
 
 def serve(a):

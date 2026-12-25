@@ -1,4 +1,5 @@
 # Installs the real MLX through LocAI, then downloads a small model and chats with it. The Mac run is for the engine only: LocAI has no Mac app.
+# None of these machines has an NVIDIA card, and without one the version for those cards doesn't even start.
 name: MLX
 on:
   workflow_dispatch:
@@ -18,13 +19,3 @@ jobs:
       - run: npm ci
       - run: npm run build:server
       - run: node tests/mlx-real.mjs
-  # These machines have no graphics card. This only shows that the version for NVIDIA cards installs and starts on Windows.
-  nvidia:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v7
-      - run: uv venv --python 3.12 env
-      - run: uv pip install --python env mlx==0.33.0 mlx-cuda-13==0.33.0 mlx-lm==0.32.2 transformers==5.27.1 pillow
-      - run: env/Scripts/python python/mlx_serve.py --check
