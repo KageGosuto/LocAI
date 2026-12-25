@@ -65,5 +65,6 @@ test("models from Hugging Face say what they need before the download", async ()
   const v = await api("GET", "hub/mlx?repo=demo/tiny-4bit"); assert.deepEqual([v.quant, v.size, v.why, v.fit], ["4-bit", 1000, "", "too-big"]);
   assert.match((await api("GET", "hub/mlx?repo=demo/odd-4bit")).why, /brandnew/);
   await api("POST", "hub/download", { repo: "demo/tiny-4bit", weights: true });
-  const m = await until(() => find("demo/tiny-4bit")); assert.ok(m.mlx && m.owned);
+  await until(async () => (await api("GET", "downloads"))[0]?.status === "done");
+  const m = await find("demo/tiny-4bit"); assert.ok(m.mlx && m.owned);
 });
