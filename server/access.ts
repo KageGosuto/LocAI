@@ -91,19 +91,20 @@ function real(p: string): string {
 }
 
 // Keys and saved passwords stay closed at every level.
-const secret = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", "keychains", ".mozilla", ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc"]);
+const secret = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", "keychains", ".mozilla", ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", ".env", "opera software", "com.operasoftware.opera", "vivaldi"]);
 const secretPairs = [["microsoft", "credentials"], ["microsoft", "protect"], ["microsoft", "vault"], ["chrome", "user data"], ["edge", "user data"], ["brave-browser", "user data"], ["mozilla", "firefox"], [".config", "gcloud"], [".config", "gh"], [".config", "google-chrome"], [".config", "chromium"], [".cache", "huggingface", "token"],
   ...["google", "firefox", "bravesoftware", "microsoft edge", "chromium", "com.apple.tcc"].map((x) => ["application support", x]), ...["cookies", "safari", "mail", "messages"].map((x) => ["library", x])];
 const segments = (p: string) => p.toLowerCase().split(/[\\/]+/).filter(Boolean);
 function isSecret(p: string) {
   const s = segments(p);
-  return s.some((x, i) => secret.has(x) || secretPairs.some((w) => w.every((y, j) => s[i + j] === y)));
+  // Example files such as .env.example hold no real keys.
+  return s.some((x, i) => secret.has(x) || (/^\.env\./.test(x) && !/\.(example|sample|template|dist)$/.test(x)) || secretPairs.some((w) => w.every((y, j) => s[i + j] === y)));
 }
 // Files that run by themselves later. Changing one would be a way around the "no programs" rule.
-const startup = new Set([".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", "profile.ps1", "microsoft.powershell_profile.ps1", "microsoft.vscode_profile.ps1", "autostart", "launchagents", "launchdaemons", ".gitconfig"]);
+const startup = new Set([".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", "profile.ps1", "microsoft.powershell_profile.ps1", "microsoft.vscode_profile.ps1", "autostart", "launchagents", "launchdaemons", ".gitconfig", ".git", ".husky", ".githooks", ".envrc", ".vscode", ".idea", ".devcontainer"]);
 function runsLater(rel: string) {
   const s = segments(rel);
-  return s.some((x, i) => startup.has(x) || (x === ".git" && s.length > i + 1) || (x === ".config" && s[i + 1] === "systemd"));
+  return s.some((x, i) => startup.has(x) || (x === ".config" && s[i + 1] === "systemd"));
 }
 
 export const workRoot = () => dir("work");

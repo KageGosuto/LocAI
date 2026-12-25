@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.9.1";
 
 export class AppError extends Error {
   status: number;
@@ -117,7 +117,8 @@ export function openCore(folder: string, c?: Cipher) {
   dataDir = folder;
   fs.mkdirSync(folder, { recursive: true });
   if (c) cipher = c;
-  db = new DatabaseSync(path.join(folder, "locai.db"));
+  // A backup or another program may hold the file for a moment.
+  db = new DatabaseSync(path.join(folder, "locai.db"), { timeout: 5000 });
   db.exec(`
     PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);

@@ -43,7 +43,8 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
   const cookie = (h = "") => h.match(/(?:^|;\s*)locai=([\w-]+)/)?.[1] || "";
   const same = (a: string) => a.length === token.length && timingSafeEqual(Buffer.from(a), Buffer.from(token));
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url || "/", "http://localhost");
+    let url: URL;
+    try { url = new URL(req.url || "/", "http://localhost"); } catch { return sendJson(res, 400, { error: "That address can't be read." }); }
     // A web page can point its own name at this computer, so only local names are accepted.
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return sendJson(res, 403, { error: "Open LocAI at 127.0.0.1." });
     // A game runs in a frame without an origin or a sign-in. It gets its own files and nothing else.

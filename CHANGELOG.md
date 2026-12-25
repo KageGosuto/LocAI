@@ -1,5 +1,17 @@
 # Changes
 
+## 0.9.1
+
+Fixes for what a full check of the program found.
+
+- **Answers can't load anything from the internet.** A model could put a picture in its answer in ways that LocAI didn't catch, and the picture's address could carry away something it had read. Now every way is closed. Links still work.
+- **Files you attach count as private.** When a chat has an attached file or picture, or searches your documents, LocAI asks before a model opens a web page or searches the web. It already did so after a model read a file on your computer. Notes from earlier chats don't count, because they are in every chat.
+- A broken address no longer stops LocAI when it runs without a window.
+- When a file can't be brought into Blender, the project that is open stays where it is. It used to go to the trash.
+- Models can no longer write files that make other programs run something later, such as `.vscode`, `.husky`, `.envrc` and anything named `.git`. They also can't read keys in `.env` files. Example files such as `.env.example` still open.
+- Two messages sent to one chat at the same moment no longer start two answers.
+- LocAI waits when another program, such as a backup, holds its database for a moment. Before, it could say that it couldn't start.
+
 ## 0.9.0
 
 - **Get and delete models from the phone.** The Android app has a Models page in its menu. It shows the models on your computer and the free disk space there, and puts new ones on the computer from Best for this PC, Hugging Face, GitHub, Ollama or a link. The models for pictures, video, speech, music and sound are there too. You can pause a download, and it goes on when you close the app.

@@ -19,8 +19,10 @@ const md = new Marked({ gfm: true, breaks: true, renderer: {
   },
 } });
 md.use(katex({ throwOnError: false, nonStandard: true }));
-// Remote pictures could leak what a model read, so they're turned into links.
+// Remote pictures could leak what a model read, so they're turned into links. The same goes for every other way to name one.
+const calls = /url\s*\(|image(-set)?\s*\(|src\s*\(|\\|\/\*/i, own = /url\(\s*["']?#[\w-]+["']?\s*\)/gi;
 DOMPurify.addHook("afterSanitizeAttributes", (n) => {
+  for (const a of [...n.attributes]) if (a.name === "srcset" || a.name === "background" || ((a.name === "style" || (n.namespaceURI?.endsWith("svg") && !a.name.endsWith("href"))) && calls.test(a.value.replace(own, ""))) || (/^(image|feimage|use)$/i.test(n.tagName) && /^(xlink:)?href$/.test(a.name) && !/^(#|data:)/.test(a.value))) n.removeAttribute(a.name);
   if (n.tagName === "A") { n.setAttribute("target", "_blank"); n.setAttribute("rel", "noreferrer noopener"); }
   if (n.tagName === "IMG" && !(n.getAttribute("src") || "").startsWith("data:")) { const a = document.createElement("a"); a.href = n.getAttribute("src") || ""; a.target = "_blank"; a.rel = "noreferrer noopener"; a.textContent = n.getAttribute("alt") || "Picture"; n.replaceWith(a); }
 });

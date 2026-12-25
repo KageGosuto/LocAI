@@ -315,8 +315,8 @@ export async function signIn(id: string) {
   let answer: (u: URLSearchParams) => void = () => {};
   const back = new Promise<URLSearchParams>((ok) => { answer = ok; });
   const server = http.createServer((q, res) => {
-    const u = new URL(q.url || "/", "http://127.0.0.1");
-    if (u.pathname !== "/callback") { res.statusCode = 404; return void res.end(); }
+    const u = URL.parse(q.url || "/", "http://127.0.0.1");
+    if (u?.pathname !== "/callback") { res.statusCode = 404; return void res.end(); }
     const good = auth.checks(u.searchParams);
     res.writeHead(good ? 200 : 400, { "content-type": "text/html; charset=utf-8" });
     res.end(signInPage(good ? (u.searchParams.has("code") ? `You're signed in to ${r.name}` : "The sign-in was cancelled") : "This sign-in link has expired", good ? "You can close this tab and go back to LocAI." : "Start again from LocAI."));

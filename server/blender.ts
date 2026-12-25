@@ -238,8 +238,9 @@ export async function bringFile(name: string, data: Buffer) {
   if (![".blend", ".glb", ".fbx", ".obj", ".stl", ".ply"].includes(ext)) throw new AppError("Choose a .blend, .glb, .fbx, .obj, .stl or .ply file.");
   try {
     fs.writeFileSync(file, data);
-    const made = ext === ".blend" ? takeIn(file, title) : "";
-    try { const n = await useProject(made || title, !made); if (!made) await step("bring", { path: file }, `Bring in ${title}`, { ms: 600000 }); mine = 0; return n; } catch (e) { if (made || project) await deleteProject(made || project).catch(() => {}); throw e; }
+    // Only what this made is tidied away after a mistake. The project that was open may still be the open one.
+    const taken = ext === ".blend" ? takeIn(file, title) : ""; let made = taken;
+    try { const n = await useProject(taken || title, !taken); made = n; if (!taken) await step("bring", { path: file }, `Bring in ${title}`, { ms: 600000 }); mine = 0; return n; } catch (e) { if (made) await deleteProject(made).catch(() => {}); throw e; }
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 }
 
