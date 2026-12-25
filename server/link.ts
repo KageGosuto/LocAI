@@ -2,20 +2,23 @@
 //
 // Both sides prove who they are on every connection (TLS 1.3 with a certificate on each side). A phone learns this computer's
 // fingerprint from the QR code, and this computer keeps the fingerprint of each phone the person let in. A phone reaches only
-// the addresses listed in `open` below, so it can chat but can't change settings, access levels, tool servers or models.
+// the addresses listed in `open` below, so it can chat, and get and delete models unless that is turned off for it. It can't
+// change settings, access levels or tool servers.
 import { createHash, createHmac, randomBytes, timingSafeEqual, constants } from "node:crypto";
 import dgram from "node:dgram";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import os from "node:os";
 import type { TLSSocket } from "node:tls";
+import { createGzip } from "node:zlib";
 import { WebSocketServer, type WebSocket } from "ws";
 import { fingerprint, makeCert, pemPrint, readable } from "./cert.ts";
 import { AppError, announce, errText, kvGet, kvSet, notFound, secretGet, secretSet, VERSION } from "./core.ts";
+import { space } from "./drives.ts";
 import { closeFar, farAddress, farReady, farState, isFarId, openFar, sortFar } from "./far.ts";
 import { listen, readBody, sendJson } from "./http.ts";
 
-export interface Phone { id: string; name: string; screen: boolean; added: number; seen: number; /** Its key for connecting from anywhere. */ far?: string }
+export interface Phone { id: string; name: string; screen: boolean; added: number; seen: number; /** Its key for connecting from anywhere. */ far?: string; /** False when it may not get and delete models. */ models?: boolean }
 /** One phone looking at the screen. LocAI's window process supplies it, because only that can see the screen. */
 export interface ScreenView { message(m: any): void; close(): void }
 export interface ScreenSource {
@@ -57,15 +60,23 @@ const finderName = (p: string) => createHash("sha256").update(`find ${p}`).diges
 
 // What a paired phone may reach. Everything here is what a person does in a chat.
 const id = "[\\w-]{1,80}";
-const allowed: [string, RegExp][] = ([
+const list = (l: readonly (readonly [string, string])[]) => l.map(([m, p]): [string, RegExp] => [m, new RegExp(`^/api/(${p})$`)]);
+const allowed = list([
   ["GET", `status|events|models|chats|projects|skills|presets|collections|together|sees|programs`],
   ["GET", `chats/${id}|chats/${id}/export|runs/${id}|creations/${id}/file|media/[a-f0-9]+\\.\\w+|programs/${id}/watch`],
   ["POST", `chats|chats/${id}/send|runs/${id}/(stop|approve|reply)`],
   ["PATCH", `chats/${id}`], ["DELETE", `chats/${id}`],
-] as const).map(([m, p]) => [m, new RegExp(`^/api/(${p})$`)]);
-export const open = (method: string, path: string) => allowed.some(([m, p]) => m === method && p.test(path));
+]);
+// Getting and deleting models, with the engines that run them. A file that is already on the computer can't be named from a phone.
+const forModels = list([
+  ["GET", `downloads|magnitude|create|jobs|mlx|hub/(models|versions|mlx)|github/(search|files)`],
+  ["POST", `(hub|github|ollama)/download|models/link|create/(makers|programs)/${id}|magnitude/(look|install|get|cancel)|engine/install|downloads/${id}/(pause|resume)`],
+  ["DELETE", `(models|downloads|create/makers)/${id}`],
+]);
+const has = (l: [string, RegExp][], method: string, path: string) => l.some(([m, p]) => m === method && p.test(path));
+export const open = (method: string, path: string, models = true) => has(allowed, method, path) || (models && has(forModels, method, path));
 /** The parts of the status that a chat shows. Folders, tokens and paths on this computer stay here. */
-const outline = (s: any) => ({ version: s.version, engine: s.engine ? { ready: true } : null, loaded: s.loaded, hears: false, programs: s.programs || [], settings: Object.fromEntries(["access", "accessAsk", "webAccess", "browserAccess", "makeMedia"].map((k) => [k, s.settings?.[k]])) });
+const outline = (s: any) => ({ version: s.version, engine: s.engine ? { ready: true } : null, magnitude: s.magnitude ? { ready: true } : null, best: s.best, free: space()?.free, loaded: s.loaded, hears: false, programs: s.programs || [], settings: Object.fromEntries(["access", "accessAsk", "webAccess", "browserAccess", "makeMedia"].map((k) => [k, s.settings?.[k]])) });
 
 const phoneOf = (socket: TLSSocket) => { const raw = socket.getPeerCertificate?.()?.raw; return raw ? fingerprint(raw) : ""; };
 /** Remembers a connection, so that removing the phone or turning the link off ends it. */
@@ -89,8 +100,12 @@ function pass(req: IncomingMessage, res: ServerResponse, url: URL, body: Buffer 
   const up = http.request({ host: "127.0.0.1", port: local.port, method: req.method, path: url.pathname + url.search, headers }, (r) => {
     if (url.pathname === "/api/status" && r.statusCode === 200) return void readBody(r).then((b) => sendJson(res, 200, outline(JSON.parse(b.toString())))).catch(() => res.destroy());
     const keep = ["content-type", "content-length", "content-range", "accept-ranges", "cache-control", "content-disposition"];
-    res.writeHead(r.statusCode || 502, Object.fromEntries(keep.flatMap((k) => (r.headers[k] ? [[k, r.headers[k] as string]] : []))));
-    r.pipe(res);
+    const head = Object.fromEntries(keep.flatMap((k) => (r.headers[k] ? [[k, r.headers[k] as string]] : [])));
+    // Lists of models are long, and the phone may be on mobile data.
+    const small = /^application\/json/.test(head["content-type"]) && !head["content-range"] && /\bgzip\b/.test(String(req.headers["accept-encoding"]));
+    if (small) { delete head["content-length"]; head["content-encoding"] = "gzip"; }
+    res.writeHead(r.statusCode || 502, head);
+    if (small) r.pipe(createGzip()).pipe(res); else r.pipe(res);
     r.on("error", () => res.destroy());
   });
   up.on("error", (e) => (res.headersSent ? res.destroy() : sendJson(res, 502, { error: errText(e) })));
@@ -111,9 +126,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     // A phone paired before this way existed says its key here, over a connection that has proved who it is.
     const far = req.headers["x-locai-far"];
     if (isFarId(far) && far !== phone.far) save({ phones: saved().phones.map((p) => (p.id === who ? { ...p, far } : p)) });
-    return sendJson(res, 200, { name: os.hostname(), version: VERSION, addresses: addresses(), port: saved().port, screen: phone.screen, screenProblem: source ? source.problem() : "This LocAI runs without a window, so it can't show the screen.", far: farAddress() });
+    return sendJson(res, 200, { name: os.hostname(), version: VERSION, addresses: addresses(), port: saved().port, screen: phone.screen, models: phone.models !== false, screenProblem: source ? source.problem() : "This LocAI runs without a window, so it can't show the screen.", far: farAddress() });
   }
-  if (!open(req.method || "", url.pathname)) return sendJson(res, 403, { error: "This can only be changed in LocAI on the computer." });
+  const method = req.method || "", models = phone.models !== false;
+  if (!models && !open(method, url.pathname, false) && open(method, url.pathname)) return sendJson(res, 403, { error: "Getting and deleting models is off for this phone. Turn it on in LocAI on the computer, on the Phone page." });
+  // Of the work that goes on, a phone sees only how far the engines are.
+  if (url.pathname === "/api/jobs") url.search = "?kind=engine";
+  if (!open(method, url.pathname)) return sendJson(res, 403, { error: "This can only be changed in LocAI on the computer." });
   let body = req.method === "POST" || req.method === "PATCH" ? await readBody(req, 40e6) : null;
   // A phone may say yes to a step, but letting models use a program from now on is decided at the computer.
   if (body && url.pathname.endsWith("/approve")) body = Buffer.from(JSON.stringify({ ...JSON.parse(body.toString() || "{}"), always: undefined }));
@@ -221,7 +240,7 @@ export const closeLink = stop;
 
 export const linkState = () => ({
   on: saved().on, awake: saved().awake, far: { on: !!saved().far, isNew: !!saved().farNew, ...farState() }, running: !!server, problem, port: saved().port, addresses: addresses(), away: addresses().some((a) => a.startsWith("100.")), screenProblem: source ? source.problem() : "LocAI runs without a window here, so phones can only chat.",
-  phones: saved().phones.map(({ far, ...p }) => ({ ...p, far: !!far, online: !!lines.get(p.id)?.size, watching: view?.phone === p.id })),
+  phones: saved().phones.map(({ far, ...p }) => ({ ...p, far: !!far, models: p.models !== false, online: !!lines.get(p.id)?.size, watching: view?.phone === p.id })),
   pairing: pairing ? { until: pairing.until } : null, asking: asking && { name: asking.name, code: asking.code },
 });
 /** Whether a paired phone may connect at any time, so that LocAI and the computer should be up for it. */
@@ -252,9 +271,9 @@ export function answerPairing(ok: boolean, screen: boolean, code: string) {
   if (!asking || asking.code !== code) throw new AppError("That phone is no longer asking. Start again.");
   asking.answer(ok, screen);
 }
-export function setPhone(phone: string, b: { screen?: boolean; name?: string }) {
+export function setPhone(phone: string, b: { screen?: boolean; models?: boolean; name?: string }) {
   if (!known(phone)) throw notFound("That phone");
-  save({ phones: saved().phones.map((p) => (p.id === phone ? { ...p, screen: b.screen ?? p.screen, name: String(b.name ?? p.name).trim().slice(0, 40) || p.name } : p)) });
+  save({ phones: saved().phones.map((p) => (p.id === phone ? { ...p, screen: b.screen ?? p.screen, models: b.models ?? p.models, name: String(b.name ?? p.name).trim().slice(0, 40) || p.name } : p)) });
   if (b.screen === false && view?.phone === phone) view.close("Screen control was stopped on the computer.");
 }
 export function removePhone(phone: string) {

@@ -1,7 +1,7 @@
 {
   "name": "locai",
   "productName": "LocAI",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Run, compare and fine-tune language models, and make pictures, video and sound, on your own computer",
   "author": "Shaun Rustage",
   "private": true,
@@ -17,6 +17,7 @@
     "start": "npm run build && electron .",
     "test": "npm run build:server && node scripts/test.mjs",
     "dist:win": "npm run build && npm run licenses && node scripts/blender.mjs win && node scripts/godot.mjs win && electron-builder --win zip --x64 --publish never && node scripts/installer.mjs",
+    "dist:mac": "npm run build && npm run licenses && node scripts/blender.mjs mac && node scripts/godot.mjs mac && electron-builder --mac dmg --arm64 --publish never",
     "dist:linux": "npm run build && node scripts/godot.mjs linux && electron-builder --linux --x64",
     "licenses": "node scripts/licenses.mjs"
   },
@@ -125,6 +126,38 @@
         "zip"
       ],
       "artifactName": "LocAI-${version}-windows-x64.${ext}"
+    },
+    "mac": {
+      "extraResources": [
+        {
+          "from": "node_modules/@number0/iroh-darwin-arm64",
+          "to": "iroh",
+          "filter": [
+            "*.node"
+          ]
+        },
+        {
+          "from": "vendor/blender/mac",
+          "to": "blender"
+        },
+        {
+          "from": "vendor/godot/mac",
+          "to": "godot"
+        }
+      ],
+      "signIgnore": [
+        "/Contents/Resources/(blender|godot)/"
+      ],
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "LocAI listens when you choose to speak instead of typing. The recording stays on this Mac."
+      },
+      "artifactName": "LocAI-${version}-mac-arm64.${ext}"
     },
     "linux": {
       "extraResources": [

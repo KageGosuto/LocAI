@@ -3,13 +3,14 @@ import "@fontsource-variable/schibsted-grotesk/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "../../ui/src/style.css";
 import "./phone.css";
-import { Eye, Menu, MonitorSmartphone, Plus, QrCode, X } from "lucide-react";
+import { Boxes, Eye, Menu, MonitorSmartphone, Plus, QrCode, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { onEvent, useData } from "../../ui/src/api";
 import { ChatList, ChatPage } from "../../ui/src/chat";
 import { App, Button, Confirm, Icon, Problem, Switch, Toasts, toast } from "../../ui/src/ui";
 import { onNative, tell, type Hello } from "./bridge";
+import { ModelsScreen } from "./models";
 import { ScreenPage } from "./screen";
 import { AppUpdate } from "./update";
 import { news, WatchPage, type Watched } from "./watch";
@@ -34,27 +35,28 @@ function Pair() {
 }
 
 function Drawer({ list, hello, close, lock, forget }: { list: Watched[]; hello: Hello; close: () => void; lock: Own; forget: () => void }) {
-  return <><div className="shade" onClick={close} /><nav className="side drawer" aria-label="Chats" onClick={(e) => { if ((e.target as Element).closest(".chats a, .chats > .row > .icon, .programs a")) close(); }}>
+  return <><div className="shade" onClick={close} /><nav className="side drawer" aria-label="Chats" onClick={(e) => { if ((e.target as Element).closest(".chats a, .chats > .row > .icon, .programs a, .manage a")) close(); }}>
     <div className="row between brand"><span className="row"><img src="./icon.png" alt="" width={26} height={26} />{hello.name}</span><Icon label="Close" onClick={close}><X size={19} /></Icon></div>
     {list.length > 0 && <div className="programs">{list.map((p) => <a key={p.id} href={`#/watch/${p.id}`}><Eye size={18} /><span><b>{p.name}</b><small>{news(p)}</small></span></a>)}</div>}
+    <div className="programs manage"><a href="#/models"><Boxes size={18} /><span><b>Models</b><small>Get new ones or delete some</small></span></a></div>
     <ChatList />
     <div className="own">{lock.can && <Switch label="Ask for fingerprint or PIN" help="Each time the app opens" on={lock.on} set={(on) => tell({ t: "lock", on })} />}<Switch label="Look for new versions of this app" help="On LocAI's page on GitHub, when the app opens" on={lock.updates} set={(on) => tell({ t: "updates", on })} /><Button kind="quiet" onClick={forget}>Disconnect from this computer</Button></div>
   </nav></>;
 }
 
 function Home({ hello, lock }: { hello: Hello; lock: Own }) {
-  const parse = () => ({ page: location.hash === "#/screen" ? "screen" : location.hash.startsWith("#/watch/") ? "watch" : "chat", program: location.hash.slice(8), arg: location.hash.startsWith("#/chat/") ? location.hash.slice(7) : "" });
+  const parse = () => ({ page: location.hash === "#/screen" ? "screen" : /^#\/models(\/|$)/.test(location.hash) ? "models" : location.hash.startsWith("#/watch/") ? "watch" : "chat", program: location.hash.slice(8), arg: location.hash.startsWith("#/chat/") ? location.hash.slice(7) : location.hash.startsWith("#/models/") ? location.hash.slice(9) : "" });
   const [route, setRoute] = useState(parse), [menu, setMenu] = useState(false), [leave, setLeave] = useState(false);
   const { data: status, reload } = useData<any>("status", ["engine", "settings", "models"], 10000);
   useEffect(() => { const f = () => setRoute(parse()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const here: string[] = status?.programs || [], { data: all } = useData<Watched[]>(here.length ? "programs" : null, here), list = (all || []).filter((p) => here.includes(p.id));
-  const go = useCallback((page: string, arg = "") => { if (page === "chat" || page === "screen" || page === "watch") location.hash = `/${page}${arg ? `/${arg}` : ""}`; else toast("Do this in LocAI on the computer."); }, []);
+  const go = useCallback((page: string, arg = "") => { if (page === "chat" || page === "screen" || page === "watch" || page === "models") location.hash = `/${page}${arg ? `/${arg}` : ""}`; else if (page === "create" || (page === "settings" && arg === "engine")) location.hash = `/models/${page === "create" ? arg : ""}`; else toast("Do this in LocAI on the computer."); }, []);
   const back = useRef(() => {});
-  back.current = () => { if (leave) setLeave(false); else if (menu) setMenu(false); else if (route.page !== "chat") go("chat"); else if (route.arg) go("chat"); else tell({ t: "leave" }); };
+  back.current = () => { const d = [...document.querySelectorAll("dialog[open]")].at(-1); if (leave) setLeave(false); else if (d) d.dispatchEvent(new Event("cancel", { cancelable: true })); else if (menu) setMenu(false); else if (route.page !== "chat") go("chat"); else if (route.arg) go("chat"); else tell({ t: "leave" }); };
   useEffect(() => onNative((m) => { if (m.t === "back") back.current(); }), []);
   const ctx = useMemo(() => ({ status, go, arg: route.arg, reload }), [status, go, route.arg, reload]);
   return <App.Provider value={ctx}>
-    {route.page === "screen" ? <ScreenPage name={hello.name} close={() => go("chat")} /> : route.page === "watch" ? <WatchPage key={route.program} id={route.program} close={() => go("chat")} open={(c) => go("chat", c)} /> : <div className="phone-home">
+    {route.page === "screen" ? <ScreenPage name={hello.name} close={() => go("chat")} /> : route.page === "watch" ? <WatchPage key={route.program} id={route.program} close={() => go("chat")} open={(c) => go("chat", c)} /> : route.page === "models" ? <ModelsScreen hello={hello} close={() => go("chat")} /> : <div className="phone-home">
       <header className="phone-bar"><Icon label="Chats" onClick={() => setMenu(true)}><Menu size={21} /></Icon><b className="grow">{hello.name}</b>
         <button type="button" className="btn" onClick={() => (hello.screen && !hello.screenProblem ? go("screen") : toast(hello.screenProblem || "Turn on screen control for this phone in LocAI on the computer, on the Phone page.", true))}><MonitorSmartphone size={17} />Screen</button>
         <Icon label="New chat" onClick={() => go("chat")}><Plus size={21} /></Icon></header>

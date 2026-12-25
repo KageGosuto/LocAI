@@ -1,13 +1,13 @@
 import { Download, ImagePlus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { base64, del, onEvent, get, post, size, span, useData, when } from "./api";
+import { base64, del, onEvent, onPhone, get, post, size, span, useData, when } from "./api";
 import { Light } from "./check";
 import { Listen } from "./listen";
 import { Downloads } from "./models";
 import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, JobLog, Num, Page, Problem, Tabs, toast, useAction, useApp } from "./ui";
 
-type Kind = "image" | "video" | "speech" | "music" | "sound" | "listen";
-const words: Record<Kind, { tab: string; ask: string; hint: string; go: string; none: string }> = {
+export type Kind = "image" | "video" | "speech" | "music" | "sound" | "listen";
+export const words: Record<Kind, { tab: string; ask: string; hint: string; go: string; none: string }> = {
   image: { tab: "Pictures", ask: "What should the picture show?", hint: "A lighthouse on a green cliff at dusk, painted in watercolor", go: "Make picture", none: "No pictures yet" },
   video: { tab: "Video", ask: "What should happen in the clip?", hint: "Waves roll onto an empty beach while the camera slowly pulls back", go: "Make video", none: "No clips yet" },
   speech: { tab: "Speech", ask: "Words to speak", hint: "Good morning. Here is the plan for today.", go: "Speak it", none: "Nothing spoken yet" },
@@ -15,7 +15,7 @@ const words: Record<Kind, { tab: string; ask: string; hint: string; go: string; 
   sound: { tab: "Sound effects", ask: "What sound do you need?", hint: "Heavy rain on a tin roof with distant thunder", go: "Make sound", none: "No sounds yet" },
   listen: { tab: "Speech to text", ask: "", hint: "", go: "", none: "" },
 };
-const kindsList = Object.keys(words) as Kind[];
+export const kindsList = Object.keys(words) as Kind[];
 const fileName = (c: any) => `${c.prompt.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 50) || "LocAI"}${c.file.match(/\.\w+$/)![0]}`;
 
 /** Turns any picture the window can show into a PNG of a sensible size, which is what the models read. */
@@ -42,7 +42,7 @@ const sorts: Record<string, [string, (a: any, b: any) => number]> = {
 };
 const uses = ["free", "credit", "limits", "personal", "unclear"];
 
-function Models({ kind, data, reload }: { kind: Kind; data: any; reload: () => void }) {
+export function Models({ kind, data, reload }: { kind: Kind; data: any; reload: () => void }) {
   const [busy, act] = useAction();
   const [gone, setGone] = useState<any>(null), [q, setQ] = useState(""), [sort, setSort] = useState("best"), [only, setOnly] = useState("");
   const all = data.makers.filter((m: any) => m.kind === kind), program = all[0].program, p = data.programs[program];
@@ -52,7 +52,7 @@ function Models({ kind, data, reload }: { kind: Kind; data: any; reload: () => v
   const terms = (m: any) => <small className="terms tip" tabIndex={0}>{m.terms.title}<span className="tag">{m.terms.name}</span><span role="tooltip">{m.terms.means}{m.page && " This is a short summary. The full terms are on the model's page."}</span></small>;
   const by = (m: any) => <>By {m.by}{m.page && <>, <a href={m.page} target="_blank" rel="noreferrer" aria-label={`Page of ${m.name}`}>see its page</a></>}.</>;
   return <section className="card"><h2>Models for {words[kind].tab.toLowerCase()}</h2>
-    <p className="help">The light says how a model would do on this PC. Point at it to see why, and point at the license to see what it lets you do. {data.none[kind]}</p>
+    <p className="help">The light says how a model would do on this PC. {onPhone ? "Tap it to see why, and tap the license to see what it lets you do." : "Point at it to see why, and point at the license to see what it lets you do."} {data.none[kind]}</p>
     <div className="row wrap filters"><input type="search" aria-label="Find a model" placeholder="Find a model or a maker" value={q} onChange={(e) => setQ(e.target.value)} />
       <select aria-label="Show" value={only} onChange={(e) => setOnly(e.target.value)}><option value="">All models</option><option value="good">Green: works well</option><option value="fair">Yellow: works with trouble</option><option value="poor">Red: won't work here</option><option value="business">Business use allowed</option></select>
       <select aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value)}>{Object.entries(sorts).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></div>

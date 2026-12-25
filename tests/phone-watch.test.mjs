@@ -8,7 +8,7 @@ import { openApp, skip as noApp, until } from "./browser-app.mjs";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 import { openPhone } from "./phone-page.mjs";
 
-const isWin = process.platform === "win32", blenderAt = process.env.LOCAI_BLENDER || path.resolve("vendor/blender", isWin ? "win/blender.exe" : "linux/blender");
+const isWin = process.platform === "win32", blenderAt = process.env.LOCAI_BLENDER || path.resolve("vendor/blender", isWin ? "win/blender.exe" : process.platform === "darwin" ? "mac/Blender.app/Contents/MacOS/Blender" : "linux/blender");
 const { startServer, kvSet, godotReady } = noApp ? {} : await import("../dist-test/testing.mjs");
 const skip = noApp || (!fs.existsSync("dist-phone/index.html") && "The phone interface isn't built. Run npm run build:phone") || (!godotReady() && "Godot isn't here. Run node scripts/godot.mjs");
 const root = skip ? "" : fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-watch-")));

@@ -18,10 +18,26 @@ Closing the window keeps LocAI running near the clock so training and agents car
 
 Training sets up its own Python the first time, which is a download of several gigabytes. QLoRA needs an NVIDIA card.
 
+## Install on a Mac
+
+This needs a Mac with an Apple chip (M1 or newer). Get the newest file ending in `mac-arm64.dmg` from [Releases](https://github.com/KageGosuto/LocAI/releases), open it and drag LocAI to **Applications**.
+
+LocAI isn't signed with a paid Apple account, so macOS stops it the first time. Try to open it once, then go to **System Settings**, **Privacy & Security**, scroll down and choose **Open Anyway**.
+
+Most of LocAI works as on Windows. These parts are different:
+
+- Models can't use the mouse and keyboard, or read other windows.
+- LocAI tells you about a new version, and you put it in by hand: quit LocAI and drag the new one to **Applications**. macOS may ask for the approval above again, and for your password so that LocAI can reach its stored keys.
+- Blender and Godot open in windows of their own, and LocAI's pages show a live picture of them.
+- LocAI doesn't start by itself when you sign in.
+
+Closing the window keeps LocAI running in the menu bar. Chats, models and settings are in `~/Library/Application Support/LocAI/data`.
+
 ## Where models come from
 
 - **Best for this PC**: the strongest open models that your computer can run, best first, with the speed to expect. The free engine [Magnitude](https://github.com/magnitudedev/magnitude) measures your PC, ranks them and runs them. It can spread a large model over the graphics card, the memory and the disk
 - **Hugging Face**: search, with versions marked by how well they fit your computer
+- **MLX**: models made for Apple's free engine [MLX](https://github.com/ml-explore/mlx), for Macs with an Apple chip, and for PCs with an NVIDIA card. LocAI sets it up when you ask for it
 - **GitHub**: model files in releases, repositories and Git LFS
 - **Ollama library**: by name, such as `qwen3:4b`. You don't need Ollama itself
 - **A link** to a `.gguf` file or to a model's page
@@ -146,6 +162,8 @@ An agent is a model with a job that lasts. You name it, write its instructions a
 - **Teamwork**: an agent can hand part of a job to another one and gets its report back. Handed-over work may only do what both agents may do. What one agent read privately stays private when it is passed on. An agent that is already in the line can't be asked again, and one job is handed over at most 20 times. You can keep an agent out of this under Setup.
 - **Control**: every step and report is kept, and you can stop one piece of work, stop a whole job that several agents share, pause one agent or pause them all.
 
+An agent runs on LocAI's own engine, or on [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research. Choose it under Setup, then **What runs it**. Hermes looks back at longer work and writes down how to do it as a skill, which it uses and improves the next time. The agent's **Skills** tab lists them, and you can copy one to your own skills. LocAI installs Hermes by itself (about 200 MB). It uses LocAI's tools and keeps to the same access, asks at the same moments, and has no connection of its own to the internet. It needs a model that can keep 64,000 tokens in mind, so a small PC may be better off with LocAI's own engine. Its links to messengers such as Telegram aren't included.
+
 Agents go on for as long as the computer is on:
 
 - LocAI starts when you sign in to Windows, as an icon near the clock and without a window. This begins once you have an agent or a paired phone, needs no administrator rights, and can be turned off on the Agents page or in Settings.
@@ -163,7 +181,7 @@ Chat with your computer's models from your phone, answer when a model asks befor
 2. In LocAI on the computer, open **Phone** and turn on **Let paired phones connect**. When Windows asks, allow LocAI on private networks.
 3. Choose **Add a phone**, scan the code with the app, compare the number on both screens and let the phone in.
 
-**What a phone can do.** It can use your chats, and models keep the access level you chose on the computer. A phone can't change that level, the settings, the models or the tools. Seeing and controlling the screen is a separate switch for each phone and is off at first. A phone with that switch on can do whatever you can do at the computer, so the app asks for your fingerprint or PIN when it opens, if the phone has a lock. A bar at the top of the computer's screen says when a phone is using it, and its **Stop** button ends that and turns the switch off.
+**What a phone can do.** It can use your chats, and models keep the access level you chose on the computer. A phone can't change that level, the settings or the tools. It can get new models onto the computer and delete the ones that LocAI downloaded, unless you turn off **Get and delete models** for it on the Phone page. Seeing and controlling the screen is a separate switch for each phone and is off at first. A phone with that switch on can do whatever you can do at the computer, so the app asks for your fingerprint or PIN when it opens, if the phone has a lock. A bar at the top of the computer's screen says when a phone is using it, and its **Stop** button ends that and turns the switch off.
 
 **Watching a program.** While a model works in Godot, a line above the chat says what it is doing. Tap it to see Godot's window live, zoom in, and read which model has it and in which chat. This is for watching only, on every paired phone: the computer refuses any change that comes from that page. The **Take over** button is in LocAI on the computer.
 
@@ -187,6 +205,7 @@ Needs Node 22 or newer.
 | `npm test` | Runs the tests. The browser tests also need `npx install-electron` and `npm run build` first |
 | `npm run build:phone` | Builds the pages inside the Android app. Then `./gradlew assembleDebug` in `android/` makes the app, which needs the Android SDK |
 | `npm run dist:win` | Builds the Windows zip and installer into `release/` |
+| `npm run dist:mac` | Builds the Mac dmg file into `release/`. This needs a Mac |
 
 `server/` is the local server, `ui/` the interface, `electron/` the window and the browser's pages, `python/` the training and export workers, `phone/` the pages of the Android app and `android/` the app around them. [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) compares LocAI with Unsloth Desktop.
 

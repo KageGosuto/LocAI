@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { _android } from "playwright-core";
 import { openApp, until } from "./browser-app.mjs";
+import { mockHub } from "./mock-hub.mjs";
 import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 
 const adb = (...a) => execFileSync("adb", a, { maxBuffer: 5e7 }), sh = (c) => adb("shell", c).toString(), pkg = "app.locai.phone", out = process.env.SHOTS || "shots";
@@ -17,11 +18,12 @@ const shot = (n) => fs.writeFileSync(path.join(out, `${n}.png`), adb("exec-out",
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-android-")), step = (t) => console.log(`- ${t}`), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // This one does use the public relays.
 process.env.LOCAI_RELAY = "";
-let live;
+let live, seen;
 try {
   const { startServer, kvSet } = await import("../dist-test/testing.mjs");
   const s = await startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" });
-  kvSet("engine", mockEngine(path.join(root, "engine")).engine); kvSet("settings", { searchOtherApps: false });
+  kvSet("engine", mockEngine(path.join(root, "engine")).engine); fs.mkdirSync(path.join(root, "hub/acme/Tiny-GGUF"), { recursive: true }); fs.writeFileSync(path.join(root, "hub/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"), tinyGguf());
+  kvSet("settings", { searchOtherApps: false, hfEndpoint: (await mockHub(path.join(root, "hub"))).url });
   fs.writeFileSync(path.join(root, "mock.gguf"), tinyGguf()); fs.mkdirSync(path.join(root, "Notes"));
   await fetch(`http://127.0.0.1:${s.port}/api/models/file`, { method: "POST", headers: { cookie: "locai=tok", "content-type": "application/json" }, body: JSON.stringify({ path: path.join(root, "mock.gguf") }) });
   await s.close();
@@ -35,6 +37,12 @@ try {
   const code = `LOCAI1.${Buffer.from(JSON.stringify({ ...j, a: ["10.99.99.99"] })).toString("base64url")}`;
 
   adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
+  // On a phone that was just set up, Android's home screen can freeze. Android then asks about it on top of this app, and the
+  // question takes every key that is pressed. The app's own freezes are looked for at the end.
+  sh("settings put global hide_error_dialogs 1");
+  // It can also have asked already, before this setting. Ending the frozen app takes its question away.
+  const focus = () => sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0] || "";
+  await until(() => { const frozen = focus().match(/Not Responding: ([\w.]+)/)?.[1]; if (frozen) { console.log(`${frozen} was frozen.`); sh(`am force-stop ${frozen}`); } return !frozen; }, "Android's question about a frozen app to go", 60000);
   const start = () => sh(`am start -W -n ${pkg}/.MainActivity`);
   start();
   const [device] = await _android.devices();
@@ -42,7 +50,7 @@ try {
     // Right after a restart the list can still lead to the page of the app that has ended, so one counts once it stays open.
     for (let i = 0; i < 12; i++) try {
       const v = await device.webView({ pkg }, { timeout: 60000 }), p = await Promise.race([v.page(), wait(10000).then(() => null)]);
-      await wait(2000); if (p && !p.isClosed()) { p.setDefaultTimeout(45000); return p; }
+      await wait(2000); if (p && !p.isClosed()) { p.setDefaultTimeout(45000); return (seen = p); }
     } catch { await wait(1000); }
     throw new Error("The app shows no page.");
   };
@@ -72,6 +80,29 @@ try {
   await until(async () => !(await api("GET", "godot")).state.run, "the model to finish in Godot", 60000);
   await api("POST", "godot/close"); await p.waitForSelector("text=Godot isn't open on the computer"); step("the phone watches Godot live and can't take it over");
   await p.click('[aria-label="Back to chats"]');
+
+  // The computer gets a model and deletes it again, both from the phone.
+  await p.click('[aria-label="Chats"]'); await p.click(".manage a"); await p.click('[role=tab] >> text="Hugging Face"');
+  await p.click("text=See versions"); await p.click("dialog >> text=Download");
+  const model = path.join(root, "data/models/acme/Tiny-GGUF/tiny-Q4_K_M.gguf"); await until(() => fs.existsSync(model), "the model on the computer", 40000);
+  await p.click("[role=tab] >> text=On this computer"); await p.waitForSelector('[aria-label^="Delete acme"]'); shot("5-models");
+  // Back closes the question, however soon after it opened. Android's own keyboard would take the first press if it were open.
+  await p.evaluate(() => { window.heard = []; window.native.addEventListener?.("message", (e) => window.heard.push(String(e.data).slice(0, 60))); for (const t of ["keydown", "cancel", "close"]) document.addEventListener(t, (e) => window.heard.push(`${t} ${e.key || ""}`), true); });
+  let missed = 0;
+  for (let i = 0; i < 12; i++) {
+    await p.evaluate(() => { window.heard = []; }); await p.click('[aria-label^="Delete acme"]'); if (i % 3 === 2) await wait(700);
+    sh("input keyevent KEYCODE_BACK");
+    await p.waitForSelector("dialog", { state: "detached", timeout: 8000 }).catch(async () => {
+      missed++; shot(`back-missed-${i}`);
+      console.log(`Back ${i} was missed. The page heard ${JSON.stringify(await p.evaluate(() => window.heard))}. ${sh("dumpsys input_method").match(/mInputShown=\w+/)?.[0]}. ${focus()}`);
+      sh("input keyevent KEYCODE_BACK"); await p.waitForSelector("dialog", { state: "detached", timeout: 8000 }); console.log("The second press closed it.");
+    });
+    assert.ok(await p.isVisible(".phone-models"), `Back ${i} stays on the page`);
+  }
+  assert.equal(missed, 0, "each press of Back closes the question");
+    assert.ok(fs.existsSync(model), "Back keeps the model");
+  await p.click('[aria-label^="Delete acme"]'); await p.click("dialog >> text=Delete model"); await until(() => !fs.existsSync(model), "the model to go", 40000);
+  step("the phone puts a model on the computer and deletes it"); await p.click('[aria-label="Back to chats"]');
 
   await app.evaluate(({ BrowserWindow, screen }) => { const a = screen.getPrimaryDisplay().workArea; const w = new BrowserWindow({ ...a, title: "Pad" }); return w.loadURL("data:text/html,<body style='background:rgb(0,200,0);font:60px sans-serif'>The computer's screen"); });
   await p.click(".phone-bar >> text=Screen");
@@ -117,6 +148,7 @@ try {
     step(`the app updated itself${asks ? " after a yes to Android" : " without a question"}`);
     await until(() => p.isClosed(), "the old page to go"); start(); p = await pages(); await p.waitForSelector("text=no longer knows this phone", { timeout: 60000 }); step("and kept what it knew"); shot("12-updated"); web.close();
   }
+  assert.deepEqual(sh("logcat -b events -d").split("\n").filter((l) => /am_(anr|crash)/.test(l) && l.includes(pkg)), [], "the app never froze or crashed");
   console.log("Passed.");
-} catch (e) { console.error(e); try { shot("failed"); } catch { /* No emulator. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
+} catch (e) { console.error(e); try { shot("failed"); console.log(`The phone said: ${await seen?.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 1500))}`); console.log(`LOOK failed ${await live.app.evaluate(({ nativeImage }, b) => nativeImage.createFromBuffer(Buffer.from(b, "base64")).resize({ width: 320 }).toJPEG(60).toString("base64"), fs.readFileSync(path.join(out, "failed.png")).toString("base64"))}`); } catch { /* No emulator, or no page. */ } try { console.log(sh("logcat -d -t 400 *:W | grep -iE 'locai|AndroidRuntime|chromium' | tail -60")); } catch { /* Nothing to show. */ } process.exitCode = 1; }
 await live?.close(); process.exit();

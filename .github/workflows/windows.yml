@@ -69,8 +69,12 @@ jobs:
     secrets:
       ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+  mac:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/mac.yml
+    permissions: { contents: read }
   publish:
-    needs: [build, android]
+    needs: [build, android, mac]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -84,6 +88,8 @@ jobs:
         with: { name: LocAI-windows, path: files }
       - uses: actions/download-artifact@v7
         with: { name: LocAI-android, path: files }
+      - uses: actions/download-artifact@v7
+        with: { name: LocAI-mac, path: files }
       # Phones refuse an unsigned app, so it isn't worth publishing.
       - run: rm -f files/*-unsigned.apk
       - name: Publish this version if it isn't out yet

@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AppError, announce, dir, errText, exe, isWin, kvGet, kvSet } from "./core.ts";
+import { AppError, announce, dir, errText, exe, fmtBytes, isWin, kvGet, kvSet } from "./core.ts";
+import { fetchFile } from "./downloads.ts";
 import { unpack } from "./engine.ts";
 import { hardware } from "./hardware.ts";
 import { addLog, createJob, getJob, patchJob, runLines } from "./jobs.ts";
@@ -26,11 +27,11 @@ export async function ensureUv(log: (l: string) => void) {
   if (fs.existsSync(target)) return target;
   const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
   const name = isWin ? `uv-${arch}-pc-windows-msvc.zip` : process.platform === "darwin" ? `uv-${arch}-apple-darwin.tar.gz` : `uv-${arch}-unknown-linux-gnu.tar.gz`;
-  log(`Downloading ${name}`);
-  const res = await fetch(UV + name);
-  if (!res.ok) throw new AppError(`The Python installer couldn't be downloaded (error ${res.status}).`);
+  const [head, sum] = await Promise.all([fetch(UV + name, { method: "HEAD" }), fetch(`${UV}${name}.sha256`)]), size = Number(head.headers.get("content-length")), sha256 = sum.ok ? (await sum.text()).match(/^[0-9a-f]{64}/)?.[0] : undefined;
+  if (!head.ok || !size || !sha256) throw new AppError(`The Python installer couldn't be downloaded (error ${head.ok ? sum.status : head.status}).`);
+  log(`Downloading ${name}, ${fmtBytes(size)}`);
   const archive = path.join(folder, name);
-  fs.writeFileSync(archive, Buffer.from(await res.arrayBuffer()));
+  await fetchFile({ url: UV + name, name, size, sha256 }, folder, new AbortController().signal, () => {}, () => log("The connection is slow. Trying another one."));
   await unpack(archive, folder);
   fs.rmSync(archive);
   if (!fs.existsSync(target)) {

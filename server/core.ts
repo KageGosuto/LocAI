@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const VERSION = "0.8.1";
+export const VERSION = "0.9.0";
 
 export class AppError extends Error {
   status: number;
@@ -19,6 +19,8 @@ export const notFound = (what: string) => new AppError(`${what} was not found.`,
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const newId = (prefix = "") => prefix + randomBytes(8).toString("hex");
 export const isWin = process.platform === "win32";
+/** What the lists of shipped programs call this system. */
+export const system = isWin ? "win" : process.platform === "darwin" ? "mac" : "linux";
 export const exe = (name: string) => (isWin ? `${name}.exe` : name);
 
 export interface Cipher {

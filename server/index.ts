@@ -3,6 +3,7 @@ import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bringHermes, closeHermes } from "./hermes.ts";
 import { bringMagnitude, leaveMagnitude, stopMagnitude } from "./magnitude.ts";
 import { startAgents, stopAgents, type Desk, type Notice } from "./agents.ts";
 import { closeBrowser, openBrowser, type Driver } from "./browser.ts";
@@ -26,7 +27,7 @@ import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; player?: Player; tuckAway?: (handle: string) => void; updater?: Updater; /** Installs Magnitude by itself. */ magnitude?: boolean; desk?: Desk & { children?(pids: number[]): void } }) {
+export async function startServer(o: { dataDir: string; port?: number; cipher?: Cipher; token?: string; trash?: (p: string) => Promise<void>; notify?: (n: Notice) => void; print?: (html: string) => Promise<Buffer>; browser?: Driver; sealed?: SafeRunner; screen?: ScreenSource; hands?: Hands; player?: Player; tuckAway?: (handle: string) => void; updater?: Updater; /** Installs Magnitude by itself. */ magnitude?: boolean; /** Installs Hermes by itself. */ hermes?: boolean; desk?: Desk & { children?(pids: number[]): void } }) {
   openCore(o.dataDir, o.cipher);
   setTrash(o.trash);
   setPrinter(o.print);
@@ -68,6 +69,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
   openLink({ port, token }, o.screen);
   openUpdates(o.updater);
   if (o.magnitude) bringMagnitude();
+  if (o.hermes) bringHermes();
   return {
     phones: { on: () => linkState().on, off: cutLink },
     programs: { window: (id: string) => programs().find((p) => p.state.id === id)?.state.handle || "", leave: () => { for (const p of programs()) if (p.state.inside) void p.give().catch(() => {}); } },
@@ -77,6 +79,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
     async close() {
       closeUpdates();
       leaveMagnitude();
+      await closeHermes();
       closeLink();
       stopAgents();
       stopAllRuns();

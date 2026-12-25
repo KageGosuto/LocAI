@@ -48,8 +48,8 @@ before(async () => {
     if (q.url === "/sd.zip") return send(fs.readFileSync(zip));
     if (q.url === "/au.tar.gz") return send(fs.readFileSync(tar));
     const asset = (name, file, url) => ({ name, size: fs.statSync(file).size, browser_download_url: here + url });
-    if (q.url.startsWith("/leejet/stable-diffusion.cpp/")) return send(Buffer.from(JSON.stringify([{ tag_name: "master-9-new", assets: [] }, { tag_name: "master-8-abc", assets: [asset("sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64.zip", zip, "/sd.zip"), asset("sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip", zip, "/sd.zip")] }])));
-    const audio = (tag) => ({ tag_name: tag, assets: [asset(`audio.cpp-${tag}-bin-ubuntu-x64-cpu-portable.tar.gz`, tar, "/au.tar.gz"), asset(`audio.cpp-${tag}-bin-ubuntu-x64-cpu.tar.gz`, tar, "/no")] });
+    if (q.url.startsWith("/leejet/stable-diffusion.cpp/")) return send(Buffer.from(JSON.stringify([{ tag_name: "master-9-new", assets: [] }, { tag_name: "master-8-abc", assets: [asset("sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64.zip", zip, "/sd.zip"), asset("sd-master-abc-bin-Darwin-macOS-15.7-arm64.zip", zip, "/sd.zip"), asset("sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip", zip, "/sd.zip")] }])));
+    const audio = (tag) => ({ tag_name: tag, assets: [asset(`audio.cpp-${tag}-bin-ubuntu-x64-cpu-portable.tar.gz`, tar, "/au.tar.gz"), asset(`audio.cpp-${tag}-bin-macos-arm64-metal.tar.gz`, tar, "/au.tar.gz"), asset(`audio.cpp-${tag}-bin-ubuntu-x64-cpu.tar.gz`, tar, "/no")] });
     if (q.url.startsWith("/0xShug0/audio.cpp/")) return send(Buffer.from(JSON.stringify([audio("v0.9.9-trial"), audio("v0.9.9")])));
     r.statusCode = 404; r.end();
   });

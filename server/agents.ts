@@ -4,6 +4,7 @@ import { both, checkAccess, levels, programAccess, programIds, recheck, type Pol
 import { takeAllBack } from "./browser.ts";
 import { createChat, deleteChat, getRun, runOf, send, setHosts, type ChatOptions, type Host, type Run } from "./chat.ts";
 import { AppError, announce, bus, db, errText, kvGet, kvSet, newId, notFound, settings } from "./core.ts";
+import { forgetHermes, learnedSkills, stopHermes } from "./hermes.ts";
 import { expected, wakeful } from "./link.ts";
 import type { ToolSpec } from "./tools.ts";
 
@@ -15,6 +16,8 @@ export interface AgentConfig {
   rounds: number; minutes: number; patience: number; notify: boolean;
   /** Whether it may hand work to other agents and take work from them. */
   team: boolean;
+  /** What runs it: LocAI's own loop, or Hermes Agent, which writes skills from its work. */
+  engine: "locai" | "hermes";
 }
 export type Schedule = { kind: "hand" } | { kind: "once"; at: number } | { kind: "every"; minutes: number } | { kind: "days"; days: number[]; time: string };
 export interface Notice { title: string; text: string; agent: string }
@@ -24,7 +27,7 @@ interface Work { id: number; agent: string; task: string | null; title: string; 
   /** Work that another agent handed over has a parent, or an origin when it came from a chat. chain lists the agents it passed through. */
   parent: number | null; root: number | null; origin: string | null; chain: string[]; said: string | null; told: number; used: number; tries: number }
 
-const defaults: AgentConfig = { role: "", model: "", face: 0, tone: 0, collections: [], access: null, rounds: 40, minutes: 30, patience: 60, notify: true, team: true };
+const defaults: AgentConfig = { role: "", model: "", face: 0, tone: 0, collections: [], access: null, rounds: 40, minutes: 30, patience: 60, notify: true, team: true, engine: "locai" };
 const asAgent = (r: any): Agent => ({ ...r, paused: !!r.paused, private: !!r.private, sites: JSON.parse(r.sites), config: { ...defaults, ...JSON.parse(r.config) } });
 const asTask = (r: any): Task => ({ ...r, schedule: JSON.parse(r.schedule), persist: !!r.persist, late: !!r.late, active: !!r.active, suggested: !!r.suggested });
 const asWork = (r: any): Work => ({ ...r, chain: JSON.parse(r.chain) });
@@ -169,7 +172,7 @@ function host(chat: any): Host | undefined {
   if (!c.model) throw new AppError(`Choose a model for ${a.name} first.`);
   const options: ChatOptions = { collections: c.collections.filter((x) => chain.every((id) => findAgent(id)?.config.collections.includes(x))), thinking: c.thinking, sampling: c.temperature === undefined ? undefined : { temperature: c.temperature } };
   return {
-    id: a.id, model: c.model, options, rounds: c.rounds, patience: now ? c.patience : 0, policy: policyOf(a.id, chain),
+    id: a.id, model: c.model, options, rounds: c.rounds, hermes: c.engine === "hermes" ? a.name : undefined, patience: now ? c.patience : 0, policy: policyOf(a.id, chain),
     tools: [remember, forget, suggest, ...(others.length ? [askTool(others)] : []), ...(now?.work.persist ? [finish] : [])],
     use: (name, args) => use(a.id, chat.id, name, args, now),
     private: () => !!findAgent(a.id)?.private,
@@ -433,6 +436,7 @@ export function stopAgents() {
 // ---- What the Agents page uses.
 function stopAll(agent: string, why: string) {
   for (const w of works("agent=? AND finished IS NULL", agent)) stopWork(w, why);
+  stopHermes(agent);
   for (const c of db.prepare("SELECT id FROM chats WHERE agent=?").all(agent) as { id: string }[]) {
     runOf(c.id)?.ctl.abort();
     for (const w of works("origin=? AND finished IS NULL", c.id)) stopWork(w, "Stopped together with the work it was part of.");
@@ -453,7 +457,7 @@ export const listAgents = () => ({ paused: allPaused(), background: background()
 export function agentDetail(id: string) {
   const a = getAgent(id);
   return {
-    ...state(a), allPaused: allPaused(), notes: notes(id), noteRoom: NOTES,
+    ...state(a), allPaused: allPaused(), notes: notes(id), noteRoom: NOTES, skills: learnedSkills(id),
     tasks: (db.prepare("SELECT * FROM agent_tasks WHERE agent=? ORDER BY suggested DESC, created").all(id) as any[]).map(asTask),
     runs: works("agent=? ORDER BY id DESC LIMIT 100", id).map((w) => ({
       ...w, from: w.chain.length ? { id: w.chain.at(-1)!, name: nameOf(w.chain.at(-1)!) } : null, waiting: !!(w.chat && live.get(w.chat)?.away),
@@ -477,7 +481,7 @@ export function saveAgent(b: { id?: string; name?: string; config?: Partial<Agen
   }
   const config: AgentConfig = {
     role: String(c.role).slice(0, 8000), model: String(c.model), face: Math.abs(Math.floor(Number(c.face))) || 0, tone: Math.abs(Math.floor(Number(c.tone))) || 0, thinking: c.thinking === false ? false : undefined,
-    temperature: typeof c.temperature === "number" ? c.temperature : undefined, collections: Array.isArray(c.collections) ? c.collections.map(String) : [], access: c.access || null, rounds: c.rounds, minutes: c.minutes, patience: c.patience, notify: c.notify !== false, team: c.team !== false,
+    temperature: typeof c.temperature === "number" ? c.temperature : undefined, collections: Array.isArray(c.collections) ? c.collections.map(String) : [], access: c.access || null, rounds: c.rounds, minutes: c.minutes, patience: c.patience, notify: c.notify !== false, team: c.team !== false, engine: c.engine === "hermes" ? "hermes" : "locai",
   };
   const id = old?.id || newId();
   db.prepare("INSERT INTO agents(id,name,config,created) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, config=excluded.config").run(id, name, JSON.stringify(config), Date.now());
@@ -494,6 +498,7 @@ export function deleteAgent(id: string) {
   stopAll(id, "The agent was deleted.");
   for (const c of db.prepare("SELECT id FROM chats WHERE agent=?").all(id) as { id: string }[]) deleteChat(c.id);
   db.prepare("DELETE FROM agents WHERE id=?").run(id);
+  forgetHermes(id);
   recheck();
   keepUp();
   changed();
@@ -544,9 +549,10 @@ export function saveNote(id: string, b: { id?: number; text: string }) {
   addNote(id, b.text, "user");
 }
 export function deleteNote(id: string, note: number) { db.prepare("DELETE FROM agent_notes WHERE agent=? AND id=?").run(id, note); changed(); }
-/** After this nothing learned earlier reaches the agent again, so it no longer counts as having seen private files. */
+/** After this nothing learned earlier reaches the agent again, so it no longer counts as having seen private files. The skills it wrote go too. */
 export function clearNotes(id: string) {
   getAgent(id);
+  forgetHermes(id, false);
   db.prepare("DELETE FROM agent_notes WHERE agent=?").run(id);
   db.prepare("UPDATE agents SET private=0, sites='[]', fresh=? WHERE id=?").run(Date.now(), id);
   changed();

@@ -63,7 +63,7 @@ function Add({ s, close }: { s: any; close: () => void }) {
     <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
     <Field label={s.type === "url" ? "Address" : "Command"}><input value={target} placeholder={s.type === "url" ? "https://example.com/mcp" : "npx -y name-of-the-server"} onChange={(e) => setTarget(e.target.value)} /></Field>
     {asks.map((k) => <Field key={k} label={k}><input type="password" autoComplete="off" value={keys[k] || ""} onChange={(e) => setKeys({ ...keys, [k]: e.target.value })} /></Field>)}
-    <Field label={s.type === "url" ? "Other headers (optional)" : "Other environment variables (optional)"} help="One NAME=value on each line. Stored encrypted on this computer where Windows allows it."><textarea rows={2} value={more} onChange={(e) => setMore(e.target.value)} /></Field>
+    <Field label={s.type === "url" ? "Other headers (optional)" : "Other environment variables (optional)"} help="One NAME=value on each line. Stored encrypted on this computer where the system allows it."><textarea rows={2} value={more} onChange={(e) => setMore(e.target.value)} /></Field>
     {s.type === "command" && <Switch label="Allow it at every access level" help={status?.settings.access === "full" ? "Otherwise it works only while models have the whole computer." : "Otherwise it waits until you give models the whole computer."} on={everywhere} set={setEverywhere} />}
   </Dialog>;
 }

@@ -1,5 +1,23 @@
 # Changes
 
+## 0.9.0
+
+- **Get and delete models from the phone.** The Android app has a Models page in its menu. It shows the models on your computer and the free disk space there, and puts new ones on the computer from Best for this PC, Hugging Face, GitHub, Ollama or a link. The models for pictures, video, speech, music and sound are there too. You can pause a download, and it goes on when you close the app.
+- A phone can only delete models that LocAI downloaded. Models from Ollama, LM Studio or your own folders stay as they are.
+- Every paired phone can do this. **Get and delete models** on the Phone page turns it off for a phone.
+- The app needs less mobile data, because long lists now travel compressed.
+- **MLX, a third engine.** Apple's free, open source engine now has versions for Windows and Linux too. Set it up on the Models page, under **MLX**, and search Hugging Face for models made for it. It needs an NVIDIA card (RTX 20 or GTX 16 series and newer, with an up-to-date driver) and is a download of about 1.5 GB. Nothing downloads until you press the button. On other PCs the tab doesn't show, because MLX is far too slow without such a card.
+- With MLX set up, LocAI can also chat with original weights, such as the ones for training, without converting them first.
+- The first start of a model with MLX on an NVIDIA card can take several minutes, because MLX prepares the card for it. After that it takes seconds.
+- Setting up Python, for training, MLX and some tools, no longer hangs on a slow connection to GitHub.
+- **LocAI for Mac.** For Macs with an Apple chip, as a dmg file, with Blender and Godot inside and MLX or llama.cpp to run models. macOS stops it the first time, because Apple hasn't checked it. The install guide shows how to open it. On a Mac, models can't control the screen, new versions go in by hand, and Blender and Godot open in windows of their own.
+- **Agents can run on Hermes.** Hermes Agent by Nous Research, free and open source, is a second way for agents to work. After longer work it writes down how to do it as a skill, uses that the next time and improves it. Choose it for an agent under **Setup**, then **What runs it**. Agents you already have stay as they are.
+- **Hermes installs by itself.** LocAI downloads it once, about 200 MB, when it starts. **Settings**, then **Engine**, shows how far it is.
+- **An agent's limits hold with Hermes too.** It has only the tools that LocAI hands it, and each step is checked and asked about as before. Its program gets none of your passwords or keys, and has no connection of its own to the internet.
+- **You see what it learned.** An agent's **Skills** tab lists the skills it wrote. You can read them, delete them, or copy one to your own skills for every chat.
+- Hermes needs a model that can keep 64,000 tokens in mind, and takes a few seconds longer to start an answer. Its links to Telegram, Discord and other messengers aren't part of LocAI.
+- After signing in to an online tool server, LocAI could keep asking you to sign in for another minute. Now it connects at once.
+
 ## 0.8.1
 
 - **Magnitude installs by itself.** LocAI downloads it once, about 360 MB, when it starts, and measures your PC, so the list under **Best for this PC** is ready without pressing a button. It tries again when the connection fails. Models still download only when you choose them.

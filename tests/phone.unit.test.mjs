@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import dgram from "node:dgram";
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { after, before, test } from "node:test";
 import { fakePhone, farDoor, readLink } from "./fake-phone.mjs";
 
@@ -39,7 +40,12 @@ test("only home and private networks count as near", () => {
 });
 test("a phone reaches chats and nothing that changes the computer", () => {
   for (const [m, p] of [["GET", "/api/chats"], ["POST", "/api/chats/ab12/send"], ["POST", "/api/runs/ab12/approve"], ["GET", "/api/media/ab12.png"], ["DELETE", "/api/chats/ab12"], ["GET", "/api/programs"], ["GET", "/api/programs/blender/watch"]]) assert.ok(phoneMay(m, p), p);
-  for (const [m, p] of [["PATCH", "/api/settings"], ["POST", "/api/mcp"], ["PUT", "/api/phone"], ["GET", "/api/phone"], ["POST", "/api/phone/pair"], ["PATCH", "/api/phone/x"], ["DELETE", "/api/models/x"], ["PUT", "/api/hf-token"], ["GET", "/api/access/log"], ["GET", "/api/media/../settings"], ["GET", "/api/media/%2e%2e"], ["POST", "/api/skills"], ["GET", "/api/chats/a/b/c"], ["GET", "/open"], ["POST", "/api/programs/godot/take"], ["POST", "/api/programs/godot/give"], ["GET", "/api/programs/godot/live"], ["POST", "/api/programs/godot/watch"], ["GET", "/api/godot"], ["POST", "/api/godot/games"], ["POST", "/api/godot/close"], ["DELETE", "/api/godot/games/x"]]) assert.ok(!phoneMay(m, p), p);
+  for (const [m, p] of [["PATCH", "/api/settings"], ["POST", "/api/mcp"], ["PUT", "/api/phone"], ["GET", "/api/phone"], ["POST", "/api/phone/pair"], ["PATCH", "/api/phone/x"], ["PUT", "/api/hf-token"], ["GET", "/api/access/log"], ["GET", "/api/media/../settings"], ["GET", "/api/media/%2e%2e"], ["POST", "/api/skills"], ["GET", "/api/chats/a/b/c"], ["GET", "/open"], ["POST", "/api/programs/godot/take"], ["POST", "/api/programs/godot/give"], ["GET", "/api/programs/godot/live"], ["POST", "/api/programs/godot/watch"], ["GET", "/api/godot"], ["POST", "/api/godot/games"], ["POST", "/api/godot/close"], ["DELETE", "/api/godot/games/x"]]) assert.ok(!phoneMay(m, p), p);
+});
+test("getting and deleting models is one permission, and covers only that", () => {
+  for (const [m, p] of [["DELETE", "/api/models/ab12"], ["POST", "/api/hub/download"], ["GET", "/api/hub/versions"], ["POST", "/api/ollama/download"], ["POST", "/api/models/link"], ["POST", "/api/magnitude/get"], ["GET", "/api/create"], ["POST", "/api/create/makers/kokoro-82m"], ["DELETE", "/api/create/makers/kokoro-82m"], ["POST", "/api/downloads/ab12/pause"], ["DELETE", "/api/downloads/ab12"], ["POST", "/api/engine/install"]]) { assert.ok(phoneMay(m, p), p); assert.ok(!phoneMay(m, p, false), `${p} when it is off`); }
+  for (const [m, p] of [["POST", "/api/models/file"], ["POST", "/api/models/ab12/load"], ["POST", "/api/create"], ["DELETE", "/api/creations/ab12"], ["GET", "/api/hub/datasets"], ["POST", "/api/hub/datasets"], ["GET", "/api/jobs/ab12"], ["DELETE", "/api/jobs/ab12"], ["POST", "/api/jobs/ab12/stop"], ["DELETE", "/api/models/../settings"], ["DELETE", "/api/models"]]) assert.ok(!phoneMay(m, p), p);
+  assert.ok(phoneMay("GET", "/api/chats", false));
 });
 test("the link is closed until it is turned on", async () => {
   const st = await api("GET", "phone");
@@ -93,6 +99,23 @@ test("pairing, chatting, the screen and removal", async (t) => {
     assert.ok(views[0].closed);
     assert.equal((await api("GET", "phone")).phones[0].screen, false);
     assert.equal((await openScreen()).got[0].t, "end");
+  });
+  await t.test("a phone deletes models until that is turned off for it", async () => {
+    assert.equal((await p.request("GET", "/hello")).json.models, true); assert.ok(status.free > 0);
+    const file = path.join(dir, "models", "acme", "Tiny", "tiny.gguf"); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, "GGUF");
+    const mine = async () => (await api("GET", "models?fresh")).find((m) => m.path === file), m = await mine();
+    await api("PATCH", `phone/${phone.id}`, { models: false });
+    assert.equal((await p.request("GET", "/hello")).json.models, false);
+    const no = await p.request("DELETE", `/api/models/${m.id}`); assert.equal(no.status, 403); assert.match(no.json.error, /off for this phone/); assert.ok(fs.existsSync(file));
+    assert.equal((await p.request("GET", "/api/models")).status, 200, "a chat still needs the list");
+    await api("PATCH", `phone/${phone.id}`, { screen: false }); assert.equal((await api("GET", "phone")).phones[0].models, false, "another switch leaves it alone");
+    await api("PATCH", `phone/${phone.id}`, { models: true });
+    assert.equal((await p.request("DELETE", `/api/models/${m.id}`)).status, 200); assert.ok(!fs.existsSync(file) && !(await mine()));
+  });
+  await t.test("long lists travel packed, and only the engines' work is shown", async () => {
+    const r = await p.request("GET", "/api/create", undefined, { headers: { "accept-encoding": "gzip" } }), text = gunzipSync(r.raw).toString();
+    assert.equal(r.headers["content-encoding"], "gzip"); assert.ok(JSON.parse(text).makers.length > 50 && r.raw.length < text.length / 3);
+    assert.deepEqual((await p.request("GET", "/api/jobs?kind=train")).json, (await api("GET", "jobs?kind=engine")));
   });
   await t.test("a phone that lost the address can find it", async () => {
     const u = dgram.createSocket("udp4"), print = p.print ?? readLink((await api("POST", "phone/pair")).link).print; await api("DELETE", "phone/pair");

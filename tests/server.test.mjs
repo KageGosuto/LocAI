@@ -554,7 +554,8 @@ test("an agent's access is its own and it can't raise it", async () => {
   await api("POST", `/api/agents/${id}/work`, { text: [call("read_file", { path: "a.txt" }), call("read_file", { path: path.join(files, "notes.txt") }), call("write_file", { path: "b.txt", content: "x" }), call("run_command", { command: "echo hi" }), call("read_page", { url: "https://example.com" }), call("Pinger__ping", {})].join("\n") });
   const a = await finished(id);
   assert.deepEqual((await steps(a.runs[0])).map((p) => p.status), ["done", "failed", "failed", "failed", "failed", "failed"]);
-  assert.deepEqual(offered(), [...look, "forget", "remember", "suggest_task"].sort(), "no tool changes access");
+  // A word in the folder's name can happen to fit a skill.
+  assert.deepEqual(offered().filter((n) => n !== "use_skill"), [...look, "forget", "remember", "suggest_task"].sort(), "no tool changes access");
   assert.ok((await api("GET", `/api/access/log?agent=${id}`)).every((l) => l.who === "Tidy"));
   // The other way round: chats can be off while an agent has access.
   await api("PATCH", "/api/settings", { access: "off" });

@@ -4,6 +4,7 @@ import { AppError, secretGet, settings } from "./core.ts";
 import { startDownload, type DownloadFile } from "./downloads.ts";
 import { quantFromName } from "./gguf.ts";
 import { fit, hardware } from "./hardware.ts";
+import { mlxInfo } from "./mlx.ts";
 import { modelsDir } from "./models.ts";
 
 export async function hf<T = any>(route: string): Promise<T> {
@@ -22,16 +23,17 @@ export async function hf<T = any>(route: string): Promise<T> {
 
 const repoOk = (r: string) => { if (!/^[\w.-]+\/[\w.-]+$/.test(r) || r.includes("..")) throw new AppError("Repository names look like owner/name."); return r; };
 
-export async function searchModels(q: string, kind: "gguf" | "train", sort: string) {
+export async function searchModels(q: string, kind: "gguf" | "train" | "mlx", sort: string) {
   const p = new URLSearchParams({ limit: "40", sort: ["downloads", "likes", "lastModified", "trendingScore"].includes(sort) ? sort : "trendingScore", direction: "-1" });
   if (q.trim()) p.set("search", q.trim());
-  p.append("filter", kind === "gguf" ? "gguf" : "safetensors");
-  if (kind === "train") p.set("pipeline_tag", "text-generation");
+  p.append("filter", kind === "train" ? "safetensors" : kind);
+  if (kind !== "gguf") p.set("pipeline_tag", "text-generation");
   for (const f of ["downloads", "likes", "lastModified", "pipeline_tag", "gated", "tags"]) p.append("expand[]", f);
   const list = await hf<any[]>(`/api/models?${p}`);
-  return list.filter((m) => kind === "gguf" || !m.tags?.includes("gguf")).map((m) => ({
+  // The tag covers MLX models of every kind. LocAI chats with them, so only those that write text count.
+  return list.filter((m) => kind !== "mlx" || !m.pipeline_tag || ["text-generation", "image-text-to-text", "any-to-any"].includes(m.pipeline_tag)).filter((m) => kind !== "train" || (!m.tags?.includes("gguf") && !m.tags?.includes("mlx"))).map((m) => ({
     id: m.id, downloads: m.downloads || 0, likes: m.likes || 0, updated: m.lastModified, task: m.pipeline_tag, gated: !!m.gated,
-    vision: m.pipeline_tag === "image-text-to-text" || !!m.tags?.includes("image-text-to-text"), license: m.tags?.find((t: string) => t.startsWith("license:"))?.slice(8),
+    vision: kind !== "mlx" && (m.pipeline_tag === "image-text-to-text" || !!m.tags?.includes("image-text-to-text")), license: m.tags?.find((t: string) => t.startsWith("license:"))?.slice(8),
   }));
 }
 
@@ -79,4 +81,15 @@ export async function downloadWeights(repo: string) {
   if (!files.some((f) => /\.safetensors$/.test(f.path))) throw new AppError("This repository has no safetensors weights, so it can't be trained.");
   // Repository code is left behind: LocAI never runs it.
   return startDownload(repo, path.join(modelsDir(), ...repo.split("/")), files.filter((f) => !f.path.endsWith(".py")).map((f) => asFile(repo, f)));
+}
+
+/** An MLX repository holds one version, so there is nothing to choose. This says what it needs before the download. */
+export async function mlxVersion(repo: string) {
+  const [files, hw, config] = await Promise.all([tree(repo), hardware(), hf(`/${repoOk(repo)}/resolve/main/config.json`).catch((e) => { if (e.status === 404) return null; throw e; })]);
+  const size = files.filter((f) => !f.path.includes("/") && /\.safetensors$/.test(f.path)).reduce((s, f) => s + (f.lfs?.size ?? f.size), 0), app = mlxInfo(), type = config?.model_type || "";
+  const bits = config?.quantization?.bits;
+  // On a PC, MLX keeps the whole model on the NVIDIA card. A Mac has one memory for everything.
+  const room = app?.variant === "metal" ? fit(size, hw) : fit(size, { ...hw, gpus: hw.gpus.filter((g) => g.vendor === "nvidia") }) === "gpu" ? "gpu" : "too-big";
+  const why = !size || !config ? "This repository has no model that MLX can run." : app && !app.types.includes(type) ? `MLX doesn't know this type of model yet${type ? ` (${type})` : ""}.` : "";
+  return { repo, size, quant: bits ? `${bits}-bit` : "Full size", fit: room, why };
 }

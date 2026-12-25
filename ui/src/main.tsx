@@ -48,7 +48,7 @@ function Machine({ status }: { status: any }) {
   const total = cards.length ? cards.reduce((s: number, g: any) => s + g.total, 0) : hw.ram;
   const used = cards.length ? cards.reduce((s: number, g: any) => s + g.used, 0) : hw.ram - hw.ramFree;
   return <section className="machine" aria-label="This computer">
-    {status.loaded.map((l: any) => <div className={`block ${l.status} ${l.busy ? "busy" : ""}`} key={l.id}><span title={l.name}>{l.name}</span><small>{l.status === "loading" ? "Loading" : l.busy ? "Answering" : "Ready"}</small><Icon label={`Unload ${l.name}`} onClick={() => act(() => post(`models/${l.id}/unload`), "Unloaded")}><Power size={14} /></Icon></div>)}
+    {status.loaded.map((l: any) => <div className={`block ${l.status} ${l.busy ? "busy" : ""}`} key={l.id}><span title={l.name}>{l.name}</span><small>{l.status === "loading" ? (l.mlx && Date.now() - l.since > 20000 ? "Preparing, can take minutes" : "Loading") : l.busy ? "Answering" : "Ready"}</small><Icon label={`Unload ${l.name}`} onClick={() => act(() => post(`models/${l.id}/unload`), "Unloaded")}><Power size={14} /></Icon></div>)}
     <div className="gauge"><i style={{ height: `${Math.min(100, (used / total) * 100)}%` }} /></div>
     <div className="stats"><b>{size(used)}</b> of {size(total)} {cards.length ? "graphics memory" : "memory"} in use<br />Processor {hw.cpuLoad}%{cards[0]?.load !== undefined && <>, graphics {cards[0].load}%{cards[0].temp ? `, ${cards[0].temp}°C` : ""}</>}</div>
   </section>;

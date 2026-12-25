@@ -6,11 +6,13 @@ import { AppError, announce, db, errText, newId, notFound, settings } from "./co
 import { contextOf, isLoaded } from "./engine.ts";
 import { extractText, searchDocuments } from "./knowledge.ts";
 import { findModel } from "./models.ts";
+import { mlxInfo } from "./mlx.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type StreamResult, type ToolCall } from "./llm.ts";
 import { research } from "./research.ts";
 import { mendArgs, parseArgs, pickTool } from "./toolcalls.ts";
 import { startsFromFile } from "./maketools.ts";
 import { copiesFiles } from "./sandbox.ts";
+import { runHermes } from "./hermes.ts";
 import { asDataUrl, dropMedia, mediaFile, saveMedia, type Media } from "./media.ts";
 import { describeMemory, findProject, memoryTools, useMemory } from "./memory.ts";
 import { fitting, skillParts, skillTool } from "./skills.ts";
@@ -49,6 +51,8 @@ export interface ChatOptions { system?: string; sampling?: Sampling; thinking?: 
 /** What changes when the one answering is an agent. agents.ts supplies it for each answer. */
 export interface Host {
   id: string; model: string; options: ChatOptions; rounds: number; tools: ToolSpec[];
+  /** Set when Hermes does the work instead of LocAI's own loop. */
+  hermes?: string;
   /** Minutes to wait for a yes before going on without it. 0 waits as long as it takes. */
   patience: number;
   policy(): Policy;
@@ -227,7 +231,7 @@ const emit = (r: Run, e: any) => {
   else r.events.push({ ...e });
   r.bus.emit("event", e);
 };
-const finish = (r: Run) => { r.done = true; r.bus.emit("end"); setTimeout(() => runs.delete(r.id), 60000); };
+const finish = (r: Run) => { r.done = true; r.bus.emit("end"); setTimeout(() => runs.delete(r.id), 60000).unref(); };
 /** rest names a tool that may keep going without asking until this answer ends. always lets models use the program from now on. */
 export function approve(id: string, call: string, ok: boolean, rest?: string, always?: boolean) {
   const run = getRun(id), f = run.waiting.get(call);
@@ -326,7 +330,7 @@ export async function send(chatId: string, b: { text?: string; attachments?: Att
 }
 function begin(run: Run, model: string, parent: string): Message {
   const answer: Message = { id: newId(), chat: run.chat, parent, role: "assistant", parts: [], meta: { model: refName(model), ref: model }, created: Date.now() };
-  try { const m = findModel(parseRef(model).id); if (!isLoaded(m.id)) answer.meta.wait = `Loading ${m.name}, ${(m.size / 1e9).toFixed(1)} GB`; } catch { /* The answer says what is wrong. */ }
+  try { const m = findModel(parseRef(model).id); if (!isLoaded(m.id)) answer.meta.wait = `Loading ${m.name}, ${(m.size / 1e9).toFixed(1)} GB${m.mlx && mlxInfo()?.variant === "cuda" ? ". The first start of a model can take several minutes." : ""}`; } catch { /* The answer says what is wrong. */ }
   addMessage(answer);
   emit(run, { type: "start", message: answer });
   return answer;
@@ -408,27 +412,65 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
     const sawPages = () => !!host?.sites().length || [...history, answer].some((m) => m.parts.some((p) => p.type === "tool" && p.name.startsWith("browse_")));
     // Web tasks take many small steps, so they get more rounds. An agent keeps to the limit it was given.
     const most = () => (answer.parts.some((p) => p.type === "tool" && (p.name.startsWith("browse_") || p.kind === "screen" || p.kind === "program")) && !host ? 80 : limit);
+    const offered = async (): Promise<ToolSpec[]> => {
+      const about = `${host?.about ?? ""}\n${said()}`, scene = sceneOf(run.chat), blender = inBlender(run.chat, about);
+      return [...(host?.tools || []), ...(remembers ? memoryTools().filter((t) => t.hint!.test(about)) : []), ...(await availableTools(!!o.collections?.length)).filter((t) => ((scene || blender || wantsScene.test(about)) && t.name === "create_3d_model" ? false : t.scene ? !!scene || (!blender && t.hint!.test(about)) : t.program === "blender" ? blender : !t.hint || t.hint.test(about))), ...skill];
+    };
+    // A tool that keeps failing in one answer is taken away for the rest of it.
+    const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
+    const usable = (specs: ToolSpec[]) => narrow(specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+    const brief = (some: boolean, last = false) => [host ? host.system() : o.system ?? settings().systemPrompt, describeMemory(project, remembers), company, some ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeScene(run.chat), describeBrowser(run.chat), describeScreen(), describeGodot(run.chat), describeBlender(run.chat), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
+    let part: any = null, began = 0;
+    const push = (type: "text" | "reasoning", text: string) => {
+      if (part?.type !== type) {
+        settle();
+        part = { type, text: "" };
+        began = Date.now();
+        answer.parts.push(part);
+      }
+      part.text += text;
+      emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
+    };
+    const settle = () => { if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.indexOf(part), part: { ...part } }); } part = null; };
+    const call = (c: ToolCall, specs: ToolSpec[]) => oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), sawOthers([...history, answer]), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, { picture: () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, given: () => attached(history) }, host);
+    if (host?.hermes) {
+      const r = await runHermes({
+        agent: host.id, name: host.hermes, session: run.chat, model, sees: vision, sampling: o.sampling, thinking: o.thinking, rounds: host.rounds, signal: run.ctl.signal,
+        messages: joinUsers(toWire(past, vision, 0, usable(await offered()).some((t) => t.function.name === "run_code"))), system: brief(true),
+        // Read again for each step, because access can change while an answer is being written.
+        tools: async () => usable(await offered()),
+        call: async (name, args) => {
+          settle();
+          const at = answer.parts.length;
+          await call({ id: newId(), name, args }, await offered());
+          store();
+          const p = answer.parts[at] as Extract<Part, { type: "tool" }>;
+          return { text: p.result ?? "", pictures: vision ? (p.media || []).filter((x) => x.type === "image").map((x) => asDataUrl(x.url)).filter((u) => !!u).slice(-4) as string[] : [] };
+        },
+        text: (t) => push("text", t), think: (t) => push("reasoning", t),
+        own: (id, name, args, result) => {
+          settle();
+          let index = answer.parts.findIndex((p) => p.type === "tool" && p.id === id);
+          if (index < 0) index = answer.parts.push({ type: "tool", id, name, label: ownSteps[name] || name, args: JSON.stringify(args ?? {}), status: "running", kind: "skill" }) - 1;
+          const p = answer.parts[index] as Extract<Part, { type: "tool" }>;
+          if (result !== undefined) Object.assign(p, { status: /^\s*\{"(error|success": false)/.test(result) ? "failed" : "done", result });
+          emit(run, { type: "part", index, part: { ...p } });
+        },
+      });
+      settle();
+      output = r.output;
+      Object.assign(answer.meta, { input: r.input, output, speed: r.speed });
+      if (r.error) answer.meta.error = r.error;
+      else if (r.stopped) answer.meta.error = `The model reached the limit of ${host.rounds} rounds of tool use.`;
+      return;
+    }
     for (let round = 0; round < most(); round++) {
       // Read again each round, because access can change while an answer is being written.
-      const about = `${host?.about ?? ""}\n${said()}`, scene = sceneOf(run.chat), blender = inBlender(run.chat, about);
-      const specs = [...(host?.tools || []), ...(remembers ? memoryTools().filter((t) => t.hint!.test(about)) : []), ...(await availableTools(!!o.collections?.length)).filter((t) => ((scene || blender || wantsScene.test(about)) && t.name === "create_3d_model" ? false : t.scene ? !!scene || (!blender && t.hint!.test(about)) : t.program === "blender" ? blender : !t.hint || t.hint.test(about))), ...skill];
-      // A tool that keeps failing in one answer is taken away for the rest of it.
-      const tired = (n: string) => { const last = answer.parts.filter((p) => p.type === "tool" && p.name === n).slice(-4); return last.length === 4 && last.every((p) => p.type === "tool" && p.status === "failed"); };
+      const specs = await offered();
       // The last round has no tools, and neither does the one after a model starts going in circles, so that there is always an answer.
       const last = round === most() - 1 || circles(answer);
-      const tools = narrow(last ? [] : specs, run.opened).filter((t) => !tired(t.name)).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
-      const system = [host ? host.system() : o.system ?? settings().systemPrompt, describeMemory(project, remembers), company, tools.length ? `Today is ${new Date().toDateString()}.` : "", describeAccess(), describeScene(run.chat), describeBrowser(run.chat), describeScreen(), describeGodot(run.chat), describeBlender(run.chat), last ? "Your time for using tools is over. Answer the user now with what you have, and say plainly what didn't get done." : ""].filter(Boolean).join("\n\n");
-      let part: any = null, began = 0;
-      const push = (type: "text" | "reasoning", text: string) => {
-        if (part?.type !== type) {
-          if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.length - 1, part: { ...part } }); }
-          part = { type, text: "" };
-          began = Date.now();
-          answer.parts.push(part);
-        }
-        part.text += text;
-        emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
-      };
+      const tools = last ? [] : usable(specs), system = brief(tools.length > 0, last);
+      part = null;
       const sent = () => {
         const out = toWire([...past, answer], vision, squeeze, tools.some((t) => t.function.name === "run_code"));
         // Some small models call one tool after another for as long as they have any, and undo their own work on the way.
@@ -446,14 +488,14 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       for (;;) try { res = await ask(); break; } catch (e) { if (!host || squeeze > 3 || !/longer than the model's context/.test(errText(e))) throw e; squeeze++; }
       const room = host ? contextOf(parseRef(model).id) : 0;
       if (room && !squeeze && (res.input || 0) + (res.output || 0) > room * 0.7) squeeze = 1;
-      if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.length - 1, part: { ...part } }); }
+      settle();
       output += res.output || 0;
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
       if (round === most() - 1) answer.meta.error = `The model reached the limit of ${most()} rounds of tool use.`;
       else if (last && !res.text.trim()) answer.meta.error = "The model kept repeating the same steps and gave no answer. Try a larger model, or ask for one thing at a time.";
       if (!res.calls.length || last) break;
       // One at a time, so that a later call can rely on what an earlier one changed.
-      for (const c of res.calls) await oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), sawOthers([...history, answer]), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, { picture: () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, given: () => attached(history) }, host);
+      for (const c of res.calls) await call(c, specs);
       store();
     }
   } catch (e) {
@@ -494,10 +536,12 @@ function circles(answer: Message) {
   return stuck || again >= 4 || (calls.length >= 6 && calls.slice(-6).every((p) => p.status === "failed"));
 }
 
+/** The steps that Hermes takes by itself. They only concern its own skills and its list of things to do. */
+const ownSteps: Record<string, string> = { skills_list: "Look through its skills", skill_view: "Use its skill", skill_manage: "Write its skill", todo_list: "Plan the work" };
 /** Whether a call brings something from this computer into the chat. A tool server that runs here counts. */
 const projectOf = (chat: string): string | null => (db.prepare("SELECT project FROM chats WHERE id=?").get(chat) as any)?.project ?? null;
 /** Whether words that the person didn't write came in, such as an attached file, a document or a web page. */
-const sawOthers = (msgs: Message[]) => msgs.some((m) => m.meta.from || m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && ["web", "docs", "mcp", "browse", "screen", "look", "run"].includes(p.kind || ""))));
+const sawOthers = (msgs: Message[]) => msgs.some((m) => m.meta.from || m.parts.some((p) => p.type === "file" || p.type === "image" || p.type === "sources" || (p.type === "tool" && (p.name === "skill_view" || ["web", "docs", "mcp", "browse", "screen", "look", "run"].includes(p.kind || "")))));
 const seesComputer = (t: { name: string; kind?: string; online?: boolean; args?: string }) => touchesComputer(t.name, t.args) || (t.kind === "make" && startsFromFile(t.args)) || (t.name === "run_code" && copiesFiles(t.args)) || (t.kind === "mcp" && !t.online) || t.name === "search_chats";
 
 async function oneCall(run: Run, answer: Message, specs: ToolSpec[], c: ToolCall, o: ChatOptions, private_: boolean, outside: boolean, known: () => Known, model: string, sent: Pick<ToolContext, "picture" | "given">, host?: Host) {
