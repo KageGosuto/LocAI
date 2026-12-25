@@ -1,6 +1,7 @@
 import { CalendarClock, CircleCheck, CircleX, Clock, MessageSquare, Pause, Pencil, Play, Plus, Settings2, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { del, post, span, useData, when } from "./api";
+import { AgentSkills, EnginePick } from "./hermes";
 import { Levels, levelName } from "./access";
 import { Question } from "./chat";
 import { Markdown } from "./markdown";
@@ -58,7 +59,7 @@ const starts: [string, string, any][] = [
 
 function AgentForm({ start, done }: { start: any; done: (id: string) => void }) {
   const { status, go } = useApp();
-  const [name, setName] = useState(start.name), [c, setC] = useState<any>({ model: localStorage.getItem("model") || "", collections: [], access: null, rounds: 40, minutes: 30, patience: 60, notify: true, team: true, ...start.config });
+  const [name, setName] = useState(start.name), [c, setC] = useState<any>({ model: localStorage.getItem("model") || "", collections: [], access: null, rounds: 40, minutes: 30, patience: 60, notify: true, team: true, engine: "locai", ...start.config });
   const cols = useData<any[]>("collections", ["documents"]);
   const [busy, act] = useAction();
   const [sure, setSure] = useState(false), [folder, setFolder] = useState("");
@@ -78,6 +79,7 @@ function AgentForm({ start, done }: { start: any; done: (id: string) => void }) 
     <section className="card"><h2>Model</h2><ModelPicker value={c.model} set={(model) => set({ model })} /><p className="help">Pick one that handles tools well. Larger models follow long tasks more reliably.</p>
       <Switch label="Think before answering" help="For models that can reason step by step." on={c.thinking !== false} set={(b) => set({ thinking: b ? undefined : false })} />
       {!!cols.data?.length && <fieldset><legend>Documents it can search</legend>{cols.data.map((d) => <Switch key={d.id} label={d.name} on={c.collections.includes(d.id)} set={(b) => set({ collections: b ? [...c.collections, d.id] : c.collections.filter((x: string) => x !== d.id) })} />)}</fieldset>}</section>
+    <EnginePick value={c.engine} model={c.model} set={(engine) => set({ engine })} />
     <section className="card"><h2>What it may do on this computer</h2><p className="help">Only you can change this. An agent can't raise its own access.</p>
       <fieldset className="choices"><legend className="hide">Whose limits it follows</legend>
         <label><input type="radio" name="whose" checked={!p} onChange={() => separate(false)} /><span><b>Same as chats</b><small>Now: {levelName(s.access)}{s.webAccess ? ", with web" : ", no web"}{window.desktop && (s.browserAccess ? ", with the browser" : ", no browser")}. It follows every change you make on the Access page.</small></span></label>
@@ -176,12 +178,12 @@ function Memory({ a }: { a: any }) {
   const [text, setText] = useState(""), [edit, setEdit] = useState<any>(null), [clear, setClear] = useState(false);
   const [busy, act] = useAction();
   const used = a.notes.reduce((n: number, x: any) => n + x.text.length, 0);
-  return <section className="card"><div className="row between"><h2>What {a.name} remembers</h2>{!!a.notes.length && <Button onClick={() => setClear(true)}>Clear memory</Button>}</div>
+  return <section className="card"><div className="row between"><h2>What {a.name} remembers</h2>{!!(a.notes.length || a.skills.length) && <Button onClick={() => setClear(true)}>Clear memory</Button>}</div>
     <p className="help">It reads all of this before every chat and task, and adds to it as it learns. {Math.round((used / a.noteRoom) * 100)}% of its memory is used.</p>
     <form className="row filters" onSubmit={(e) => { e.preventDefault(); void act(async () => { await post(`agents/${a.id}/notes`, { text }); setText(""); }, "Added"); }}><input aria-label="Something to remember" placeholder="Something it should always know" value={text} onChange={(e) => setText(e.target.value)} /><Button type="submit" busy={busy} disabled={!text.trim()}>Add</Button></form>
     <ul className="rows tight">{a.notes.map((n: any) => <li key={n.id}><div className="grow"><span>{n.text}</span><small>{n.author === "user" ? "Added by you" : `Noted by ${a.name}`}, {when(n.at)}</small></div><Icon label="Change this note" onClick={() => setEdit(n)}><Pencil size={15} /></Icon><Icon label="Remove this note" onClick={() => act(() => del(`agents/${a.id}/notes/${n.id}`))}><Trash2 size={15} /></Icon></li>)}</ul>
     {edit && <Dialog title="Change note" close={() => setEdit(null)} foot={<Button kind="main" busy={busy} onClick={() => act(async () => { await post(`agents/${a.id}/notes`, edit); setEdit(null); }, "Note saved")}>Save note</Button>}><Field label="Note"><textarea rows={4} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} /></Field></Dialog>}
-    {clear && <Confirm title={`Clear what ${a.name} remembers?`} text="Its notes are removed, and earlier reports no longer reach it. Its instructions, tasks and chats stay." action="Clear memory" close={() => setClear(false)} run={() => del(`agents/${a.id}/notes`)} />}</section>;
+    {clear && <Confirm title={`Clear what ${a.name} remembers?`} text={`Its notes ${a.skills.length ? "and the skills it wrote " : ""}are removed, and earlier reports no longer reach it. Its instructions, tasks and chats stay.`} action="Clear memory" close={() => setClear(false)} run={() => del(`agents/${a.id}/notes`)} />}</section>;
 }
 
 function Activity({ a }: { a: any }) {
@@ -204,9 +206,9 @@ function Agent({ id, tab }: { id: string; tab: string }) {
     <Button kind="main" disabled={off || busy} onClick={() => act(async () => go("chat", (await post(`agents/${id}/talk`)).id))}><MessageSquare size={15} />Chat</Button></>}>
     <div className="row"><Face face={a.config.face} tone={a.config.tone} mood={moodOf(a, a.allPaused)} size={52} /><p className="grow muted clamp">{a.config.role || "No instructions yet."}</p></div>
     {!a.config.model && <Problem text="Choose a model for this agent under Setup before it can work." />}
-    <Tabs value={tab} set={(t) => go("agents", t === "work" ? id : `${id}/${t}`)} items={[["work", "Work"], ["tasks", waiting], ["memory", "Memory"], ["activity", "Activity"], ["setup", "Setup"]]} />
-    {tab === "tasks" ? <Tasks a={a} /> : tab === "memory" ? <Memory a={a} /> : tab === "activity" ? <Activity a={a} /> : tab === "setup" ? <><AgentForm key={a.id} start={a} done={() => {}} /><section className="card"><div className="row between"><div><h2>Delete this agent</h2><p className="help">Files it made are kept.</p></div><Button kind="danger" onClick={() => setGone(true)}>Delete agent</Button></div></section></> : <Work a={a} />}
-    {gone && <Confirm title={`Delete ${a.name}?`} text="Its memory, tasks, reports and chats will be gone for good. Files it made are kept." action="Delete agent" close={() => setGone(false)} run={async () => { await del(`agents/${id}`); go("agents"); toast("Agent deleted"); }} />}
+    <Tabs value={tab} set={(t) => go("agents", t === "work" ? id : `${id}/${t}`)} items={[["work", "Work"], ["tasks", waiting], ["memory", "Memory"], ...(a.config.engine === "hermes" || a.skills.length ? [["skills", "Skills"] as [string, string]] : []), ["activity", "Activity"], ["setup", "Setup"]]} />
+    {tab === "tasks" ? <Tasks a={a} /> : tab === "memory" ? <Memory a={a} /> : tab === "skills" ? <AgentSkills a={a} /> : tab === "activity" ? <Activity a={a} /> : tab === "setup" ? <><AgentForm key={a.id} start={a} done={() => {}} /><section className="card"><div className="row between"><div><h2>Delete this agent</h2><p className="help">Files it made are kept.</p></div><Button kind="danger" onClick={() => setGone(true)}>Delete agent</Button></div></section></> : <Work a={a} />}
+    {gone && <Confirm title={`Delete ${a.name}?`} text="Its memory, skills, tasks, reports and chats will be gone for good. Files it made are kept." action="Delete agent" close={() => setGone(false)} run={async () => { await del(`agents/${id}`); go("agents"); toast("Agent deleted"); }} />}
   </Page>;
 }
 

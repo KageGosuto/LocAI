@@ -126,6 +126,7 @@ else {
         updater: createUpdater(() => !win),
         // Not when LocAI runs from its source, unless a test brings its own.
         magnitude: app.isPackaged || !!process.env.LOCAI_MAGNITUDE_RELEASES,
+        hermes: app.isPackaged || !!process.env.LOCAI_HERMES_SOURCE,
         player: createPlayer(() => `http://127.0.0.1:${server!.port}`),
         sealed: createSealed(() => path.join(__dirname, "pyodide")),
         dataDir: dataDir(),
