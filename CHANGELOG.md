@@ -10,6 +10,7 @@ Fixes for what a full check of the program found.
 - When a file can't be brought into Blender, the project that is open stays where it is. It used to go to the trash.
 - Models can no longer write files that make other programs run something later, such as `.vscode`, `.husky`, `.envrc` and anything named `.git`. They also can't read keys in `.env` files. Example files such as `.env.example` still open.
 - Two messages sent to one chat at the same moment no longer start two answers.
+- LocAI waits when another program, such as a backup, holds its database for a moment. Before, it could say that it couldn't start.
 
 ## 0.9.0
 

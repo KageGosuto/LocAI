@@ -153,6 +153,7 @@ else {
       if (process.platform !== "darwin") tray.on("click", () => open());
       tray.on("balloon-click", () => open(noticed));
     } catch (e) {
+      console.error(e);
       dialog.showErrorBox("LocAI couldn't start", e instanceof Error ? e.message : String(e));
       quitting = true;
       goodbye();
