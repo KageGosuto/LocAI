@@ -39,11 +39,6 @@ try {
   adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
   // On a phone that was just set up, Android's home screen can freeze. Android then asks about it on top of this app, and the
   // question takes every key that is pressed. The app's own freezes are looked for at the end.
-  if (process.env.HUNT < 3) {
-    adb("root"); await wait(3000); adb("wait-for-device"); sh("input keyevent KEYCODE_HOME"); await wait(3000);
-    sh(`kill -STOP ${sh("pidof com.google.android.apps.nexuslauncher").trim()}`); sh("input keyevent --async KEYCODE_DPAD_DOWN"); sh("input keyevent --async KEYCODE_DPAD_DOWN"); await until(() => /Not Responding/.test(sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0] || ""), "the question", 60000);
-  }
-  console.log(`HUNT before: ${sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0]}`);
   sh("settings put global hide_error_dialogs 1");
   // It can also have asked already, before this setting. Ending the frozen app takes its question away.
   const focus = () => sh("dumpsys window").match(/mCurrentFocus=.*/)?.[0] || "";
