@@ -44,6 +44,12 @@ try {
   log("HERE", JSON.stringify((await api("GET", "models"))[0]));
   const ref = `local:${here.local}`, text = (m) => m.parts.filter((p) => p.type === "text").map((p) => p.text).join("");
   assert.match(text(await say(ref, "What is the capital of France? Answer in one word.", { thinking: false, sampling: { repeat_penalty: 1.05, top_k: 40, min_p: 0.05, temperature: 0.2 } })), /Paris/);
+  // The whole folder of Magnitude goes along when the person chooses another place for the models.
+  const spot = path.join(root, "spot"); fs.mkdirSync(spot);
+  const job = await api("POST", "store/move", { folder: spot }), moved = await until(async () => { const j = await api("GET", `jobs/${job.id}`), x = j.job || j; return x.status !== "running" && x; }, 5, "the move"); log("MOVED", JSON.stringify(moved));
+  assert.equal(moved.status, "done", moved.error); assert.ok(!moved.state.phase.includes("in use"), moved.state.phase);
+  const there = (await api("GET", "models")).find((m) => m.id === here.local); log("THERE", JSON.stringify(there)); assert.ok(there.path.startsWith(spot));
+  assert.match(text(await say(ref, "What is the capital of Italy? Answer in one word.", { thinking: false })), /Rome/);
   log("LOADED", JSON.stringify((await api("GET", "status")).loaded.map(({ log, ...l }) => l)));
   fs.mkdirSync(path.join(root, "files")); fs.writeFileSync(path.join(root, "files", "code.txt"), "The secret number is 7351.");
   const used = await say(ref, `Read the file ${path.join(root, "files", "code.txt")} and tell me the secret number.`, {}, { access: "read", accessFolders: [path.join(root, "files")], accessAsk: "never" });
@@ -53,7 +59,7 @@ try {
   const long = await say(ref, "word ".repeat(400000)); log("TOO LONG", JSON.stringify(long).slice(-400));
   await api("POST", `models/${here.local}/unload`); assert.equal((await api("GET", "status")).loaded.length, 0);
   await api("DELETE", `models/${here.local}`); assert.equal((await api("GET", "models")).length, 0);
-} catch (e) { failed = true; console.error(e); const f = path.join(root, "data/magnitude/data/logs/service.log"); if (fs.existsSync(f)) console.error(fs.readFileSync(f, "utf8").slice(-6000)); }
+} catch (e) { failed = true; console.error(e); for (const f of ["data/magnitude/data", "spot/LocAI models/magnitude"].map((d) => path.join(root, d, "logs/service.log"))) if (fs.existsSync(f)) console.error(fs.readFileSync(f, "utf8").slice(-6000)); }
 await s.close(); relay.close(); await wait(3000);
 const left = mine(); log("LEFT", left); if (left.length) failed = true;
 process.exit(failed ? 1 : 0);

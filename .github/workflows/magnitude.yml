@@ -3,7 +3,7 @@ name: Magnitude
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["server/magnitude.ts", "server/contain.ts", "tests/magnitude-real.mjs", ".github/workflows/magnitude.yml"]
+    paths: ["server/magnitude.ts", "server/contain.ts", "server/store.ts", "server/move.ts", "tests/magnitude-real.mjs", ".github/workflows/magnitude.yml"]
 permissions:
   contents: read
 jobs:

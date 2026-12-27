@@ -5,6 +5,8 @@ import * as agents from "./agents.ts";
 import * as web from "./browser.ts";
 import * as chat from "./chat.ts";
 import * as create from "./create.ts";
+import { lookStore, startMove, stopMove, storeState } from "./move.ts";
+import { chosenStore, storeMissing } from "./store.ts";
 import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
 import * as data from "./datasets.ts";
 import * as dl from "./downloads.ts";
@@ -67,7 +69,7 @@ router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => { const hw = await hardware(); return {
     version: VERSION, engine: engineInfo(), magnitude: magnitudeInfo(), best: !!hostName(), loaded: publicLoaded(), hardware: hw, check: checked(hw), python: pythonReady(), settings: settings(),
-    hasHfToken: !!secretGet("hf"), dataDir, hears: !!create.usual("listen"), screenReady: screenReady(), programs: [...(blender.blenderReady() ? ["blender"] : []), ...(godot.godotReady() ? ["godot"] : [])],
+    hasHfToken: !!secretGet("hf"), dataDir, storeMissing: storeMissing() ? chosenStore() : "", hears: !!create.usual("listen"), screenReady: screenReady(), programs: [...(blender.blenderReady() ? ["blender"] : []), ...(godot.godotReady() ? ["godot"] : [])],
   }; })
   .on("POST /api/check", () => checkPc())
   .on("PATCH /api/settings", async (c) => {
@@ -85,6 +87,10 @@ router
     secretSet("hf", String(token || "").trim());
     if (token) try { return { name: (await hf("/api/whoami-v2")).name }; } catch (e) { secretSet("hf", old); throw (e as any).status === 502 ? e : new AppError("Hugging Face didn't accept this token."); }
   })
+  .on("GET /api/store", () => storeState())
+  .on("POST /api/store/look", async (c) => lookStore((await c.json()).folder))
+  .on("POST /api/store/move", async (c) => startMove((await c.json()).folder))
+  .on("POST /api/store/stop", () => stopMove())
   .on("GET /api/updates", () => updates.updateState())
   .on("POST /api/updates/check", async () => { await updates.checkUpdates(true); return updates.updateState(); })
   .on("POST /api/updates/get", () => updates.getUpdate())

@@ -2,9 +2,10 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { AppError, announce, db, dir, home, kvGet, notFound, settings } from "./core.ts";
+import { AppError, announce, db, home, kvGet, notFound, settings } from "./core.ts";
 import { type GgufInfo, quantFromName, readGguf } from "./gguf.ts";
 import { mlxInfo } from "./mlx.ts";
+import { chosenStore, inside, needStore, notMoving, partIn, storeDir } from "./store.ts";
 
 export interface LocalModel {
   id: string; name: string; path: string; size: number; format: "gguf" | "safetensors"; source: string;
@@ -20,7 +21,7 @@ export const canChat = (m: LocalModel) => (m.format === "gguf" || !!m.mlx) && !m
 /** A model that Magnitude downloaded, as it was when LocAI last asked. */
 export interface MagnitudeModel { ref: string; name: string; size: number; context: number; max: number; arch: string; sees: boolean; tools: boolean; thinks: boolean; path: string }
 
-export const modelsDir = () => dir("models");
+export const modelsDir = () => storeDir("chat");
 const idOf = (p: string) => createHash("sha1").update(p).digest("hex").slice(0, 16);
 
 function cachedInfo(file: string, st: fs.Stats): GgufInfo {
@@ -73,8 +74,12 @@ function scanFolder(root: string, source: string, owned: boolean, out: Map<strin
   // For a single file, the image readers beside it still count.
   const files = only ? [only, ...siblings(only)] : [...walk(root)];
   const projectors: string[] = [];
-  const found: LocalModel[] = [];
+  const found: LocalModel[] = [], store = chosenStore();
+  // Chats and agents remember models by these, so LocAI's own keep theirs when they move to another folder.
+  const idFor = (p: string) => idOf(owned ? path.join(partIn("", "chat"), path.relative(root, p)) : p);
   for (const file of files) {
+    // A folder of the person's can contain the one LocAI saves in, and those models are listed already.
+    if (!owned && store && inside(file, store)) continue;
     const base = path.basename(file);
     if (/\.gguf$/i.test(base)) {
       const part = base.match(/-(\d{5})-of-(\d{5})\.gguf$/i);
@@ -93,7 +98,7 @@ function scanFolder(root: string, source: string, owned: boolean, out: Map<strin
       if (info?.projector || /^mmproj/i.test(base)) { projectors.push(file); continue; }
       const quant = quantFromName(base) || info?.quant;
       const folder = only ? base.replace(/(-00001-of-\d{5})?\.gguf$/i, "").replace(new RegExp(`[-._]?${quant || "$^"}$`, "i"), "") : label(root, file, source);
-      found.push({ id: idOf(file), name: `${folder}${quant ? ` ${quant}` : ""}`, path: file, size, format: "gguf", source, quant, info, owned, modified: st.mtimeMs, problem });
+      found.push({ id: idFor(file), name: `${folder}${quant ? ` ${quant}` : ""}`, path: file, size, format: "gguf", source, quant, info, owned, modified: st.mtimeMs, problem });
     } else if (base === "config.json" || base === "adapter_config.json") {
       const folder = path.dirname(file);
       const weights = files.filter((f) => path.dirname(f) === folder && /\.(safetensors|bin)$/.test(f));
@@ -106,7 +111,7 @@ function scanFolder(root: string, source: string, owned: boolean, out: Map<strin
       const text = config.text_config || config, onlyMlx = !adapter && !!config.quantization && !config.quantization.quant_method;
       const kind = adapter ? null : forMlx(folder, config, files, onlyMlx);
       found.push({
-        id: idOf(folder), name: label(root, file, source), path: folder, size, format: "safetensors", source, owned, adapter, modified: fs.statSync(file).mtimeMs, ...kind,
+        id: idFor(folder), name: label(root, file, source), path: folder, size, format: "safetensors", source, owned, adapter, modified: fs.statSync(file).mtimeMs, ...kind,
         info: adapter ? undefined : { arch: config.model_type || "unknown", context: text.max_position_embeddings, layers: text.num_hidden_layers, projector: false, embedding: false, ...(kind?.mlx ? readTemplate(folder) : { template: true, tools: false, thinking: false }) },
       });
     }
@@ -171,11 +176,12 @@ export function localModels(fresh = false): LocalModel[] {
 
 export function findModel(id: string) {
   const m = localModels().find((x) => x.id === id) || localModels(true).find((x) => x.id === id);
-  if (!m) throw notFound("That model");
+  if (!m) { needStore(); throw notFound("That model"); }
   return m;
 }
 
 export function deleteModel(id: string) {
+  notMoving();
   const m = findModel(id);
   if (!m.owned) throw new AppError(`${m.source} manages this model. Delete it there.`);
   if (m.format === "safetensors") fs.rmSync(m.path, { recursive: true });

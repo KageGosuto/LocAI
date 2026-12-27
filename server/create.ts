@@ -10,9 +10,10 @@ import { addLog, createJob, getJob, listJobs, patchJob, runLines, type Job } fro
 import { ensureCheck } from "./check.ts";
 import { licenses } from "./licenses.ts";
 import { none, others } from "./makerlist.ts";
+import { notMoving, storeDir } from "./store.ts";
 import { blocks, makers, needsText, programBuilds, programs, suits, type Kind, type Maker, type MakerFile, type Program } from "./makers.ts";
 
-const weights = () => dir("create", "models");
+const weights = () => storeDir("create");
 const made = () => dir("create", "made");
 export const getMaker = (id: string) => { const m = makers.find((x) => x.id === id); if (!m) throw notFound("That model"); return m; };
 
@@ -86,7 +87,7 @@ const saveAs = (f: MakerFile) => f.as || path.basename(f.path);
 const fileOf = (f: MakerFile) => path.join(weights(), saveAs(f));
 const hasFiles = (m: Maker) => m.files.every((f) => fs.existsSync(fileOf(f)));
 /** Every file that is here. Looking for each model's files one by one takes a second on Windows, because the list is long. */
-const filesHere = () => new Set((fs.readdirSync(weights(), { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")));
+const filesHere = () => { const at = weights(); return new Set((fs.existsSync(at) ? (fs.readdirSync(at, { recursive: true }) as string[]) : []).map((f) => f.replaceAll("\\", "/"))); };
 const among = (seen: Set<string>, m: Maker) => m.files.every((f) => seen.has(saveAs(f)));
 const download = (m: Maker) => listDownloads().find((d) => d.folder === weights() && d.title === m.name && d.status !== "done");
 export const ready = (m: Maker) => hasFiles(m) && !!programInfo(m.program);
@@ -128,6 +129,7 @@ export async function getMakerFiles(id: string) {
   return startDownload(m.name, weights(), files);
 }
 export async function removeMaker(id: string) {
+  notMoving();
   const m = getMaker(id), d = download(m);
   if (current?.maker === id) throw new AppError("This model is making something. Stop it first.");
   if (d) await removeDownload(d.id);
@@ -265,6 +267,7 @@ const forget = (job: string) => { db.prepare("DELETE FROM jobs WHERE id=?").run(
 
 /** Starts a creation and returns its job at once. done settles when it is finished. */
 export function make(o: Order, signal?: AbortSignal, note?: (text: string) => void): { job: Job; done: Promise<ReturnType<typeof getCreation>> } {
+  notMoving();
   const s = settle(o), ctl = new AbortController();
   const job = createJob("create", s.prompt.slice(0, 120), { kind: s.m.kind, maker: s.m.id, options: s.x }, { phase: current ? "Waiting for its turn" : "Starting" });
   kvSet("usualMakers", { ...kvGet("usualMakers", {}), [s.m.kind]: s.m.id });

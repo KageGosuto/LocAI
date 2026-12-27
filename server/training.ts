@@ -7,6 +7,7 @@ import { convert, getDataset, readRows } from "./datasets.ts";
 import { unloadAll } from "./engine.ts";
 import { hardware } from "./hardware.ts";
 import { addLog, addMetric, childOf, createJob, getJob, killTree, listJobs, patchJob, runLines } from "./jobs.ts";
+import { notMoving } from "./store.ts";
 import { findModel, forgetModels } from "./models.ts";
 import { trainingPython, workerFile } from "./python.ts";
 
@@ -55,6 +56,7 @@ async function writeExamples(id: string, to: string, start: number, end: number)
 
 const runDir = (id: string) => path.join(dir("training"), id);
 export async function startTraining(input: any) {
+  notMoving();
   const c = checkConfig(input);
   if (!c.model) throw new AppError("Choose a model to train.");
   if (!c.dataset) throw new AppError("Choose a dataset.");

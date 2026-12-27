@@ -43,6 +43,8 @@ Closing the window keeps LocAI running in the menu bar. Chats, models and settin
 - **A link** to a `.gguf` file or to a model's page
 - **Files you already have**, including those from LM Studio, Ollama and the Hugging Face cache
 
+Models are saved in LocAI's own folder. To keep them somewhere else, such as on a larger drive, open **Settings** and use **Where models are saved**. LocAI moves the ones you have.
+
 LocAI goes online for models, the parts it needs to run them, and new versions of itself. Web search, page reading, online tool servers and the browser for models are off until you turn them on.
 
 ## Make pictures, video and sound

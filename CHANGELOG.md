@@ -1,5 +1,12 @@
 # Changes
 
+## 0.9.2
+
+- **Choose where your models are saved.** Settings has **Where models are saved**. Pick a folder, such as one on a larger drive, and LocAI moves the models you have there and saves new ones there too. That covers chat models, the ones from Best for this PC, and the ones for pictures, video and sound. Chats and settings stay where they are.
+- LocAI makes a folder named "LocAI models" inside the one you pick. It deletes the old files only after every file has arrived, and you can stop a move halfway.
+- When the drive with your models isn't connected, LocAI says so. Your chats and agents still know their models when it is back, even under another drive letter.
+- The folders that LocAI only looks in are now called **Other folders with models**.
+
 ## 0.9.1
 
 Fixes for what a full check of the program found.

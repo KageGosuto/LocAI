@@ -1,8 +1,9 @@
 // The drives in this computer: what they are, how large, how much is free, and which one holds LocAI's models.
 import fs from "node:fs";
 import path from "node:path";
-import { dataDir, dir, isWin } from "./core.ts";
+import { isWin } from "./core.ts";
 import { run } from "./hardware.ts";
+import { storeDir } from "./store.ts";
 
 export interface Drive { name: string; kind: "SSD" | "Hard disk" | ""; size: number; free: number; at: string[]; /** Models are saved here. */ here: boolean }
 type Found = Omit<Drive, "here">;
@@ -41,7 +42,7 @@ ConvertTo-Json -Compress -Depth 4 @(Get-Disk | ForEach-Object { $d = $_; @{ name
 parts = @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { $v = Get-Volume -Partition $_ -ErrorAction SilentlyContinue; @{ letter = [string]$_.DriveLetter; free = $v.SizeRemaining } }) } })`;
 
 /** Free space where the models go, asked fresh each time. */
-export const space = () => { try { const s = fs.statfsSync(dir("models")); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; } };
+export const space = () => { try { const s = fs.statfsSync(storeDir("chat")); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; } };
 
 export async function drives(): Promise<Drive[]> {
   let found: Found[] = [];
@@ -50,7 +51,7 @@ export async function drives(): Promise<Drive[]> {
       : process.platform === "darwin" ? readMac(await run("system_profiler", ["SPStorageDataType", "-json"], 30000))
       : readLinux(await run("lsblk", ["-J", "-b", "-o", "NAME,MODEL,SIZE,ROTA,TYPE,TRAN,FSAVAIL,MOUNTPOINTS"]));
   } catch { /* Then the disk with LocAI's folder has to do. */ }
-  const own = path.resolve(dataDir), holds = (at: string) => (isWin ? own.toLowerCase().startsWith(at.toLowerCase()) : own === at || own.startsWith(at.endsWith("/") ? at : `${at}/`));
+  const own = path.resolve(storeDir("chat")), holds = (at: string) => (isWin ? own.toLowerCase().startsWith(at.toLowerCase()) : own === at || own.startsWith(at.endsWith("/") ? at : `${at}/`));
   const home = found.flatMap((d) => d.at).filter(holds).sort((a, b) => b.length - a.length)[0], all = found.map((d) => ({ ...d, here: !!home && d.at.includes(home) }));
   const s = space();
   if (!home && s) all.unshift({ name: "The disk with LocAI's models", kind: "", size: s.total, free: s.free, at: [], here: true });
