@@ -74,8 +74,8 @@ test("a model is downloaded, chats, makes room and is deleted", async () => {
   await api("POST", `models/${m.local}/unload`); assert.equal((await api("GET", "status")).loaded.length, 0);
   await api("POST", `models/${m.local}/load`, { contextSize: 1024 }); await api("POST", `models/${m.local}/load`, { contextSize: 2048 }); assert.equal((await api("GET", "status")).loaded.length, 1);
   // Its models move along when the person chooses another folder, even while one is loaded.
-  const spot = path.join(root, "spot"); fs.mkdirSync(spot); const job = await api("POST", "store/move", { folder: spot });
-  await assert.rejects(api("POST", `models/${m.local}/load`, {}), /moving your models/);
+  const spot = path.join(root, "spot"); fs.mkdirSync(spot); const job = t.startMove(spot);
+  await assert.rejects(t.loadBest("smart:q4", () => true), /moving your models/);
   await until(async () => { const j = await api("GET", `jobs/${job.id}`); if (j.status === "failed") throw new Error(j.error); return j.status === "done"; });
   assert.ok(fs.existsSync(path.join(spot, "LocAI models/magnitude/mock.json")) && !fs.existsSync(path.join(root, "data/magnitude/data"))); assert.match(JSON.stringify((await say(`local:${m.local}`, "Hi")).parts), /Hello from Magnitude/);
   await api("DELETE", `models/${m.local}`);

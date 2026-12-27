@@ -9,7 +9,7 @@ import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-store-"))), data = path.join(root, "data"), H = { cookie: "locai=tok" };
 // Another file system where there is one, because a move inside one drive goes a different way.
-const shm = "/dev/shm", other = fs.existsSync(shm) && fs.statSync(shm).dev !== fs.statSync(root).dev ? fs.mkdtempSync(path.join(shm, "locai-store-")) : path.join(root, "other");
+const shm = "/dev/shm", other = !process.env.ONE_DRIVE && fs.existsSync(shm) && fs.statSync(shm).dev !== fs.statSync(root).dev ? fs.mkdtempSync(path.join(shm, "locai-store-")) : path.join(root, "other");
 fs.mkdirSync(other, { recursive: true });
 let t, s, base, hub, llm, id;
 const api = async (m, p, b) => {
@@ -53,9 +53,9 @@ test("folders that can't be used are refused with a reason", async () => {
 });
 
 test("stopping a move leaves everything as it was", async () => {
-  const j = await api("POST", "store/move", { folder: other }); await assert.rejects(api("POST", "store/move", { folder: other }), /already moving/);
-  await assert.rejects(api("DELETE", `models/${id}`), /moving your models/);
-  await api("POST", "store/stop"); const x = await api("GET", `jobs/${j.id}`); assert.equal((x.job || x).status, "cancelled");
+  // Called without waiting in between, because on one drive a move is over in milliseconds.
+  const j = t.startMove(other); assert.throws(() => t.startMove(other), /already moving/); assert.throws(() => t.deleteModel(id), /moving your models/);
+  await t.stopMove(); assert.equal((await api("GET", `jobs/${j.id}`)).status, "cancelled");
   assert.ok((await models()).some((m) => m.id === id && m.path.startsWith(data))); assert.deepEqual(fs.readdirSync(other), []);
 });
 
