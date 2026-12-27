@@ -96,6 +96,7 @@ export function ModelsPage() {
   useEffect(() => { if (arg === "best" || arg === "mlx") setTab(arg); }, [arg]);
   return <Page title="Models" about="Keep the models on this computer in one place, and see which ones run best here, and get new ones from Hugging Face, GitHub, Ollama or a link.">
     {onPhone && status && !status.engine && <section className="card"><h2>Set up the model engine</h2><p>The computer needs this once to run most chat models. The ones under Best for this PC work without it.</p><EngineSetup /></section>}
+    {!onPhone && status?.storeMissing && <Problem text={<>The folder with your models, {status.storeMissing}, can't be found. Connect its drive, or choose another folder in <a href="#/settings">Settings</a>.</>} />}
     <Downloads />
     <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ...(status?.best === false ? [] : [["best", "Best for this PC"] as [string, string]]), ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", onPhone ? "Link" : "Link or file"], ...(mlx.data?.offered && (!onPhone || mlx.data.installed) ? [["mlx", "MLX"] as [string, string]] : []), ["train", "To train"]]} />
     {tab === "mine" ? <>

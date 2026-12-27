@@ -23,6 +23,7 @@ import { openHands, type Hands } from "./screen-tools.ts";
 import { setPrinter } from "./office.ts";
 import { setSealed, type SafeRunner } from "./sandbox.ts";
 import { closeUpdates, leaving, openUpdates, type Updater } from "./updates.ts";
+import { closeMove, openMove } from "./move.ts";
 import { router } from "./routes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +34,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
   setPrinter(o.print);
   setSealed(o.sealed, path.join(here, "pyodide"));
   restoreDownloads();
+  openMove();
   openBrowser(o.browser);
   openHands(o.hands);
   setPlayer(o.player);
@@ -84,6 +86,7 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
       closeLink();
       stopAgents();
       stopAllRuns();
+      await closeMove();
       closeBrowser();
       await Promise.race([closeMcp(), new Promise((r) => setTimeout(r, 1500))]);
       await Promise.all([shutGodot(), closeBlender(), Promise.race([stopMagnitude(), new Promise((r) => setTimeout(r, 4000))])]);

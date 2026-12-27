@@ -4,6 +4,7 @@ import path from "node:path";
 import { AppError, dir, errText } from "./core.ts";
 import { engineFile, engineInfo, unpack } from "./engine.ts";
 import { addLog, childOf, createJob, getJob, killTree, patchJob, runLines } from "./jobs.ts";
+import { needStore, notMoving } from "./store.ts";
 import { findModel, forgetModels, modelsDir } from "./models.ts";
 import { trainingPython, workerFile } from "./python.ts";
 import { runOutput } from "./training.ts";
@@ -30,6 +31,8 @@ async function converter(log: (l: string) => void) {
 }
 
 export function startExport(b: { source: string; kind: "run" | "model"; format: "gguf" | "merged" | "adapter"; quants?: string[]; name: string; folder?: string }) {
+  notMoving();
+  if (!b.folder) needStore();
   if (b.kind === "model" && findModel(b.source).onlyMlx) throw new AppError("This model was made smaller for MLX, so it can't be exported. Download the original weights from the Models page.");
   const python = trainingPython();
   if (!["gguf", "merged", "adapter"].includes(b.format)) throw new AppError("Choose a format.");

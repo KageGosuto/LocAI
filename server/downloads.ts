@@ -5,6 +5,7 @@ import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { AppError, announce, db, errText, fmtBytes, newId, notFound, safeJoin, secretGet, settings } from "./core.ts";
 import { forgetModels } from "./models.ts";
+import { chosenStore, inside, needStore, notMoving } from "./store.ts";
 
 export interface DownloadFile { url: string; name: string; size: number; sha256?: string; done?: boolean }
 export interface Download {
@@ -134,6 +135,7 @@ async function work(d: Download) {
   active.set(d.id, ctl);
   Object.assign(d, { status: "running", error: undefined });
   try {
+    if (chosenStore() && inside(d.folder, chosenStore())) needStore();
     fs.mkdirSync(d.folder, { recursive: true });
     const free = fs.statfsSync(d.folder);
     const left = d.size - d.files.filter((f) => f.done).reduce((s, f) => s + f.size, 0);
@@ -170,6 +172,7 @@ async function work(d: Download) {
 }
 
 export function startDownload(title: string, folder: string, files: DownloadFile[]) {
+  notMoving();
   const same = [...live.values()].find((d) => d.folder === folder && d.files.map((f) => f.name).join() === files.map((f) => f.name).join());
   if (same) { if (same.status !== "running" && same.status !== "done") void work(same); if (same.status !== "done") return same; live.delete(same.id); db.prepare("DELETE FROM downloads WHERE id=?").run(same.id); }
   const d: Download = { id: newId(), title, folder, files, size: files.reduce((s, f) => s + f.size, 0), received: 0, speed: 0, status: "running" };
@@ -179,9 +182,21 @@ export function startDownload(title: string, folder: string, files: DownloadFile
   tick(true);
   return d;
 }
+/** Pauses the downloads that go to these folders, and says which ones were running. */
+export async function pauseWithin(folders: string[]) {
+  const ids = [...live.values()].filter((d) => active.has(d.id) && folders.some((f) => inside(d.folder, f))).map((d) => d.id);
+  for (const id of ids) active.get(id)?.abort();
+  while (ids.some((id) => active.has(id))) await setTimeout(20);
+  return ids;
+}
+/** The folders of downloads have moved. */
+export function relocateDownloads(move: (p: string) => string) {
+  for (const d of live.values()) if (move(d.folder) !== d.folder) { d.folder = move(d.folder); save(d); }
+  tick(true);
+}
 const get = (id: string) => { const d = live.get(id); if (!d) throw notFound("That download"); return d; };
 export const pauseDownload = (id: string) => { get(id); active.get(id)?.abort(); };
-export const resumeDownload = (id: string) => { const d = get(id); if (!active.has(id)) void work(d); tick(true); };
+export const resumeDownload = (id: string) => { notMoving(); const d = get(id); if (!active.has(id)) void work(d); tick(true); };
 export async function removeDownload(id: string) {
   const d = get(id);
   live.delete(id);

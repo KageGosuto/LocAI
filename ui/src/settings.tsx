@@ -7,6 +7,7 @@ import { ThisComputer } from "./check";
 import { MlxCard } from "./mlx";
 import { HermesCard } from "./hermes";
 import { Notes } from "./projects";
+import { ModelStore } from "./store";
 import { Updates } from "./updates";
 import { Bar, Button, Field, Icon, Num, Page, Problem, Switch, Tabs, useAction, useApp } from "./ui";
 
@@ -55,7 +56,8 @@ function General() {
   const add = (f: string) => f && save({ modelFolders: [...new Set([...s.modelFolders, f])] }, "Folder added").then(() => setFolder(""));
   return <><section className="card"><Field label="Appearance"><select value={s.theme} onChange={(e) => save({ theme: e.target.value })}><option value="system">Match the system</option><option value="light">Light</option><option value="dark">Dark</option></select></Field>
     <Field label="Instructions for every new chat"><textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} onBlur={() => prompt !== s.systemPrompt && void save({ systemPrompt: prompt }, "Instructions saved")} /></Field></section>
-  <section className="card"><h2>Model folders</h2><ul className="rows tight">{s.modelFolders.map((f: string) => <li key={f}><code className="grow">{f}</code><Icon label={`Remove ${f}`} onClick={() => save({ modelFolders: s.modelFolders.filter((x: string) => x !== f) }, "Folder removed. Its files are untouched.")}><Trash2 size={15} /></Icon></li>)}</ul>
+  <ModelStore />
+  <section className="card"><h2>Other folders with models</h2><p className="help">LocAI lists the models in these folders too. It never changes or moves them.</p><ul className="rows tight">{s.modelFolders.map((f: string) => <li key={f}><code className="grow">{f}</code><Icon label={`Remove ${f}`} onClick={() => save({ modelFolders: s.modelFolders.filter((x: string) => x !== f) }, "Folder removed. Its files are untouched.")}><Trash2 size={15} /></Icon></li>)}</ul>
     {window.desktop ? <Button onClick={async () => { const f = await window.desktop!.pickFolder(); if (f) void add(f); }}>Add a folder</Button> : <form className="row filters" onSubmit={(e) => { e.preventDefault(); void add(folder); }}><input aria-label="Folder path" placeholder="Full path to a folder" value={folder} onChange={(e) => setFolder(e.target.value)} /><Button type="submit">Add folder</Button></form>}
     <Switch label="Find models from other apps" help="Looks in the Hugging Face cache, LM Studio and Ollama. LocAI never changes their files." on={s.searchOtherApps} set={(searchOtherApps) => save({ searchOtherApps })} /></section>
   <ThisComputer />

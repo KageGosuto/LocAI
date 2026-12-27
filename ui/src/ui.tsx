@@ -45,7 +45,7 @@ export function Tabs({ value, set, items }: { value: string; set: (v: string) =>
   return <div className="tabs" role="tablist">{items.map(([k, l]) => <button key={k} role="tab" aria-selected={k === value} onClick={() => set(k)}>{l}</button>)}</div>;
 }
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><h3>{title}</h3>{children}</div>;
-export const Problem = ({ text }: { text?: string }) => (text ? <div className="problem" role="alert"><CircleAlert size={16} /><span>{text}</span></div> : null);
+export const Problem = ({ text }: { text?: ReactNode }) => (text ? <div className="problem" role="alert"><CircleAlert size={16} /><span>{text}</span></div> : null);
 export function Bar({ value, total }: { value: number; total: number }) {
   const pct = total ? Math.min(100, (value / total) * 100) : 0;
   return <div className="bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>;

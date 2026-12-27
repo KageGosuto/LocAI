@@ -12,6 +12,7 @@ import { dropBest, freePort, holdsBest, unpack } from "./engine.ts";
 import { createJob, getJob, killTree, listJobs, patchJob, track } from "./jobs.ts";
 import { licenses, type License } from "./licenses.ts";
 import type { Suits } from "./makers.ts";
+import { isMoving, needStore, notMoving, storeDir, storeMissing } from "./store.ts";
 import { forgetModels, magnitudeId, type MagnitudeModel } from "./models.ts";
 
 const RELEASES = process.env.LOCAI_MAGNITUDE_RELEASES || "https://api.github.com/repos/magnitudedev/magnitude/releases?per_page=30";
@@ -33,10 +34,12 @@ export function pickRelease(all: any[], host = hostName()) {
 }
 
 let installing = false;
+export const installingMagnitude = () => installing;
 /** On its own, LocAI goes on with what an earlier try left, so a first start that fails doesn't cost the download again. */
 export function installMagnitude(byItself = false) {
   if (installing) throw new AppError("Magnitude is already installing.");
   if (!hostName()) throw new AppError("Magnitude has no version for this kind of computer.");
+  notMoving(); needStore();
   if (holdsBest()) throw new AppError("A Magnitude model is loaded. Unload it first.");
   installing = true;
   const job = createJob("magnitude", "Install Magnitude", {}, { phase: "Finding the right version" });
@@ -86,7 +89,7 @@ export function bringMagnitude() {
   const go = async () => {
     next = undefined;
     if (magnitudeInfo()) return;
-    if (installing || (space()?.free ?? Infinity) < ROOM) return announce("magnitude");
+    if (installing || storeMissing() || isMoving() || (space()?.free ?? Infinity) < ROOM) return announce("magnitude");
     const id = installMagnitude(true).id;
     while (installing) await sleep(500);
     // It measures the computer now, so that the list is there when somebody looks. Unused, it closes again.
@@ -106,8 +109,9 @@ const running = () => { used = Date.now(); return service ? Promise.resolve(serv
 async function start(): Promise<Service> {
   const app = magnitudeInfo();
   if (!app) throw new AppError("Install Magnitude first. You'll find it on the Models page, under Best for this PC.");
+  notMoving(); needStore();
   // Magnitude makes the state folder itself, so that nobody else on the computer can open it. It refuses one it didn't make.
-  const data = dir("magnitude", "data"), state = path.join(dir("magnitude"), "state"), port = await freePort(), config = path.join(data, "config.json");
+  const data = storeDir("magnitude"), state = path.join(dir("magnitude"), "state"), port = await freePort(), config = path.join(data, "config.json");
   let c: any = {};
   try { c = JSON.parse(fs.readFileSync(config, "utf8")); } catch { /* The first start. */ }
   // LocAI lists the models of other apps itself, frees memory itself, and says when Magnitude is replaced.
@@ -225,7 +229,7 @@ const read = () => (reading ??= (async () => {
 })());
 /** Remembers what is installed, so that the models are listed while Magnitude itself isn't running. */
 function keep(models: any[]) {
-  const now: MagnitudeModel[] = models.map((m) => ({ m, b: readBest(m) })).filter(({ b }) => b.local).map(({ m, b }) => ({ ref: b.id, name: [b.name, b.variant].filter(Boolean).join(" "), size: b.size, context: b.context, max: m.servingState?.metadata?.maximumContextLength || b.context, arch: m.servingState?.metadata?.architecture || "", sees: b.sees, tools: b.tools, thinks: b.thinks, path: m.acquisitionState.installation.primaryPath || dir("magnitude", "data") }));
+  const now: MagnitudeModel[] = models.map((m) => ({ m, b: readBest(m) })).filter(({ b }) => b.local).map(({ m, b }) => ({ ref: b.id, name: [b.name, b.variant].filter(Boolean).join(" "), size: b.size, context: b.context, max: m.servingState?.metadata?.maximumContextLength || b.context, arch: m.servingState?.metadata?.architecture || "", sees: b.sees, tools: b.tools, thinks: b.thinks, path: m.acquisitionState.installation.primaryPath || storeDir("magnitude") }));
   if (JSON.stringify(now) !== JSON.stringify(kvGet("magnitudeModels", []))) { kvSet("magnitudeModels", now); forgetModels(); }
 }
 
@@ -273,11 +277,14 @@ export async function removeBest(ref: string) { await ask("rm", ref); await read
 
 /** Loads a model and answers with how long a chat it was given room for. */
 export async function loadBest(ref: string, wanted: () => boolean): Promise<number> {
+  notMoving();
   await running();
   await ask("load", ref);
   for (const until = Date.now() + 20 * 60000; Date.now() < until; await sleep(500)) {
     if (!wanted()) throw new AppError("Loading was stopped.");
-    const m = (await ask("list")).models.find((x: any) => x.modelId === ref), r = m?.acquisitionState?.residencyState;
+    const list = await ask("list"), m = list.models.find((x: any) => x.modelId === ref), r = m?.acquisitionState?.residencyState;
+    // Right after its start it doesn't know its own models yet.
+    if (!r && list.initializing) continue;
     if (!r) throw new AppError("This model isn't on this computer any more. Get it again on the Models page.");
     if (r._tag === "Ready") return r.allocation.contextWindowTokens;
     if (r._tag === "Failed") throw new AppError(r.failure._tag === "MemoryShortage" ? "There isn't enough free memory for this model. Close other programs, or choose a smaller model." : `The model couldn't be loaded. ${r.failure.message}`);

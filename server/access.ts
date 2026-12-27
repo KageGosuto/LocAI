@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { takeAllBack } from "./browser.ts";
+import { chosenStore } from "./store.ts";
 import { AppError, announce, dataDir, db, dir, home, isWin, saveSettings, settings, type Settings } from "./core.ts";
 
 export const levels = ["off", "read", "edit", "full"] as const;
@@ -131,8 +132,9 @@ export function allowedPath(input: unknown, change = false, itself = false): str
   const named = !path.isAbsolute(p) && list.find((r) => segments(p)[0] === path.basename(r.real).toLowerCase() && !fs.existsSync(path.resolve(base, p)));
   const target = real(named ? path.resolve(path.dirname(named.real), p) : path.resolve(base || home, p));
   const data = fs.realpathSync.native(dataDir), work = fs.realpathSync.native(workRoot());
-  if (under(target, data) && !under(target, work)) throw new AppError("LocAI's own files are off limits.");
-  if (change && itself && (under(data, target) || list.some((r) => under(r.real, target)))) throw new AppError("That folder is one the user chose, or contains it, so it can't be moved or deleted.");
+  const chosen = chosenStore(), store = chosen && fs.existsSync(chosen) ? fs.realpathSync.native(chosen) : "";
+  if ((under(target, data) && !under(target, work)) || (store && under(target, store))) throw new AppError("LocAI's own files are off limits.");
+  if (change && itself && (under(data, target) || (store && under(store, target)) || list.some((r) => under(r.real, target)))) throw new AppError("That folder is one the user chose, or contains it, so it can't be moved or deleted.");
   if (isSecret(target)) throw new AppError("That holds passwords or keys, so LocAI keeps it closed.");
   if (full) return target;
   const root = list.filter((r) => under(target, r.real)).sort((a, b) => b.real.length - a.real.length)[0];
@@ -156,7 +158,7 @@ export function checkAccess(b: Partial<Policy>, before = settings().accessFolder
       if (before.includes(f)) continue;
       if (!path.isAbsolute(f) || !fs.statSync(f, { throwIfNoEntry: false })?.isDirectory()) throw new AppError(`The folder "${f}" doesn't exist.`);
       const r = fs.realpathSync.native(f);
-      if (under(r, fs.realpathSync.native(dataDir))) throw new AppError("That folder belongs to LocAI. Choose another one.");
+      if ([dataDir, chosenStore()].some((d) => d && fs.existsSync(d) && under(r, fs.realpathSync.native(d)))) throw new AppError("That folder belongs to LocAI. Choose another one.");
       if (isSecret(r)) throw new AppError("That folder holds passwords or keys. Choose another one.");
     }
   }
