@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+- Turning the phone link off now also ends a connection that a phone was just setting up. Before, that phone could stay connected although the link was off.
+
 ## 0.9.4
 
 - **Your own messages show in full again.** In a chat, and on the Compare page, the bubble with your words was squashed to a thin strip with a scroll bar, because it picked up a style meant for the Godot page.
