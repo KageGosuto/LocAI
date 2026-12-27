@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { AppError, announce, db, home, kvGet, notFound, settings } from "./core.ts";
-import { type GgufInfo, quantFromName, readGguf } from "./gguf.ts";
+import { type GgufInfo, lacksFormat, quantFromName, readGguf } from "./gguf.ts";
 import { mlxInfo } from "./mlx.ts";
 import { chosenStore, inside, needStore, notMoving, partIn, storeDir } from "./store.ts";
 
@@ -25,6 +25,10 @@ export const modelsDir = () => storeDir("chat");
 const idOf = (p: string) => createHash("sha1").update(p).digest("hex").slice(0, 16);
 
 function cachedInfo(file: string, st: fs.Stats): GgufInfo {
+  const info = storedInfo(file, st);
+  return lacksFormat(info) ? { ...info, tools: true, thinking: true } : info;
+}
+function storedInfo(file: string, st: fs.Stats): GgufInfo {
   const stamp = `${st.size}:${st.mtimeMs}:3`;
   const row = db.prepare("SELECT stamp, info FROM gguf_cache WHERE path=?").get(file) as any;
   if (row?.stamp === stamp) return JSON.parse(row.info);

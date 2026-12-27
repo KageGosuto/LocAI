@@ -91,4 +91,11 @@ export const isHelper = (file: string) => {
   return /mmproj|imatrix|^(mtp|draft(er)?)[-_.]|(^|[-_.])(dflash\d?|dspark|eagle\d?|lilicorr)([-_.]|$)|[-_.](lora|adapter|draft(er)?)([-_.](f16|f32|bf16))?$/i.test(name) || parts.some((p) => /^(lora|loras|adapters?)$/i.test(p));
 };
 
-export const quantFromName = (name: string) => name.match(/(?:UD-)?(?:IQ\d_[A-Z0-9_]+|Q\d(?:_K(?:_[A-Z]+)?|_\d)|BF16|F16|F32|TQ\d_0)(?=[-.]|$)/i)?.[0].toUpperCase();
+/**
+ * Some gpt-oss files came without their chat format. The engine then takes one that this model never saw, and its thinking
+ * ends up in the answer. All gpt-oss models share one format, so LocAI brings it along (python/gpt-oss.jinja).
+ */
+export const lacksFormat = (i?: Pick<GgufInfo, "arch" | "template">) => i?.arch === "gpt-oss" && !i.template;
+
+/** The last one counts, because a name can also say what the model was made from, as in "bf16-Q4_K_M". */
+export const quantFromName = (name: string) => [...name.matchAll(/(?:UD-)?(?:IQ\d_[A-Z0-9_]+|Q\d(?:_K(?:_[A-Z]+)?|_\d)|BF16|F16|F32|TQ\d_0)(?=[-.]|$)/gi)].at(-1)?.[0].toUpperCase();

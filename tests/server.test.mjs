@@ -799,3 +799,13 @@ test("a 3D scene is made, changed, undone, saved and opened, by hand and by a mo
   await say("hello"); assert.ok(!offered().some((x) => x.startsWith("scene_"))); await say("make a 3D scene of a harbour"); assert.ok(offered().includes("scene_add") && !offered().includes("create_3d_model"));
   fs.rmSync(path.join(files, "yard.glb"), { force: true });
 });
+
+test("thinking that a model writes into its answer gets a place of its own", async () => {
+  const c = await api("POST", "/api/chats", { model: ref }), say = async (text) => (await follow((await api("POST", `/api/chats/${c.id}/send`, { text: `say\n${text}` })).run)).parts.map((p) => [p.type, p.text]);
+  assert.deepEqual(await say("<think>\nThe user greets.</think>\n\nHello."), [["reasoning", "The user greets."], ["text", "Hello."]]);
+  assert.deepEqual(await say("The user greets again.\n</think>\n\nHello again."), [["reasoning", "The user greets again."], ["text", "Hello again."]]);
+  assert.deepEqual(await say("Odd words.<|end|><|start|>assistant<|channel|>final<|message|>Hello, a third time."), [["reasoning", "Odd words."], ["text", "Hello, a third time."]]);
+  // The model doesn't get its thinking back with the next message.
+  await say("Bye."); const told = llm.seen().at(-1).messages.filter((m) => m.role === "assistant").map((m) => m.content);
+  assert.deepEqual(told, ["Hello.", "Hello again.", "Hello, a third time."]);
+});

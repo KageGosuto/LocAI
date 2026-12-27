@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import tls from "node:tls";
 import dgram from "node:dgram";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -138,6 +140,13 @@ test("pairing, chatting, the screen and removal", async (t) => {
     for (const [m, path] of [["POST", "take"], ["POST", "give"], ["POST", "watch"], ["GET", "live"]]) assert.equal((await p.request(m, `/api/programs/sketch/${path}`, m === "POST" ? "{}" : undefined)).status, 403, path);
     assert.deepEqual(shown, []); assert.equal(program.state.by, "model");
     stop(); await wait(() => looks.length === 2); assert.deepEqual(looks, [true, false], "no pictures are made once nobody looks");
+  });
+  await t.test("turning the link off also ends a connection that is still being set up", async () => {
+    const c = net.connect(port, "127.0.0.1"); await new Promise((r) => c.once("connect", r)); await new Promise((r) => setTimeout(r, 100));
+    await api("PUT", "phone", { on: false });
+    const got = await new Promise((r) => { const e = tls.connect({ socket: c, ...makeCert(), rejectUnauthorized: false }, () => { e.on("data", () => r("an answer")); e.write("GET /hello HTTP/1.1\r\nhost: a\r\n\r\n"); }); e.on("error", () => r("closed")); e.on("close", () => r("closed")); setTimeout(() => r("nothing"), 3000).unref(); });
+    c.destroy(); await api("PUT", "phone", { on: true });
+    assert.equal(got, "closed");
   });
   await t.test("removing a phone ends its open connections", async () => {
     let ended = false;

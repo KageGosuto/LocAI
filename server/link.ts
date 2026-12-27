@@ -9,6 +9,7 @@ import dgram from "node:dgram";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import os from "node:os";
+import type { Socket } from "node:net";
 import type { TLSSocket } from "node:tls";
 import { createGzip } from "node:zlib";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -181,6 +182,8 @@ function showScreen(ws: WebSocket, phone: Phone) {
   announce("phone");
 }
 
+/** Every connection to the link, from its first moment. */
+const doors = new Set<Socket>();
 async function start() {
   const mine = ++turn;
   problem = "";
@@ -191,7 +194,10 @@ async function start() {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   const s = https.createServer({ key, cert, requestCert: true, rejectUnauthorized: false, minVersion: "TLSv1.3", secureOptions: constants.SSL_OP_NO_TICKET, handshakeTimeout: 10_000 }, (req, res) => void handle(req, res).catch((e) => sendJson(res, e instanceof AppError ? e.status : 400, { error: errText(e) })));
   s.maxConnections = 100;
-  s.on("connection", (c) => { if (!isNear(c.remoteAddress)) c.destroy(); });
+  s.on("connection", (c) => {
+    if (!isNear(c.remoteAddress)) return void c.destroy();
+    doors.add(c); c.on("close", () => doors.delete(c));
+  });
   s.on("tlsClientError", () => {});
   s.on("secureConnection", (c) => {
     c.on("error", () => {});
@@ -225,6 +231,8 @@ function stop() {
   view?.close("The link was turned off on the computer.");
   for (const all of lines.values()) for (const c of all) c.destroy();
   server?.closeAllConnections(); server?.close();
+  // One that is still being set up isn't in those lists, and would be answered as if the link were on.
+  for (const c of doors) c.destroy();
   try { finder?.close(); } catch { /* Already closed. */ }
   server = finder = null;
   void closeFar();

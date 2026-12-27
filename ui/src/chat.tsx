@@ -1,6 +1,7 @@
+import { splitThinking } from "../../server/thinking";
 import { Aloud, Dictate, hear, isSound } from "./listen";
-import { Box, Cuboid, Brain, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Telescope, Trash2, UserPlus, Wrench, X } from "lucide-react";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Box, Cuboid, Check, ChevronLeft, ChevronRight, Copy, Download, FileText, FolderOpen, Globe, Paperclip, Pencil, Pin, Plus, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, Square, Telescope, Trash2, UserPlus, Wrench, X } from "lucide-react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SceneEditor } from "./scene";
 import { Solid } from "./solid";
 import { DeckMade } from "./study";
@@ -14,7 +15,7 @@ import { Canvas, type Piece } from "./canvas";
 import { Offers } from "./tools";
 import { SkillButton, useSkillPick } from "./skills";
 import { Markdown } from "./markdown";
-import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, toast, useAction, useApp } from "./ui";
+import { Button, Confirm, Field, Icon, ModelPicker, Num, Popover, Problem, Switch, Thinking, toast, useAction, useApp } from "./ui";
 
 export function ChatList() {
   const { arg, go } = useApp();
@@ -123,14 +124,14 @@ function Tool({ p, answer }: { p: any; answer: Answer }) {
 
 const Parts = memo(function Parts({ parts, live, answer }: { parts: any[]; live: boolean; answer: Answer }) {
   return <>{parts.map((p, i) => {
-    if (p.type === "text") return <Markdown key={i} text={p.text} />;
-    if (p.type === "reasoning") return <details key={i} className="think" open={live && i === parts.length - 1}><summary><Brain size={14} />{p.ms ? `Thought for ${Math.max(1, Math.round(p.ms / 1000))} s` : "Thinking"}</summary><div>{p.text}</div></details>;
+    if (p.type === "text") { const s = splitThinking(p.text); return <Fragment key={i}>{s.thinking && <Thinking text={s.thinking} />}<Markdown text={s.text} /></Fragment>; }
+    if (p.type === "reasoning") return <Thinking key={i} text={p.text} ms={p.ms} live={live && i === parts.length - 1} />;
     if (p.type === "tool") return <Tool key={p.id} p={p} answer={answer} />;
     return null;
   })}</>;
 });
 
-const plain = (m: any) => m.parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n\n");
+const plain = (m: any) => m.parts.filter((p: any) => p.type === "text").map((p: any) => (m.role === "user" ? p.text : splitThinking(p.text).text)).join("\n\n");
 const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]; live: boolean; last: boolean; on: any }) {
   const [edit, setEdit] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -144,6 +145,7 @@ const Msg = memo(function Msg({ m, sibs, live, last, on }: { m: any; sibs: any[]
       {edit === null ? plain(m) && <div className="said">{plain(m)}</div> : <form className="edit" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) { on.resend(m, edit); setEdit(null); } }}><textarea autoFocus aria-label="Edit message" rows={Math.min(12, edit.split("\n").length + 1)} value={edit} onChange={(e) => setEdit(e.target.value)} /><div className="row end"><Button onClick={() => setEdit(null)}>Cancel</Button><Button kind="main" type="submit">Send edited message</Button></div></form>}
     </> : <Parts parts={m.parts} live={live} answer={on.answer} />}
     {live && !m.parts.length && <div className="wait"><span className="spin" />{m.meta.wait || "Starting"}</div>}
+    {!live && m.role === "assistant" && !m.meta.error && !m.meta.stopped && m.parts.at(-1)?.type === "reasoning" && <p className="help">The model stopped after thinking and wrote no answer. {m.meta.finish === "length" ? "It reached the length limit, so raise Longest answer or Context length in this chat's settings, or ask again." : "Ask again, or try another model."}</p>}
     <Problem text={m.meta.error} />
     {src && <details className="sources"><summary>{src.items.length} passages from your documents</summary>{src.items.map((s: any, i: number) => <div key={i}><b>{s.name}</b><p>{s.text}</p></div>)}</details>}
     {!live && <div className="acts">
