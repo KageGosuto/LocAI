@@ -37,7 +37,7 @@ function Versions({ repo, close }: { repo: string; close: () => void }) {
   const get = (v: any, f: any) => act(async () => { await post("hub/download", { repo, key: v.key, ...(f?.fits ? { magnitude: true } : {}) }); close(); }, "Download started");
   return <Dialog title={repo} close={close}>
     <Problem text={error} />{!data && !error && <p className="wait"><span className="spin" />Reading the versions</p>}
-    {data && !data.versions.length && <p>This repository has no GGUF files.</p>}
+    {data && !data.versions.length && <p>This repository has no GGUF files that can chat.</p>}
     {data?.versions.length > 0 && <><p>Smaller versions use less memory and lose some quality.{data.projector ? " This model can see images." : ""}</p>
       {checking ? <p className="wait" role="status"><span className="spin" />Asking Magnitude how each version would run on this computer</p>
         : m?.offered && !m.installed ? <p className="help">{m.coming ? "Magnitude is still being set up. After that," : "With Magnitude, which you can set up under Best for this PC,"} larger versions may run here too, because it can read part of a model from your disk.</p>

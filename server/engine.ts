@@ -151,12 +151,16 @@ export const freePort = () => new Promise<number>((ok, bad) => {
 /** Splits extra arguments the way a shell would for simple quotes. */
 export const splitArgs = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 
-function explain(log: string[], code: number | null) {
+export function explain(log: string[], code: number | null) {
   const text = log.join("\n");
   if (/out of memory|failed to allocate|unable to allocate|ErrorOutOfDeviceMemory/i.test(text)) return "There isn't enough memory for this model. Choose a smaller version or a shorter context.";
   if (/unknown model architecture/i.test(text)) return "This engine version doesn't know this type of model yet. Update the engine in Settings.";
   if (/error: (invalid|unknown) argument/i.test(text)) return "One of the extra engine options isn't valid. Check them in Settings.";
-  return `The model stopped while loading${code === null ? "" : ` (code ${code})`}. ${log.filter((l) => /error|fail/i.test(l)).slice(-1)[0] || log.slice(-1)[0] || ""}`.trim();
+  const why = text.match(/error loading model(?: \w+)?: *(.+)/i)?.[1].trim();
+  if (why && /missing tensor|wrong number of tensors|tensor .* not found/i.test(why)) return `This file isn't a complete model that this engine can run. It may only go with another model, or need a newer engine (see Settings). The engine says: ${why}`;
+  // The last lines only repeat that loading failed, so the first one that says more is worth showing.
+  const lines = log.filter((l) => /error|fail/i.test(l)), telling = lines.find((l) => !/exiting due to|failed to load model/i.test(l));
+  return `The model stopped while loading${code === null ? "" : ` (code ${code})`}. ${why || telling || lines.at(-1) || log.slice(-1)[0] || ""}`.trim();
 }
 
 const queue = new Map<string, Promise<Loaded>>();

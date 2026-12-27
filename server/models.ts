@@ -25,7 +25,7 @@ export const modelsDir = () => storeDir("chat");
 const idOf = (p: string) => createHash("sha1").update(p).digest("hex").slice(0, 16);
 
 function cachedInfo(file: string, st: fs.Stats): GgufInfo {
-  const stamp = `${st.size}:${st.mtimeMs}:2`;
+  const stamp = `${st.size}:${st.mtimeMs}:3`;
   const row = db.prepare("SELECT stamp, info FROM gguf_cache WHERE path=?").get(file) as any;
   if (row?.stamp === stamp) return JSON.parse(row.info);
   const info = readGguf(file);
@@ -96,6 +96,7 @@ function scanFolder(root: string, source: string, owned: boolean, out: Map<strin
       let info: GgufInfo | undefined;
       try { info = cachedInfo(real, st); } catch (e) { problem = `This file can't be read. ${(e as Error).message}`; }
       if (info?.projector || /^mmproj/i.test(base)) { projectors.push(file); continue; }
+      if (info?.helper) problem = info.helper === "adapter" ? "This file is an adapter. It only changes another model and can't chat by itself." : "This file only speeds up another model. It can't chat by itself.";
       const quant = quantFromName(base) || info?.quant;
       const folder = only ? base.replace(/(-00001-of-\d{5})?\.gguf$/i, "").replace(new RegExp(`[-._]?${quant || "$^"}$`, "i"), "") : label(root, file, source);
       found.push({ id: idFor(file), name: `${folder}${quant ? ` ${quant}` : ""}`, path: file, size, format: "gguf", source, quant, info, owned, modified: st.mtimeMs, problem });

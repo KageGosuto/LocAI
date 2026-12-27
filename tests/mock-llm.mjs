@@ -21,11 +21,11 @@ export function mockEngine(folder) {
   const seen = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
   return { engine: { tag: "test", variant: "cpu", folder }, seen };
 }
-/** The smallest file that counts as a chat model: a header with three fields. */
-export function tinyGguf(template = "{% if tools %}<tool_call>{% endif %}", context = 4096) {
+/** The smallest file that counts as a chat model: a header with four fields. */
+export function tinyGguf(template = "{% if tools %}<tool_call>{% endif %}", context = 4096, arch = "llama", type = "model") {
   const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; }, u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
   const str = (s) => Buffer.concat([u64(Buffer.byteLength(s)), Buffer.from(s)]);
-  return Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(3), str("general.architecture"), u32(8), str("llama"), str("llama.context_length"), u32(4), u32(context), str("tokenizer.chat_template"), u32(8), str(template)]);
+  return Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0), u64(4), str("general.architecture"), u32(8), str(arch), str("general.type"), u32(8), str(type), str(`${arch}.context_length`), u32(4), u32(context), str("tokenizer.chat_template"), u32(8), str(template)]);
 }
 
 if (process.argv.includes("--port")) {

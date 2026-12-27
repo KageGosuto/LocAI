@@ -1,9 +1,9 @@
 // What the tests need from inside the server.
 export { startServer } from "./index.ts";
 export { parseCsv, detect, convert, parseRows } from "./datasets.ts";
-export { quantFromName } from "./gguf.ts";
+export { isHelper, quantFromName, readGguf } from "./gguf.ts";
 export { fetchFile, patience } from "./downloads.ts";
-export { engineReleases, pickAssets, splitArgs } from "./engine.ts";
+export { engineReleases, explain, pickAssets, splitArgs } from "./engine.ts";
 export { leaveOut, send, toWire, voices } from "./chat.ts";
 export { asText, CallReader, mendArgs, parseArgs, pickTool, realBreaks, showLast } from "./toolcalls.ts";
 export { allowedPath, policy, withPolicy } from "./access.ts";

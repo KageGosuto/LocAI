@@ -21,6 +21,7 @@ before(async () => {
   make(path.join(own, "a/odd"), { model_type: "brandnew", ...small });
   make(path.join(own, "a/whole"), { model_type: "llama", max_position_embeddings: 4096 });
   make(path.join(own, "a/gptq"), { model_type: "llama", quantization_config: { quant_method: "gptq", bits: 4 } });
+  fs.mkdirSync(path.join(root, "hub/demo/gguf/lora"), { recursive: true }); for (const f of ["big-Q4_K_M.gguf", "big-DSpark.gguf", "lora/big.gguf"]) fs.writeFileSync(path.join(root, "hub/demo/gguf", f), "x");
   hub = await mockHub(path.join(root, "hub"));
   t = await import("../dist-test/testing.mjs");
   s = await t.startServer({ dataDir: path.join(root, "data"), port: 0, token: "tok" });
@@ -61,7 +62,8 @@ test("with MLX, models of a known type can be used", async () => {
 });
 
 test("models from Hugging Face say what they need before the download", async () => {
-  assert.equal((await api("GET", "hub/models?kind=mlx")).length, 2);
+  assert.deepEqual((await api("GET", "hub/versions?repo=demo/gguf")).versions.map((v) => v.key), ["big-Q4_K_M.gguf"], "helper files are no versions");
+  assert.equal((await api("GET", "hub/models?kind=mlx")).filter((m) => m.id !== "demo/gguf").length, 2);
   const v = await api("GET", "hub/mlx?repo=demo/tiny-4bit"); assert.deepEqual([v.quant, v.size, v.why, v.fit], ["4-bit", 1000, "", "too-big"]);
   assert.match((await api("GET", "hub/mlx?repo=demo/odd-4bit")).why, /brandnew/);
   await api("POST", "hub/download", { repo: "demo/tiny-4bit", weights: true });

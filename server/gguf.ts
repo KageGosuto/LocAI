@@ -4,6 +4,8 @@ import fs from "node:fs";
 export interface GgufInfo {
   arch: string; name?: string; context?: number; layers?: number; experts?: number; quant?: string;
   template: boolean; tools: boolean; thinking: boolean; projector: boolean; embedding: boolean; params?: number;
+  /** Why this file can't chat by itself, when it only goes with another model. */
+  helper?: "adapter" | "draft";
 }
 
 const FILE_TYPES: Record<number, string> = {
@@ -73,10 +75,20 @@ export function readGguf(file: string): GgufInfo {
       arch, name: kv["general.name"], context: kv[`${arch}.context_length`], layers: kv[`${arch}.block_count`], experts: kv[`${arch}.expert_count`] || undefined,
       quant: FILE_TYPES[kv["general.file_type"]], template: !!template, tools: /tool_call|tools/.test(template), thinking: /enable_thinking|<think>|thinking/.test(template),
       projector: arch === "clip" || kv["general.type"] === "mmproj", embedding: kv[`${arch}.pooling_type`] !== undefined && !template, params: kv["general.parameter_count"],
+      helper: kv["general.type"] === "adapter" || kv["adapter.type"] !== undefined ? "adapter" : /^(dflash|eagle)/.test(arch) ? "draft" : undefined,
     };
   } finally {
     fs.closeSync(fd);
   }
 }
+
+/**
+ * Files that go with another model and can't chat by themselves: picture readers, drafts that speed it up, and adapters.
+ * "MTP" only counts at the start, because complete models carry it in their names too.
+ */
+export const isHelper = (file: string) => {
+  const parts = file.split(/[\\/]/), name = parts.pop()!.replace(/\.gguf$/i, "");
+  return /mmproj|imatrix|^(mtp|draft(er)?)[-_.]|(^|[-_.])(dflash\d?|dspark|eagle\d?|lilicorr)([-_.]|$)|[-_.](lora|adapter|draft(er)?)([-_.](f16|f32|bf16))?$/i.test(name) || parts.some((p) => /^(lora|loras|adapters?)$/i.test(p));
+};
 
 export const quantFromName = (name: string) => name.match(/(?:UD-)?(?:IQ\d_[A-Z0-9_]+|Q\d(?:_K(?:_[A-Z]+)?|_\d)|BF16|F16|F32|TQ\d_0)(?=[-.]|$)/i)?.[0].toUpperCase();

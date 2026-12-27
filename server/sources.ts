@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { AppError, saveSettings, settings } from "./core.ts";
 import { startDownload, type DownloadFile } from "./downloads.ts";
-import { quantFromName, readGguf } from "./gguf.ts";
+import { isHelper, quantFromName, readGguf } from "./gguf.ts";
 import { fit, hardware } from "./hardware.ts";
 import { forgetModels, localModels, modelsDir } from "./models.ts";
 
@@ -65,7 +65,7 @@ export async function githubFiles(input: string) {
   }))).filter((x) => x !== null));
   const groups = new Map<string, Found[]>();
   for (const f of found) {
-    if (/mmproj|imatrix/i.test(f.file.name)) continue;
+    if (isHelper(f.file.name)) continue;
     const key = `${f.from}/${f.file.name.replace(/-\d{5}-of-\d{5}\.gguf$/i, ".gguf")}`;
     groups.set(key, [...(groups.get(key) || []), f]);
   }
