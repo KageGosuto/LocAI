@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { db, kvSet, scheduleDue, startMove, startServer, startTraining, stopMove, stopTraining } from "../dist-test/testing.mjs";
+import { db, fromYaml, toYaml, kvSet, scheduleDue, startMove, startServer, startTraining, stopMove, stopTraining } from "../dist-test/testing.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-workers-")));
 const dataDir = path.join(root, "data"), other = path.join(root, "other");
@@ -39,6 +39,24 @@ async function finished(id) {
   }
   throw Error("Training did not finish");
 }
+
+test("training preserves presets and custom context lengths through YAML, jobs and the Python configuration", async () => {
+  for (const contextLength of [64, 2048, 4096, 8192, 16384, 32768, 65000, 65536, 131072]) {
+    const input = fromYaml(toYaml({ ...config, contextLength }));
+    assert.equal(input.contextLength, contextLength);
+    const job = await startTraining(input, async () => gpu, async (_, args, options) => {
+      assert.equal(JSON.parse(fs.readFileSync(args.at(-1), "utf8")).contextLength, contextLength);
+      options.onLine('@@{"type":"result","outcome":"done"}');
+    });
+    const result = await finished(job.id);
+    assert.equal(result.status, "done", result.error);
+    assert.equal(JSON.parse(db.prepare("SELECT config FROM jobs WHERE id=?").get(job.id).config).contextLength, contextLength);
+  }
+  for (const contextLength of [63, 2048.5, 131073]) {
+    assert.throws(() => fromYaml(`contextLength: ${contextLength}`), /Context length/);
+    await assert.rejects(startTraining({ ...config, contextLength }), /Context length/);
+  }
+});
 
 test("two simultaneous GPU checks admit one training run, and discard during preparation never starts Python", async () => {
   const { promise, resolve } = Promise.withResolvers();
