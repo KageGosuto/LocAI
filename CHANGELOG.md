@@ -1,5 +1,10 @@
 # Changes
 
+## Next
+
+- **Your own messages show in full again.** In a chat, and on the Compare page, the bubble with your words was squashed to a thin strip with a scroll bar, because it picked up a style meant for the Godot page.
+- When you add skills from a place that has several, the list to pick from has its full width again. It had picked up a style from the 3D page in the same way.
+
 ## 0.9.3
 
 - **The Hugging Face list counts Magnitude too.** When you open a model's versions, LocAI asks Magnitude how each one would run on your computer, and shows the speed to expect. Magnitude can read part of a large model from your disk, so many versions that said "Too large for this computer" can run after all. Only the ones that neither engine can run stay red.

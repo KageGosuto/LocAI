@@ -61,6 +61,19 @@ before(async () => {
 after(async () => { await live?.close(); if (root) fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); });
 const it = (name, f) => test(name, { skip, timeout: 120000 }, f);
 
+it("your own messages show in full, whatever their length", async () => {
+  const id = (await api("POST", "chats", { model: ref })).id;
+  for (const text of ["hello", Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join("\n")]) {
+    await api("POST", `chats/${id}/send`, { text });
+    await until(async () => !(await api("GET", `chats/${id}`)).run, "the answer");
+  }
+  await win.evaluate((id) => { location.hash = `/chat/${id}`; }, id);
+  const mine = win.locator(".msg.user .said");
+  await until(async () => await mine.count() === 2, "both messages");
+  if (process.env.SHOTS) for (const [i, n] of ["short", "long"].entries()) { await mine.nth(i).scrollIntoViewIfNeeded(); await win.screenshot({ path: path.join(process.env.SHOTS, `message-${n}.png`) }); }
+  for (const m of await mine.evaluateAll((all) => all.map((e) => ({ needs: e.scrollHeight, has: e.clientHeight })))) assert.ok(m.has >= 30 && m.needs <= m.has, `cut off: ${JSON.stringify(m)}`);
+});
+
 it("models get the browser only once it is turned on", async () => {
   const p = await use(call("browse_open", { url: "http://shop.test/" }), { set: { browserAccess: false } });
   assert.equal(p[0].status, "failed"); assert.equal((await state()).tabs.length, 0);

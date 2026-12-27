@@ -40,7 +40,7 @@ function Playing({ id }: { id: string }) {
   }, []);
   return <><div className="control quiet"><small className="grow">Sealed off from your files and the internet. Click the game to use your keys.</small><Button kind="quiet" onClick={() => setTurn(turn + 1)}><RotateCw size={14} />Build and play again</Button></div>
     {failed ? <div className="places"><Problem text={failed} /></div> : url ? <iframe className="stage play" ref={frame} key={url} title="Game" src={url} sandbox="allow-scripts allow-pointer-lock" allow="autoplay; fullscreen" onLoad={() => frame.current?.focus()} /> : <div className="places"><Empty title="Building the game"><p>This takes a few seconds.</p></Empty></div>}
-    {said.length > 0 && <details className="said" open={said.some((s) => s.bad)}><summary>{said.some((s) => s.bad) ? "The game reported errors" : "What the game printed"}</summary><pre>{said.map((s) => s.text).join("\n")}</pre></details>}</>;
+    {said.length > 0 && <details className="printed" open={said.some((s) => s.bad)}><summary>{said.some((s) => s.bad) ? "The game reported errors" : "What the game printed"}</summary><pre>{said.map((s) => s.text).join("\n")}</pre></details>}</>;
 }
 
 function Game({ g, data }: { g: any; data: any }) {
