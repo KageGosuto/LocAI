@@ -1,5 +1,15 @@
 # Changes
 
+## 0.9.6
+
+- **Choose a training context up to 64K in one click.** Under Fine-tuning → Train → Schedule, choose 2K, 4K, 8K, 16K, 32K or 64K (65,536 tokens), or type an exact token count. The default is still 2K. LocAI warns when you go beyond the model's reported limit and shows the chosen length on the run page. Longer examples need more memory.
+- **Select several files at once.** Chat and Documents now keep every file you select together. Previously only the first file could come through.
+- **Model moves are safer.** LocAI checks for conflicting files, keeps track of what it copied and updates training and download paths before removing the originals. Moving a Magnitude store needs an empty destination.
+- **Check how your keys are saved.** LocAI verifies that the system key store works before saving new keys. When it is unavailable, new keys and new phone identities last only for the session. Settings shows when older keys still need to be migrated.
+- Scheduled agent tasks recover more reliably after a restart. LocAI also checks for active jobs before moves, training and updates, handles cancelled training runs more reliably and limits memory used by job logs.
+- Chat better preserves literal examples of reasoning markers, and Compare updates the final answer after streaming.
+- Android updates check resumed downloads and stop retrying when a download makes no progress.
+
 ## 0.9.5
 
 - **Thinking has its own box.** What a model thinks before it answers now sits in a small closed box, and the answer comes below it. The box says how long the model thought, and a click opens it. It stays closed while the model is thinking, too. This is the same on the Compare page and in the Android app.
