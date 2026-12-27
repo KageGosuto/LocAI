@@ -9,6 +9,7 @@ import { findModel } from "./models.ts";
 import { mlxInfo } from "./mlx.ts";
 import { modelSees, parseRef, refName, stream, type Sampling, type StreamResult, type ToolCall } from "./llm.ts";
 import { research } from "./research.ts";
+import { splitThinking } from "./thinking.ts";
 import { mendArgs, parseArgs, pickTool } from "./toolcalls.ts";
 import { startsFromFile } from "./maketools.ts";
 import { copiesFiles } from "./sandbox.ts";
@@ -158,7 +159,7 @@ export function toWire(msgs: Message[], vision: boolean, squeeze = 0, code = fal
     };
     for (const p of m.parts) {
       if (p.type === "tool") calls.push(p);
-      else if (p.type === "text" || p.type === "reasoning") { if (calls.length) flush(); if (p.type === "text") text += p.text; }
+      else if (p.type === "text" || p.type === "reasoning") { if (calls.length) flush(); if (p.type === "text") text += splitThinking(p.text).text; }
     }
     flush();
   }
@@ -438,7 +439,17 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       part.text += text;
       emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
     };
-    const settle = () => { if (part?.type === "reasoning") { part.ms = Date.now() - began; emit(run, { type: "part", index: answer.parts.indexOf(part), part: { ...part } }); } part = null; };
+    const settle = () => {
+      const show = (p: any) => emit(run, { type: "part", index: answer.parts.indexOf(p), part: { ...p } });
+      if (part?.type === "reasoning") { part.ms = Date.now() - began; show(part); }
+      // Thinking without a mark at its start only shows itself when it ends, so it is taken out of the answer here.
+      const s = part?.type === "text" && answer.parts.at(-1) === part ? splitThinking(part.text) : null;
+      if (s?.thinking) {
+        Object.assign(part, { type: "reasoning", text: s.thinking }); show(part);
+        if (s.text) { const p: Part = { type: "text", text: s.text }; answer.parts.push(p); show(p); }
+      }
+      part = null;
+    };
     const call = (c: ToolCall, specs: ToolSpec[]) => oneCall(run, answer, specs, c, o, sawFiles() || sawPages(), sawOthers([...history, answer]), () => whatIsKnown([...history, answer], sawFiles(), host?.sites()), model, { picture: () => [...history].reverse().flatMap((m) => (m.role === "user" ? m.parts : [])).find((p) => p.type === "image")?.url, given: () => attached(history) }, host);
     if (host?.hermes) {
       const r = await runHermes({

@@ -1,6 +1,6 @@
 # Libraries inside LocAI
 
-LocAI is built on the open-source libraries below. Electron and Chromium carry their own notices next to LocAI's program file. Pyodide (MPL-2.0, source at https://github.com/pyodide/pyodide) includes Python 3.14 (Python Software Foundation License).
+LocAI is built on the open-source libraries below. Electron and Chromium carry their own notices next to LocAI's program file. Pyodide (MPL-2.0, source at https://github.com/pyodide/pyodide) includes Python 3.14 (Python Software Foundation License). For gpt-oss models whose file has no chat format, LocAI comes with the one by OpenAI (python/gpt-oss.jinja, Apache-2.0, https://huggingface.co/openai/gpt-oss-20b), as it is in llama.cpp.
 
 Beside LocAI, in resources/blender, is the official Blender 5.3.1, unchanged. It is a separate program with its own files, by the Blender Foundation and its contributors, under the GNU General Public License version 3 or later. Its licenses are in resources/blender/license, and on a Mac in Contents/Resources/text inside Blender.app. The exact source code of this version is at https://download.blender.org/source/blender-5.3.1.tar.xz, and further copies are at https://download.blender.org/source/. The small script in resources/blender-link that lets LocAI work in Blender is under the GNU General Public License version 3 or later too, and its source is that file. Everything else of LocAI stays under its own license.
 

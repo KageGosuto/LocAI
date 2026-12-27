@@ -21,7 +21,7 @@ test("rows become messages, and unusable rows are dropped", () => {
   assert.equal(t.convert({ q: "x", a: "" }, { kind: "columns", user: "q", assistant: "a" }), null);
 });
 test("quantization names are read from file names", () => {
-  for (const [f, q] of [["Qwen3-8B-UD-Q4_K_XL.gguf", "UD-Q4_K_XL"], ["m-Q8_0.gguf", "Q8_0"], ["a.IQ2_XXS.gguf", "IQ2_XXS"], ["a-BF16.gguf", "BF16"], ["a-Q4_K_M-00001-of-00003.gguf", "Q4_K_M"], ["plain.gguf", undefined]]) assert.equal(t.quantFromName(f), q, f);
+  for (const [f, q] of [["Qwen3-8B-UD-Q4_K_XL.gguf", "UD-Q4_K_XL"], ["m-Q8_0.gguf", "Q8_0"], ["a.IQ2_XXS.gguf", "IQ2_XXS"], ["a-BF16.gguf", "BF16"], ["a-Q4_K_M-00001-of-00003.gguf", "Q4_K_M"], ["gpt-oss-20b-uncensored-bf16-q4_k_m.gguf", "Q4_K_M"], ["plain.gguf", undefined]]) assert.equal(t.quantFromName(f), q, f);
 });
 test("files that only go with another model are told apart", () => {
   for (const f of ["DeepSeek-V4.1-Flash-1214-DSpark.gguf", "lora/DeepSeek-V4.1-Flash-1214-Uncensored-LoRA.gguf", "mmproj-x-BF16.gguf", "LFM2.5-2.6B-DSpark-Q8_0.gguf", "mtp-Qwen4.gguf", "dflash2-x.gguf", "x-LiLiCorr.gguf", "x-draft-F16.gguf", "adapters/x.gguf"]) assert.ok(t.isHelper(f), f);
@@ -220,4 +220,24 @@ test("long work keeps the task, the latest message and whole steps when old ones
 test("a list is read from any kind of answer", () => {
   for (const x of ['{"queries":["a b","c"]}', '```json\n{"queries": ["a b", "c"]}\n```', '1. "a b"\n2. **c**', "Sure:\n- a b\n- c"]) assert.deepEqual(t.readList(x, "queries"), ["a b", "c"], x);
   assert.deepEqual(t.readList("I can't", "queries"), []);
+});
+
+test("thinking is kept apart from the answer", () => {
+  const read = (text, size) => { let thinking = "", said = ""; const r = new t.ThinkReader((s) => { thinking += s; }, (s) => { said += s; }); for (let i = 0; i < text.length; i += size) r.push(text.slice(i, i + size)); r.end(); return [thinking, said]; };
+  for (const size of [1, 3, 7, 1000]) {
+    assert.deepEqual(read("<think>\nHm, a < b.</think>\n\nHello.", size), ["Hm, a < b.", "Hello."]);
+    assert.deepEqual(read("<think>\n\n</think>\n\nHello.", size), ["", "Hello."]);
+    assert.deepEqual(read("[THINK]Hm[/THINK]Hello.", size), ["Hm", "Hello."]);
+    assert.deepEqual(read("<|channel|>analysis<|message|>Hm.<|end|><|start|>assistant<|channel|>final<|message|>Hello.", size), ["Hm.", "Hello."]);
+    assert.deepEqual(read("<think>Never done", size), ["Never done", ""]);
+    // Only the start counts, and nothing is lost when there is no thinking.
+    for (const x of ["  Hello.", "Write <think> and </think> around it.", "<b>Bold</b>", "<thi", "", "[T"]) assert.deepEqual(read(x, size), ["", x]);
+  }
+  assert.deepEqual(t.splitThinking("Hm.\nSo greet.\n</think>\n\nHello."), { thinking: "Hm.\nSo greet.", text: "Hello." });
+  assert.deepEqual(t.splitThinking("what can i ask<|im_end|>\n```\"\n\nThat should suffice.<|end|><|start|>assistant<|channel|>final<|message|>Hello!"), { thinking: "what can i ask<|im_end|>\n```\"\n\nThat should suffice.", text: "Hello!" });
+  for (const x of ["Put it between `<think>` and\n</think>\nas shown.", "Like this:\n```\nHm\n</think>\n```\nDone.", "The mark `</think>` ends it.", "Just text."]) assert.deepEqual(t.splitThinking(x), { thinking: "", text: x });
+});
+test("a gpt-oss file without a chat format is found", () => {
+  assert.ok(t.lacksFormat({ arch: "gpt-oss", template: false }));
+  assert.ok(!t.lacksFormat({ arch: "gpt-oss", template: true }) && !t.lacksFormat({ arch: "llama", template: false }) && !t.lacksFormat(undefined));
 });

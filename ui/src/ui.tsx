@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleAlert, X } from "lucide-react";
+import { Brain, Check, ChevronDown, CircleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { get, useData } from "./api";
 
@@ -122,4 +122,10 @@ export function JobLog({ id }: { id: string }) {
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => { const p = ref.current; if (p) p.scrollTop = p.scrollHeight; }, [lines]);
   return <details className="log"><summary>Show the log</summary><pre ref={ref}>{lines.join("\n") || "Nothing yet."}</pre></details>;
+}
+
+const took = (ms: number) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`; };
+/** What a model thought before it answered. It stays closed until somebody opens it. */
+export function Thinking({ text, ms, live }: { text: string; ms?: number; live?: boolean }) {
+  return <details className="think"><summary>{live ? <span className="spin" /> : <Brain size={14} />}{live ? "Thinking" : ms ? `Thought for ${took(ms)}` : "Thoughts"}<ChevronDown size={14} /></summary><div>{text}</div></details>;
 }

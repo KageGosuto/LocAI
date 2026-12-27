@@ -11,6 +11,7 @@ import { createJob, getJob, killTree, patchJob, runLines, track } from "./jobs.t
 import { loadBest, magnitudeBase, unloadBest } from "./magnitude.ts";
 import { mlxEnv, mlxPython } from "./mlx.ts";
 import { findModel, type LocalModel } from "./models.ts";
+import { lacksFormat } from "./gguf.ts";
 import { workerFile } from "./python.ts";
 
 const RELEASES = process.env.LOCAI_ENGINE_RELEASES || "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15";
@@ -230,6 +231,7 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
   if (m.info?.embedding) args.push("--embeddings");
   if (s.cacheType !== "f16") args.push("-ctk", s.cacheType, "-ctv", s.cacheType);
   if (s.threads > 0) args.push("-t", String(s.threads));
+  if (lacksFormat(m.info)) args.push("--chat-template-file", workerFile("gpt-oss.jinja"));
   args.push(...splitArgs(s.extraArgs));
   const folder = path.dirname(server);
   // The key goes through the environment so that it doesn't show in the process list.

@@ -1,5 +1,13 @@
 # Changes
 
+## 0.9.5
+
+- **Thinking has its own box.** What a model thinks before it answers now sits in a small closed box, and the answer comes below it. The box says how long the model thought, and a click opens it. It stays closed while the model is thinking, too. This is the same on the Compare page and in the Android app.
+- **Thinking no longer ends up in the answer.** Some models write it there between marks of their own, such as `<think>`. LocAI now takes it out, also in chats you already have, and doesn't copy it or read it aloud with the answer.
+- **gpt-oss models without a chat format work.** Some files of gpt-oss came without the format that the model talks in, so it was asked in the wrong one and answered with a mix of odd text and thinking. LocAI brings the right format for them.
+- When a model stops after thinking and writes no answer, the chat says so.
+- A model whose name holds two sizes, such as "bf16-Q4_K_M", shows the right one.
+
 ## 0.9.4
 
 - **Your own messages show in full again.** In a chat, and on the Compare page, the bubble with your words was squashed to a thin strip with a scroll bar, because it picked up a style meant for the Godot page.

@@ -2,6 +2,7 @@
 import { AppError, errText, newId } from "./core.ts";
 import { loadModel, withModel, type Loaded, type LoadOptions } from "./engine.ts";
 import { findModel } from "./models.ts";
+import { splitThinking, ThinkReader } from "./thinking.ts";
 import { asText, CallReader, type ToolCall } from "./toolcalls.ts";
 
 export interface Sampling { temperature?: number; top_p?: number; top_k?: number; min_p?: number; repeat_penalty?: number; max_tokens?: number; seed?: number }
@@ -72,6 +73,8 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
   const say = (text: string) => { out.text += text; onDelta({ text }); };
   // Models with a tool format sometimes write a call as text too, so every answer is checked.
   const reader = tools.length ? new CallReader(tools, say, plain) : null;
+  const think = (reasoning: string) => { out.reasoning += reasoning; onDelta({ reasoning }); };
+  const sorter = new ThinkReader(think, (s) => { if (reader) reader.push(s); else say(s); });
   const line = (l: string) => {
     if (!l.startsWith("data:")) return;
     const d = l.slice(5).trim();
@@ -84,10 +87,10 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
     if (!c) return;
     if (c.finish_reason) out.finish = c.finish_reason;
     const delta = c.delta || {};
-    const think = delta.reasoning_content ?? delta.reasoning;
-    if ((delta.content || think) && !first) first = Date.now();
-    if (typeof think === "string" && think) { out.reasoning += think; onDelta({ reasoning: think }); }
-    if (delta.content) { if (reader) reader.push(delta.content); else say(delta.content); }
+    const thought = delta.reasoning_content ?? delta.reasoning;
+    if ((delta.content || thought) && !first) first = Date.now();
+    if (typeof thought === "string" && thought) think(thought);
+    if (delta.content) sorter.push(delta.content);
     for (const t of delta.tool_calls || []) {
       const n = t.index ?? 0;
       const call = (out.calls[n] ??= { id: t.id || newId("call_"), name: "", args: "" });
@@ -106,7 +109,9 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
   if (rest) line(rest);
   // When MLX crashes in the middle, the answer just ends.
   if (l.mlx && !out.finish && !(plain && reader?.calls.length)) throw new AppError("The model stopped unexpectedly. Send the message again to reload it.", 502);
+  sorter.end();
   reader?.end();
+  if (!out.reasoning) { const s = splitThinking(out.text); if (s.thinking) { out.reasoning = s.thinking; out.text = s.text; } }
   if (reader?.calls.length && !out.calls.length) out.calls = reader.calls;
   out.calls = out.calls.filter((c) => c?.name);
   if (!out.speed && out.output && first) out.speed = out.output / Math.max(0.05, (Date.now() - (first || t0)) / 1000);

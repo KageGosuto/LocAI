@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const VERSION = "0.9.4";
+export const VERSION = "0.9.5";
 
 export class AppError extends Error {
   status: number;
