@@ -8,7 +8,7 @@ import { asText, CallReader, type ToolCall } from "./toolcalls.ts";
 export interface Sampling { temperature?: number; top_p?: number; top_k?: number; min_p?: number; repeat_penalty?: number; max_tokens?: number; seed?: number }
 export interface StreamInput { model: string; messages: any[]; tools?: any[]; sampling?: Sampling; thinking?: boolean; load?: LoadOptions; schema?: any; signal: AbortSignal }
 export type { ToolCall };
-export interface StreamResult { text: string; reasoning: string; calls: ToolCall[]; finish: string; input?: number; output?: number; speed?: number }
+export interface StreamResult { text: string; reasoning: string; recovered?: boolean; calls: ToolCall[]; finish: string; input?: number; output?: number; speed?: number }
 export type OnDelta = (d: { text?: string; reasoning?: string }) => void;
 
 /** Model references look like "local:<id>". */
@@ -74,7 +74,8 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
   // Models with a tool format sometimes write a call as text too, so every answer is checked.
   const reader = tools.length ? new CallReader(tools, say, plain) : null;
   const think = (reasoning: string) => { out.reasoning += reasoning; onDelta({ reasoning }); };
-  const sorter = new ThinkReader(think, (s) => { if (reader) reader.push(s); else say(s); });
+  const implicit = i.thinking ?? l.thinking;
+  const sorter = new ThinkReader(think, (s) => { if (reader) reader.push(s); else say(s); }, implicit);
   const line = (l: string) => {
     if (!l.startsWith("data:")) return;
     const d = l.slice(5).trim();
@@ -111,7 +112,7 @@ async function request(l: Loaded, i: StreamInput, onDelta: OnDelta, plain: boole
   if (l.mlx && !out.finish && !(plain && reader?.calls.length)) throw new AppError("The model stopped unexpectedly. Send the message again to reload it.", 502);
   sorter.end();
   reader?.end();
-  if (!out.reasoning) { const s = splitThinking(out.text); if (s.thinking) { out.reasoning = s.thinking; out.text = s.text; } }
+  if (!out.reasoning) { const s = splitThinking(out.text, implicit); if (s.thinking) { out.recovered = true; out.reasoning = s.thinking; out.text = s.text; } }
   if (reader?.calls.length && !out.calls.length) out.calls = reader.calls;
   out.calls = out.calls.filter((c) => c?.name);
   if (!out.speed && out.output && first) out.speed = out.output / Math.max(0.05, (Date.now() - (first || t0)) / 1000);

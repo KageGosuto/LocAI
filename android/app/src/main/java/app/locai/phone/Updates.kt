@@ -12,7 +12,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -91,32 +90,8 @@ class Updates(private val context: Context, private val site: String, private va
         } catch (e: Exception) { failed(if (e is IOException && e.message?.endsWith(".") == true) e.message!! else "The update couldn't be downloaded. Check the internet connection and try again.") }
     }
 
-    /** A broken connection continues where it stopped. */
     private fun fetch(p: Pack) {
-        if (file.length() > p.size) file.delete()
-        var tries = 0; var told = 0L
-        while (file.length() < p.size) {
-            val have = file.length()
-            try {
-                http.newCall(Request.Builder().url("$site/download/v${p.version}/${p.name}").apply { if (have > 0) header("Range", "bytes=$have-") }.build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("The download page answered with error ${r.code}.")
-                    var at = if (r.code == 206) have else 0L
-                    FileOutputStream(file, r.code == 206).use { out ->
-                        val from = r.body!!.byteStream(); val some = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = from.read(some); if (n < 0) break
-                            out.write(some, 0, n); at += n
-                            if (at > p.size) throw IOException("The update isn't the file that was expected.")
-                            if (at - told > 500_000 || at < told) { told = at; tell("downloading", "received" to at) }
-                        }
-                    }
-                }
-            } catch (e: IOException) {
-                tries = if (file.length() > have) 1 else tries + 1
-                if (tries >= 5) throw e
-                Thread.sleep(1000L * tries)
-            }
-        }
+        downloadUpdate(http, "$site/download/v${p.version}/${p.name}", file, p.size) { tell("downloading", "received" to it) }
         val sum = MessageDigest.getInstance("SHA-256"); file.inputStream().use { i -> val some = ByteArray(1 shl 20); while (true) { val n = i.read(some); if (n < 0) break; sum.update(some, 0, n) } }
         if (sum.digest().joinToString("") { "%02x".format(it) } != p.sha256) { file.delete(); throw IOException("The update was damaged on the way. Try again.") }
     }

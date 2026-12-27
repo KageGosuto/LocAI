@@ -201,12 +201,18 @@ let notify: (n: Notice) => void = () => {};
 const tell = (a: Agent | null, title: string, text: string) => { if (a?.config.notify) notify({ title, text: text.replace(/\s+/g, " ").slice(0, 180), agent: a.id }); };
 const setWork = (id: number, status: Work["status"], report: string | null) => { db.prepare("UPDATE agent_runs SET status=?, report=?, finished=? WHERE id=?").run(status, report, Date.now(), id); changed(); void deliver(); };
 
-function addWork(a: Agent, w: { task?: Task; title: string; prompt: string; persist: boolean }, by: Partial<Pick<Work, "parent" | "root" | "origin" | "chain" | "said">> = {}, status: "queued" | "missed" = "queued", report: string | null = null) {
-  const r = db.prepare("INSERT INTO agent_runs(agent,task,title,prompt,persist,status,report,created,finished,parent,root,origin,chain,said) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(a.id, w.task?.id ?? null, w.title, w.prompt, Number(w.persist), status, report, Date.now(), status === "missed" ? Date.now() : null, by.parent ?? null, by.root ?? null, by.origin ?? null, JSON.stringify(by.chain || []), by.said ?? null);
+type Assignment = { task?: Task; title: string; prompt: string; persist: boolean };
+type Sender = Partial<Pick<Work, "parent" | "root" | "origin" | "chain" | "said">>;
+function recordWork(agent: string, w: Assignment, by: Sender, missed: string | null = null) {
+  const r = db.prepare("INSERT INTO agent_runs(agent,task,title,prompt,persist,status,report,created,finished,parent,root,origin,chain,said) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(agent, w.task?.id ?? null, w.title, w.prompt, Number(w.persist), missed ? "missed" : "queued", missed, Date.now(), missed ? Date.now() : null, by.parent ?? null, by.root ?? null, by.origin ?? null, JSON.stringify(by.chain || []), by.said ?? null);
+  return { id: Number(r.lastInsertRowid) };
+}
+function addWork(a: Agent, w: Assignment, by: Sender = {}) {
+  const run = recordWork(a.id, w, by);
   prune(a.id);
   changed();
   pump();
-  return { id: Number(r.lastInsertRowid) };
+  return run;
 }
 function prune(agent: string) {
   const old = db.prepare("SELECT id,chat FROM agent_runs WHERE agent=? AND finished IS NOT NULL AND (told=1 OR (parent IS NULL AND origin IS NULL)) ORDER BY id DESC LIMIT -1 OFFSET 100").all(agent) as { id: number; chat: string | null }[];
@@ -386,20 +392,37 @@ export function setBackground(b: { start?: boolean; awake?: boolean }) {
   changed(); pump();
   return background();
 }
+/** Advance each schedule together with its run. Only publish or start work after commit. */
+export function scheduleDue(now: number) {
+  const due = "FROM agent_tasks t JOIN agents a ON a.id=t.agent WHERE t.active=1 AND a.paused=0 AND t.next<=?";
+  const agents = new Set<string>();
+  if (!db.prepare(`SELECT 1 ${due} LIMIT 1`).get(now)) return agents;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const t of (db.prepare(`SELECT t.* ${due}`).all(now) as any[]).map(asTask)) {
+      const next = nextTime(t.schedule, now);
+      db.prepare("UPDATE agent_tasks SET next=?, active=? WHERE id=?").run(next, Number(next !== null), t.id);
+      agents.add(t.agent);
+      // A task that is still going isn't started a second time.
+      if (db.prepare("SELECT 1 FROM agent_runs WHERE task=? AND status IN ('queued','running')").get(t.id)) continue;
+      const missed = now - t.next! > 120000 && !t.late;
+      recordWork(t.agent, { task: t, title: t.title, prompt: t.prompt, persist: t.persist }, {}, missed ? `LocAI wasn't running at ${new Date(t.next!).toLocaleString("en")}.` : null);
+    }
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; }
+  return agents;
+}
 function tick() {
   if (closing) return;
   pump();
   if (allPaused()) return;
   void deliver();
-  const now = Date.now();
-  for (const t of (db.prepare("SELECT t.* FROM agent_tasks t JOIN agents a ON a.id=t.agent WHERE t.active=1 AND a.paused=0 AND t.next<=?").all(now) as any[]).map(asTask)) {
-    const missed = now - t.next! > 120000 && !t.late;
-    const next = nextTime(t.schedule, now);
-    db.prepare("UPDATE agent_tasks SET next=?, active=? WHERE id=?").run(next, Number(next !== null), t.id);
-    // A task that is still going isn't started a second time.
-    if (db.prepare("SELECT 1 FROM agent_runs WHERE task=? AND status IN ('queued','running')").get(t.id)) continue;
-    addWork(getAgent(t.agent), { task: t, title: t.title, prompt: t.prompt, persist: t.persist }, {}, missed ? "missed" : "queued", missed ? `LocAI wasn't running at ${new Date(t.next!).toLocaleString("en")}.` : null);
-  }
+  let agents: Set<string>;
+  try { agents = scheduleDue(Date.now()); } catch (e) { console.error(errText(e)); return; }
+  if (!agents.size) return;
+  for (const agent of agents) prune(agent);
+  changed();
+  pump();
 }
 let phones = "";
 const onPhone = (e: { topic: string }) => { const now = `${expected()} ${wakeful()}`; if (e.topic === "phone" && now !== phones) { phones = now; keepUp(); } };

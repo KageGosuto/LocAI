@@ -102,10 +102,13 @@ bus.setMaxListeners(200);
 /** Tells every open window that something changed, so it can refetch. */
 export const announce = (topic: string, data: unknown = null) => bus.emit("event", { topic, data });
 
-let cipher: Cipher = {
-  encrypt: (t) => "plain:" + Buffer.from(t).toString("base64"),
-  decrypt: (t) => Buffer.from(t.replace(/^plain:/, ""), "base64").toString(),
-};
+// Headless and desktops without a system key store keep new credentials in memory.
+let cipher: Cipher | undefined;
+const sessionSecrets = new Map<string, string>();
+export function closeSecrets() {
+  sessionSecrets.clear();
+  cipher = undefined;
+}
 
 export const dir = (...parts: string[]) => {
   const p = path.join(dataDir, ...parts);
@@ -116,7 +119,8 @@ export const dir = (...parts: string[]) => {
 export function openCore(folder: string, c?: Cipher) {
   dataDir = folder;
   fs.mkdirSync(folder, { recursive: true });
-  if (c) cipher = c;
+  closeSecrets();
+  cipher = c;
   // A backup or another program may hold the file for a moment.
   db = new DatabaseSync(path.join(folder, "locai.db"), { timeout: 5000 });
   db.exec(`
@@ -176,6 +180,7 @@ export function openCore(folder: string, c?: Cipher) {
     UPDATE chats SET model=NULL WHERE model LIKE 'provider:%';
     UPDATE jobs SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('running','queued','stopping');
   `);
+  if (c) migrateSecrets(c);
   if (!(db.prepare("PRAGMA table_info(agents)").all() as any[]).some((c) => c.name === "sites")) db.exec("ALTER TABLE agents ADD COLUMN sites TEXT NOT NULL DEFAULT '[]'");
   if (!(db.prepare("PRAGMA table_info(chats)").all() as any[]).some((c) => c.name === "project")) db.exec("ALTER TABLE chats ADD COLUMN project TEXT");
   if (!(db.prepare("PRAGMA table_info(chats)").all() as any[]).some((c) => c.name === "scene")) db.exec("ALTER TABLE chats ADD COLUMN scene TEXT");
@@ -208,13 +213,45 @@ export function saveSettings(patch: Partial<Settings>) {
   return settings();
 }
 
-export const secretSet = (key: string, value: string) =>
-  value
-    ? void db.prepare("INSERT INTO secrets VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, cipher.encrypt(value))
-    : void db.prepare("DELETE FROM secrets WHERE key=?").run(key);
+export const secretStorage = () => ({
+  persistent: !!cipher,
+  legacy: !!db.prepare("SELECT 1 FROM secrets WHERE value GLOB 'plain:*' LIMIT 1").get(),
+});
+export const hasStoredSecret = (key: string) => !!db.prepare("SELECT 1 FROM secrets WHERE key=?").get(key);
+
+function protect(c: Cipher, value: string) {
+  try {
+    const out = c.encrypt(value);
+    if (out && out !== value && !out.startsWith("plain:") && c.decrypt(out) === value) return out;
+  } catch { /* Don't put a provider error containing a credential into a response. */ }
+  throw new AppError("LocAI couldn't protect this key. Check your system key store and try again.");
+}
+
+/** Old profiles could contain Base64 instead of encrypted data. Only replace a row after
+ * verifying the new value. Leave unreadable rows untouched so migration can be retried. */
+function migrateSecrets(c: Cipher) {
+  const rows = db.prepare("SELECT key,value FROM secrets WHERE value GLOB 'plain:*'").all() as { key: string; value: string }[];
+  const replace = db.prepare("UPDATE secrets SET value=? WHERE key=? AND value=?");
+  for (const row of rows) {
+    const encoded = row.value.slice(6), text = Buffer.from(encoded, "base64").toString();
+    if (!text || Buffer.from(text).toString("base64") !== encoded) continue;
+    let encrypted: string;
+    try { encrypted = protect(c, text); } catch { continue; }
+    replace.run(encrypted, row.key, row.value);
+  }
+}
+
+export function secretSet(key: string, value: string) {
+  if (!value) {
+    db.prepare("DELETE FROM secrets WHERE key=?").run(key);
+    sessionSecrets.delete(key);
+  } else if (!cipher) sessionSecrets.set(key, value);
+  else db.prepare("INSERT INTO secrets VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, protect(cipher, value));
+}
 export const secretGet = (key: string) => {
+  if (!cipher) return sessionSecrets.get(key) || "";
   const row = db.prepare("SELECT value FROM secrets WHERE key=?").get(key) as { value: string } | undefined;
-  if (!row) return "";
+  if (!row || row.value.startsWith("plain:")) return "";
   try {
     return cipher.decrypt(row.value);
   } catch {

@@ -25,6 +25,8 @@ before(async () => {
   const h = { cookie: "locai=tok", "content-type": "application/json" }, base = `http://127.0.0.1:${s.port}/api/`;
   await fetch(`${base}models/file`, { method: "POST", headers: h, body: JSON.stringify({ path: path.join(root, "mock.gguf") }) });
   ref = `local:${(await (await fetch(`${base}models`, { headers: h })).json())[0].id}`;
+  // Reuse the fixture’s temporary port after it closes. A real LocAI may be using 8790.
+  kvSet("link", { port: s.port });
   await s.close();
   live = await openApp(path.join(root, "data"), path.join(root, "profile"), {});
   ({ app, win, api } = live);

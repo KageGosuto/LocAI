@@ -39,6 +39,8 @@ before(async () => {
   kvSet("engine", mockEngine(path.join(root, "engine")).engine); kvSet("settings", { searchOtherApps: false, hfEndpoint: hub.url });
   fs.writeFileSync(path.join(root, "mock.gguf"), tinyGguf());
   await fetch(`http://127.0.0.1:${s.port}/api/models/file`, { method: "POST", headers: { cookie: "locai=tok", "content-type": "application/json" }, body: JSON.stringify({ path: path.join(root, "mock.gguf") }) });
+  // Reuse the fixture’s temporary port after it closes. A real LocAI may be using 8790.
+  kvSet("link", { port: s.port });
   await s.close();
   live = await openApp(path.join(root, "data"), path.join(root, "profile"), {});
   ({ win, api } = live);

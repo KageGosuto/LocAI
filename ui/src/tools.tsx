@@ -63,7 +63,7 @@ function Add({ s, close }: { s: any; close: () => void }) {
     <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
     <Field label={s.type === "url" ? "Address" : "Command"}><input value={target} placeholder={s.type === "url" ? "https://example.com/mcp" : "npx -y name-of-the-server"} onChange={(e) => setTarget(e.target.value)} /></Field>
     {asks.map((k) => <Field key={k} label={k}><input type="password" autoComplete="off" value={keys[k] || ""} onChange={(e) => setKeys({ ...keys, [k]: e.target.value })} /></Field>)}
-    <Field label={s.type === "url" ? "Other headers (optional)" : "Other environment variables (optional)"} help="One NAME=value on each line. Stored encrypted on this computer where the system allows it."><textarea rows={2} value={more} onChange={(e) => setMore(e.target.value)} /></Field>
+    <Field label={s.type === "url" ? "Other headers (optional)" : "Other environment variables (optional)"} help={status.secretStorage?.persistent ? "One NAME=value on each line. Stored encrypted on this computer." : "One NAME=value on each line. Kept only until LocAI quits."}><textarea rows={2} value={more} onChange={(e) => setMore(e.target.value)} /></Field>
     {s.type === "command" && <Switch label="Allow it at every access level" help={status?.settings.access === "full" ? "Otherwise it works only while models have the whole computer." : "Otherwise it waits until you give models the whole computer."} on={everywhere} set={setEverywhere} />}
   </Dialog>;
 }
@@ -115,6 +115,7 @@ export function ToolsPage() {
   const groups = [...new Set(tools.data?.map((t) => kinds[t.kind] || "More"))];
   return <Page title="Tools" about="What your local models can use besides their own knowledge. The models always run on this computer, whichever tools you add.">
     <section className="card"><h2>Tool servers</h2><p className="help">Programs and online services that speak MCP, the shared standard for model tools.</p>
+      {!status.secretStorage?.persistent && <p className="help">The system key store is unavailable. Tool keys and sign-ins last until LocAI quits.</p>}
       {mcp.data?.length ? <ul className="rows tight">{mcp.data.map((m) => <Server key={m.id} m={m} />)}</ul> : mcp.data && <Empty title="None added yet"><p>Choose one below, or paste the settings from another app.</p></Empty>}
       <Switch label="Ask me before each call to a tool server" help="With this off, LocAI still asks before calls marked as destructive, and before online calls once a chat has used your files." on={status.settings.mcpAsk} set={(mcpAsk) => void save({ mcpAsk })} /></section>
     <Find have={new Set(mcp.data?.map((m) => m.target))} add={setAdd} />

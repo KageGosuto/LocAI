@@ -233,8 +233,15 @@ test("thinking is kept apart from the answer", () => {
     // Only the start counts, and nothing is lost when there is no thinking.
     for (const x of ["  Hello.", "Write <think> and </think> around it.", "<b>Bold</b>", "<thi", "", "[T"]) assert.deepEqual(read(x, size), ["", x]);
   }
-  assert.deepEqual(t.splitThinking("Hm.\nSo greet.\n</think>\n\nHello."), { thinking: "Hm.\nSo greet.", text: "Hello." });
+  assert.deepEqual(t.splitThinking("Hm.\nSo greet.\n</think>\n\nHello.", true), { thinking: "Hm.\nSo greet.", text: "Hello." });
   assert.deepEqual(t.splitThinking("what can i ask<|im_end|>\n```\"\n\nThat should suffice.<|end|><|start|>assistant<|channel|>final<|message|>Hello!"), { thinking: "what can i ask<|im_end|>\n```\"\n\nThat should suffice.", text: "Hello!" });
+  const literal = "Use this closing tag on its own line:\n</think>\nNext step.";
+  for (const x of [literal, "Use the closing tag </think>\n\nNext step.", "Example:\n</think>\n\nNow close.", "~~~xml\n</think>\n\n~~~"]) {
+    for (const implicit of [true, false]) assert.deepEqual(t.splitThinking(x, implicit), { thinking: "", text: x });
+  }
+  assert.deepEqual(t.splitThinking("</think>\nNext step."), { thinking: "", text: "</think>\nNext step." });
+  const unknown = "One.\n</think>\n\nTwo.";
+  assert.deepEqual(t.splitThinking(unknown), { thinking: "", text: unknown });
   for (const x of ["Put it between `<think>` and\n</think>\nas shown.", "Like this:\n```\nHm\n</think>\n```\nDone.", "The mark `</think>` ends it.", "Just text."]) assert.deepEqual(t.splitThinking(x), { thinking: "", text: x });
 });
 test("a gpt-oss file without a chat format is found", () => {

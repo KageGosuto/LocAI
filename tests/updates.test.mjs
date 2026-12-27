@@ -32,7 +32,7 @@ beforeEach(async () => {
   list = { version: "99.0.0", notes: "- Better.", parts: t.partsId(read("blender/version.json"), read("godot/version.json")), setup: pack("LocAI-99.0.0-setup.exe", large), update: pack("LocAI-99.0.0-update.exe", small) };
   host = { installs: true, ran: [], ended: 0, open: true, parts: true, whole: () => host.parts, away: () => !host.open, run: async (file, how) => { if (host.refuse) throw new Error("spawn UNKNOWN"); host.ran.push([path.basename(file), how]); }, quit: () => { host.ended++; } };
 });
-after(async () => { await s.close(); web.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); setTimeout(() => process.exit(), 200).unref(); });
+after(async () => { await s?.close(); web.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); setTimeout(() => process.exit(), 200).unref(); });
 const ready = () => until(async () => { const x = await state(); return x.phase === "ready" && x; });
 
 test("versions compare by number, and an odd list is refused", () => {
@@ -58,9 +58,35 @@ test("turned off, it looks and downloads only when asked", async () => {
 test("with the window closed and nothing going on it goes in out of sight", async () => {
   Object.assign(t.pace, { first: 10, quiet: 100, look: 20 }); await start(); await ready();
   await new Promise((r) => setTimeout(r, 300)); assert.equal(host.ran.length, 0, "not while the window is open");
-  t.db.prepare("INSERT INTO jobs(id,kind,name,status,config,state,created) VALUES('j','train','x','running','{}','{}',1)").run(); host.open = false;
+  t.db.prepare("INSERT INTO jobs(id,kind,name,status,config,state,created) VALUES('j','train','x','running','{}','{}',1)").run();
+  const add = t.db.prepare("INSERT INTO jobs(id,kind,name,status,config,state,created) VALUES(?,'create','x','done','{}','{}',?)");
+  for (let i = 1; i <= 201; i++) {
+    add.run("new" + i, i + 1);
+    if (i < 199) continue;
+    for (const status of ["running", "stopping", "queued"]) {
+      t.db.prepare("UPDATE jobs SET status=? WHERE id='j'").run(status);
+      assert.match((await state()).busy, /training/);
+      assert.equal(t.activeJob(["export"]), undefined);
+      assert.throws(() => t.startMove(root), /still going/);
+    }
+  }
+  host.open = false;
   await new Promise((r) => setTimeout(r, 300)); assert.equal(host.ran.length, 0, "not during training"); assert.match((await state()).busy, /training/);
   t.db.prepare("DELETE FROM jobs").run(); await until(() => host.ended === 1); assert.deepEqual(host.ran, [["LocAI-99.0.0-update.exe", "hidden"]]);
+});
+test("job logs are bounded and released on removal or shutdown", async () => {
+  await start();
+  for (let i = 0; i < 101; i++) t.addLog("x" + i, "short");
+  assert.deepEqual(t.jobLog("x0"), []);
+  assert.deepEqual(t.jobLog("x1"), ["short"]);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 1500; j++) t.addLog("big" + i, "a".repeat(2100));
+  assert.equal(t.jobLog("big0").length, 0);
+  assert.equal(t.jobLog("big2")[0].length, 2000);
+  t.db.prepare("INSERT INTO jobs(id,kind,name,status,config,state,created) VALUES('big2','export','x','done','{}','{}',1)").run();
+  await api("DELETE", "jobs/big2");
+  assert.deepEqual(t.jobLog("big2"), []);
+  await s.close(); s = null;
+  assert.deepEqual(t.jobLog("big1"), []);
 });
 test("quitting puts in what is ready, and a second start tells what is new", async () => {
   await start(); await api("POST", "updates/check"); await ready(); await s.leaving(); assert.deepEqual(host.ran, [["LocAI-99.0.0-update.exe", ""]]);

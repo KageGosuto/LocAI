@@ -117,7 +117,9 @@ else {
     try {
       Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]) : null);
       const { startServer } = await import(pathToFileURL(path.join(__dirname, "server.mjs")).href);
-      const locked = safeStorage.isEncryptionAvailable();
+      // Chromium on Linux can report encryption with the basic_text fallback.
+      const locked = safeStorage.isEncryptionAvailable() && (process.platform !== "linux" ||
+        ["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"].includes(safeStorage.getSelectedStorageBackend()));
       server = await startServer({
         trash: (p: string) => shell.trashItem(p),
         notify,

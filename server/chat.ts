@@ -439,11 +439,15 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       part.text += text;
       emit(run, { type: "delta", kind: type, index: answer.parts.length - 1, text });
     };
-    const settle = () => {
+    const settle = (result?: StreamResult) => {
       const show = (p: any) => emit(run, { type: "part", index: answer.parts.indexOf(p), part: { ...p } });
       if (part?.type === "reasoning") { part.ms = Date.now() - began; show(part); }
       // Thinking without a mark at its start only shows itself when it ends, so it is taken out of the answer here.
-      const s = part?.type === "text" && answer.parts.at(-1) === part ? splitThinking(part.text) : null;
+      let s;
+      if (part?.type === "text" && answer.parts.at(-1) === part) {
+        if (result?.recovered) s = { thinking: result.reasoning, text: result.text };
+        else if (!result) s = splitThinking(part.text);
+      }
       if (s?.thinking) {
         Object.assign(part, { type: "reasoning", text: s.thinking }); show(part);
         if (s.text) { const p: Part = { type: "text", text: s.text }; answer.parts.push(p); show(p); }
@@ -506,7 +510,7 @@ async function answerLoop(run: Run, model: string, o: ChatOptions, history: Mess
       for (;;) try { res = await ask(); break; } catch (e) { if (!host || squeeze > 3 || !/longer than the model's context/.test(errText(e))) throw e; squeeze++; }
       const room = host ? contextOf(parseRef(model).id) : 0;
       if (room && !squeeze && (res.input || 0) + (res.output || 0) > room * 0.7) squeeze = 1;
-      settle();
+      settle(res);
       output += res.output || 0;
       Object.assign(answer.meta, { input: res.input, output, speed: res.speed, finish: res.finish });
       if (round === most() - 1) answer.meta.error = `The model reached the limit of ${most()} rounds of tool use.`;
@@ -654,7 +658,7 @@ export function quick(b: { model: string; messages: any[]; sampling?: Sampling; 
     try {
       const messages = [...(b.system ? [{ role: "system", content: b.system }] : []), ...b.messages];
       const r = await stream({ model: b.model, messages, sampling: b.sampling, thinking: b.thinking, signal: run.ctl.signal }, (d) => emit(run, { type: "delta", kind: d.reasoning ? "reasoning" : "text", index: 0, text: d.reasoning || d.text }));
-      emit(run, { type: "end", meta: { input: r.input, output: r.output, speed: r.speed } });
+      emit(run, { type: "end", ...(r.recovered ? { content: r.text, think: r.reasoning } : {}), meta: { input: r.input, output: r.output, speed: r.speed } });
     } catch (e) {
       emit(run, { type: "end", meta: run.ctl.signal.aborted ? { stopped: true } : { error: errText(e) } });
     } finally { finish(run); }

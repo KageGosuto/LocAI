@@ -6,7 +6,7 @@ import { fetchFile, listDownloads, removeDownload, startDownload } from "./downl
 import { engineReleases, findUp, pickAssets, publicLoaded, unloadModel, unpack } from "./engine.ts";
 import { hardware } from "./hardware.ts";
 import { asFile, tree } from "./hub.ts";
-import { addLog, createJob, getJob, listJobs, patchJob, runLines, type Job } from "./jobs.ts";
+import { addLog, createJob, deleteJob, getJob, listJobs, patchJob, runLines, type Job } from "./jobs.ts";
 import { ensureCheck } from "./check.ts";
 import { licenses } from "./licenses.ts";
 import { none, others } from "./makerlist.ts";
@@ -263,7 +263,6 @@ const stops = new Map<string, AbortController>();
 export const stopCreation = (job: string) => stops.get(job)?.abort();
 
 /** What was asked for stays with the result only, so deleting the result deletes it all. */
-const forget = (job: string) => { db.prepare("DELETE FROM jobs WHERE id=?").run(job); announce("jobs"); };
 
 /** Starts a creation and returns its job at once. done settles when it is finished. */
 export function make(o: Order, signal?: AbortSignal, note?: (text: string) => void): { job: Job; done: Promise<ReturnType<typeof getCreation>> } {
@@ -282,13 +281,13 @@ export function make(o: Order, signal?: AbortSignal, note?: (text: string) => vo
       current = { job: job.id, maker: s.m.id };
       const c = await run(job.id, s, o.chat, ctl.signal, say);
       patchJob(job.id, { status: "done", state: { phase: "Done", creation: c.id } });
-      forget(job.id);
+      deleteJob(job.id);
       announce("creations");
       return c;
     } catch (e) {
       const text = ctl.signal.aborted ? "It was stopped." : errText(e);
       patchJob(job.id, ctl.signal.aborted ? { status: "cancelled" } : { status: "failed", error: text });
-      if (ctl.signal.aborted) forget(job.id);
+      if (ctl.signal.aborted) deleteJob(job.id);
       throw new AppError(text);
     } finally { current = null; stops.delete(job.id); }
   };

@@ -260,12 +260,20 @@ export async function saveMcp(b: Partial<Row> & { secrets?: Record<string, strin
   const id = b.id || newId(), config: Config = { type, target, web: r.web === true || undefined, everywhere: old ? r.everywhere !== false : b.everywhere === true, off: Array.isArray(r.off) ? r.off.map(String) : [], clientId: r.clientId?.trim() || undefined, bundle: r.bundle };
   const same = old && old.target === target && old.type === type && !b.secrets && old.clientId === config.clientId && old.enabled === (r.enabled !== false) && old.name === r.name.trim();
   if (!same) await drop(id);
-  if (old && (old.target !== target || old.clientId !== config.clientId)) secretSet(`mcp-auth:${id}`, "");
-  // A key typed for one address must not go to another.
-  if (old && old.target !== target && !b.secrets) secretSet(`mcp:${id}`, "");
-  db.prepare("INSERT INTO mcp VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, config=excluded.config, enabled=excluded.enabled").run(id, r.name.trim(), JSON.stringify(config), r.enabled === false ? 0 : 1);
-  if (b.secrets) secretSet(`mcp:${id}`, Object.keys(b.secrets).length ? JSON.stringify(b.secrets) : "");
-  if (b.clientSecret !== undefined) secretSet(`mcp-client:${id}`, b.clientSecret);
+  const moved = old && (old.target !== target || old.type !== type || old.bundle !== config.bundle);
+  db.exec("BEGIN");
+  try {
+    db.prepare("INSERT INTO mcp VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, config=excluded.config, enabled=excluded.enabled").run(id, r.name.trim(), JSON.stringify(config), r.enabled === false ? 0 : 1);
+    // Drop the old destination's saved keys even when given session-only replacements.
+    if (moved) secretSet(`mcp:${id}`, "");
+    if (old && (moved || old.clientId !== config.clientId)) {
+      secretSet(`mcp-auth:${id}`, "");
+      secretSet(`mcp-client:${id}`, "");
+    }
+    if (b.secrets) secretSet(`mcp:${id}`, Object.keys(b.secrets).length ? JSON.stringify(b.secrets) : "");
+    if (b.clientSecret !== undefined) secretSet(`mcp-client:${id}`, b.clientSecret);
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; }
   announce("mcp");
   return { id };
 }

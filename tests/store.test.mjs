@@ -9,7 +9,7 @@ import { mockEngine, tinyGguf } from "./mock-llm.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "locai-store-"))), data = path.join(root, "data"), H = { cookie: "locai=tok" };
 // Another file system where there is one, because a move inside one drive goes a different way.
-const shm = "/dev/shm", other = !process.env.ONE_DRIVE && fs.existsSync(shm) && fs.statSync(shm).dev !== fs.statSync(root).dev ? fs.mkdtempSync(path.join(shm, "locai-store-")) : path.join(root, "other");
+const shm = process.env.LOCAI_TEST_OTHER_DRIVE || "/dev/shm", other = !process.env.ONE_DRIVE && fs.existsSync(shm) && fs.statSync(shm).dev !== fs.statSync(root).dev ? fs.mkdtempSync(path.join(shm, "locai-store-")) : path.join(root, "other");
 fs.mkdirSync(other, { recursive: true });
 let t, s, base, hub, llm, id;
 const api = async (m, p, b) => {
@@ -59,6 +59,70 @@ test("stopping a move leaves everything as it was", async () => {
   assert.ok((await models()).some((m) => m.id === id && m.path.startsWith(data))); assert.deepEqual(fs.readdirSync(other), []);
 });
 
+test("two nonempty Magnitude stores are kept apart even without a reliable index", async () => {
+  const old = path.join(data, "magnitude/data/blobs/one"), folder = path.join(root, "existing"), copy = path.join(store(folder), "magnitude/blobs/one");
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  try {
+    for (const index of [[], [{ path: old }], [{ path: old + ".missing" }]]) {
+      t.kvSet("magnitudeModels", index);
+      for (const contents of ["other", "blob"]) {
+        fs.writeFileSync(copy, contents);
+        const j = await move(folder);
+        assert.equal(j.status, "failed"); assert.match(j.error, /Magnitude/);
+        assert.equal(fs.readFileSync(old, "utf8"), "blob");
+        assert.equal(fs.readFileSync(copy, "utf8"), contents);
+      }
+    }
+  } finally { t.kvSet("magnitudeModels", []); }
+});
+
+test("copy progress uses the plan and cancellation leaves unrelated files alone", async (ctx) => {
+  const folder = path.join(root, "cancel"), prior = path.join(store(folder), "chat/a/b/large.bin.moving");
+  fs.mkdirSync(path.dirname(prior), { recursive: true });
+  fs.writeFileSync(prior, "keep");
+  // Force the copy branch even on a single drive. Pause in it while the settings page polls.
+  ctx.mock.method(fs, "linkSync", () => { throw Object.assign(new Error(), { code: "EXDEV" }); });
+  const hold = Promise.withResolvers(), open = fs.promises.open;
+  let waiting = false;
+  ctx.mock.method(fs.promises, "open", async function(file, ...args) {
+    if (file === path.join(data, "models/a/b/large.bin")) { waiting = true; await hold.promise; }
+    return open.call(this, file, ...args);
+  });
+  const job = t.startMove(folder);
+  try {
+    await until(() => waiting);
+    const calls = ctx.mock.method(fs, "readdirSync");
+    for (let i = 0; i < 3; i++) {
+      const status = await api("GET", "store");
+      assert.equal(status.job.id, job.id);
+      assert.equal(status.size, job.state.total);
+    }
+    assert.equal(calls.mock.calls.filter((c) => c.arguments[0] === path.join(data, "models")).length, 0);
+  } finally {
+    const stopped = t.stopMove();
+    hold.resolve();
+    await stopped;
+  }
+  assert.equal((await api("GET", `jobs/${job.id}`)).status, "cancelled");
+  assert.deepEqual(fs.readdirSync(path.dirname(prior)), [path.basename(prior)]);
+  assert.equal(fs.readFileSync(prior, "utf8"), "keep");
+});
+
+test("a read-only run config rolls back the move and all previous path edits", async () => {
+  const first = path.join(data, "training/r1/config.json"), second = path.join(data, "training/r2/config.json");
+  const before = fs.readFileSync(first, "utf8");
+  fs.mkdirSync(path.dirname(second));
+  fs.writeFileSync(second, before); fs.chmodSync(second, 0o444);
+  try {
+    const job = await move(other);
+    assert.equal(job.status, "failed"); assert.match(job.error, /read-only/);
+    assert.equal(fs.readFileSync(first, "utf8"), before);
+    assert.equal(fs.readFileSync(second, "utf8"), before);
+    assert.ok(fs.existsSync(JSON.parse(before).modelPath));
+    assert.deepEqual(fs.readdirSync(other), []);
+  } finally { fs.chmodSync(second, 0o644); fs.unlinkSync(second); }
+});
+
 test("models move to another drive and everything still finds them", async () => {
   fs.writeFileSync(path.join(other, "mine.gguf"), tinyGguf());
   await api("PATCH", "settings", { modelFolders: [other] });
@@ -84,6 +148,21 @@ test("new downloads go to the chosen folder, and models can't touch it", async (
   t.withPolicy(() => ({ ...t.settings(), access: "full", accessFolders: [other] }), () => { assert.throws(() => t.allowedPath(path.join(store(other), "chat/a/b/large.bin"), true), /off limits/); assert.ok(t.allowedPath(path.join(other, "mine.gguf"))); });
 });
 
+test("a failed store transaction restores config, download rows and live paths", async () => {
+  const before = (await api("GET", "downloads"))[0], config = path.join(data, "training/r1/config.json"), text = fs.readFileSync(config, "utf8");
+  const row = () => JSON.parse(t.db.prepare("SELECT data FROM downloads WHERE id=?").get(before.id).data);
+  // The trigger fires after relocation writes, before COMMIT.
+  t.db.exec("CREATE TEMP TRIGGER fail_switch BEFORE INSERT ON kv WHEN NEW.key='moveLeft' BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+  try {
+    const job = await move("");
+    assert.equal(job.status, "failed"); assert.match(job.error, /test failure/);
+    assert.equal(row().folder, before.folder);
+    assert.equal((await api("GET", "downloads"))[0].folder, before.folder);
+    assert.equal(fs.readFileSync(config, "utf8"), text);
+    assert.equal((await api("GET", "store")).folder, store(other));
+  } finally { t.db.exec("DROP TRIGGER fail_switch"); }
+});
+
 test("a missing drive is said, nothing is made in its place, and it works again afterwards", async () => {
   const away = `${other}-away`; fs.renameSync(other, away);
   try {
@@ -101,7 +180,10 @@ test("a missing drive is said, nothing is made in its place, and it works again 
 test("a file that is in the way stops the move and nothing changes", async () => {
   const spot = path.join(root, "spot"), clash = path.join(store(spot), "chat/a/b/large.bin");
   fs.mkdirSync(path.dirname(clash), { recursive: true }); fs.writeFileSync(clash, Buffer.alloc(9_000_000, 4));
+  const prior = path.join(path.dirname(clash), "mock-Q4_K_M.gguf.moving");
+  fs.writeFileSync(prior, "prior");
   const j = await move(spot); assert.equal(j.status, "failed"); assert.match(j.error, /already another file/);
+  assert.equal(fs.readFileSync(prior, "utf8"), "prior");
   assert.equal(fs.readFileSync(clash)[0], 4); assert.ok(!fs.existsSync(path.join(store(spot), "chat/a/b/mock-Q4_K_M.gguf")), "what was brought over is taken back");
   assert.ok((await models()).some((m) => m.id === id && m.path.startsWith(store(other))));
 });
@@ -109,10 +191,47 @@ test("a file that is in the way stops the move and nothing changes", async () =>
 test("a move that a crash cut off leaves the models where they were", async () => {
   await s.close(); await start();
   const half = path.join(root, "half"), f = path.join(store(half), "chat/a/b/mock-Q4_K_M.gguf");
-  fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "x"); fs.writeFileSync(path.join(path.dirname(f), "large.bin.moving"), "x");
-  t.kvSet("moveMade", [f, path.join(path.dirname(f), "large.bin")]);
+  const cfg = path.join(data, "training/r1/config.json"), before = fs.readFileSync(cfg, "utf8"), after = JSON.stringify({ modelPath: path.dirname(f) });
+  fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, "x");
+  for (const file of [store(half), path.join(store(half), "chat"), path.join(store(half), "chat/a"), path.dirname(f), f]) {
+    const st = fs.lstatSync(file, { bigint: true });
+    t.db.prepare("INSERT INTO move_created VALUES(?, ?)").run(file, `${st.dev}:${st.ino}:${st.birthtimeNs}`);
+  }
+  t.kvSet("moveConfigs", [{ file: cfg, before, after }]);
+  fs.writeFileSync(cfg, after);
+  // A failed recovery must keep the new copies and retry after the lock is removed.
+  fs.chmodSync(cfg, 0o444);
+  try {
+    await s.close(); await start();
+    assert.match((await api("GET", "store")).recovery, /read-only/);
+    assert.equal(fs.readFileSync(f, "utf8"), "x");
+  } finally { fs.chmodSync(cfg, 0o644); }
   await s.close(); await start();
+  assert.equal(fs.readFileSync(cfg, "utf8"), before);
   assert.deepEqual(fs.readdirSync(half), []); assert.ok((await models()).some((m) => m.id === id));
+});
+
+test("old move plans cannot prove ownership of the final path or its .moving sibling", async () => {
+  const target = path.join(root, "legacy/LocAI models/chat/large.bin");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, "replacement");
+  fs.writeFileSync(target + ".moving", "keep");
+  t.kvSet("moveMade", [target]);
+  await s.close(); await start();
+  assert.equal(fs.readFileSync(target + ".moving", "utf8"), "keep");
+  assert.equal(fs.readFileSync(target, "utf8"), "replacement");
+  assert.deepEqual(t.kvGet("moveMade", []), []);
+});
+
+test("a replacement file survives recovery of a new move journal", async () => {
+  const file = path.join(root, "replaced.bin");
+  fs.writeFileSync(file, "old");
+  const st = fs.lstatSync(file, { bigint: true });
+  t.db.prepare("INSERT INTO move_created VALUES(?, ?)").run(file, `${st.dev}:${st.ino}:${st.birthtimeNs}`);
+  fs.renameSync(file, file + ".orig");
+  fs.writeFileSync(file, "replacement");
+  await s.close(); await start();
+  assert.equal(fs.readFileSync(file, "utf8"), "replacement");
 });
 
 test("the models go back to LocAI's own folder, and the person's files stay", async () => {

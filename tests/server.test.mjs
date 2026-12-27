@@ -801,11 +801,29 @@ test("a 3D scene is made, changed, undone, saved and opened, by hand and by a mo
 });
 
 test("thinking that a model writes into its answer gets a place of its own", async () => {
-  const c = await api("POST", "/api/chats", { model: ref }), say = async (text) => (await follow((await api("POST", `/api/chats/${c.id}/send`, { text: `say\n${text}` })).run)).parts.map((p) => [p.type, p.text]);
+  const c = await api("POST", "/api/chats", { model: ref, options: { thinking: true } }), say = async (text) => (await follow((await api("POST", `/api/chats/${c.id}/send`, { text: `say\n${text}` })).run)).parts.map((p) => [p.type, p.text]);
   assert.deepEqual(await say("<think>\nThe user greets.</think>\n\nHello."), [["reasoning", "The user greets."], ["text", "Hello."]]);
   assert.deepEqual(await say("The user greets again.\n</think>\n\nHello again."), [["reasoning", "The user greets again."], ["text", "Hello again."]]);
   assert.deepEqual(await say("Odd words.<|end|><|start|>assistant<|channel|>final<|message|>Hello, a third time."), [["reasoning", "Odd words."], ["text", "Hello, a third time."]]);
   // The model doesn't get its thinking back with the next message.
+  const literal = "Use this closing tag on its own line:\n</think>\nNext step.";
+  assert.deepEqual(await say(literal), [["text", literal]]);
   await say("Bye."); const told = llm.seen().at(-1).messages.filter((m) => m.role === "assistant").map((m) => m.content);
-  assert.deepEqual(told, ["Hello.", "Hello again.", "Hello, a third time."]);
+  assert.deepEqual(told, ["Hello.", "Hello again.", "Hello, a third time.", literal]);
+});
+
+test("Compare corrects implicit reasoning only for a thinking turn", async () => {
+  const text = "Consider the question.\n</think>\n\nHello.";
+  for (const thinking of [true, false]) {
+    const { run } = await api("POST", "/api/quick", { model: ref, thinking, messages: [{ role: "user", content: "say\n" + text }] });
+    let last, streamed = "";
+    await follow(run, (event) => {
+      if (event.type === "delta" && event.kind === "text") streamed += event.text;
+      last = event;
+    });
+    assert.equal(last.type, "end");
+    assert.equal(last.meta.error, undefined);
+    assert.equal(last.think, thinking ? "Consider the question." : undefined);
+    assert.equal(last.content ?? streamed, thinking ? "Hello." : text);
+  }
 });

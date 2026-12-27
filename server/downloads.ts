@@ -27,6 +27,7 @@ const tick = (force = false) => {
 };
 
 export function restoreDownloads() {
+  live.clear();
   for (const row of db.prepare("SELECT data FROM downloads ORDER BY created").all() as any[]) {
     const d = JSON.parse(row.data) as Download;
     if (d.status === "running") d.status = "paused";
@@ -189,15 +190,23 @@ export async function pauseWithin(folders: string[]) {
   while (ids.some((id) => active.has(id))) await setTimeout(20);
   return ids;
 }
-/** The folders of downloads have moved. */
+/** Write inside the store transaction. The caller publishes the new paths only after COMMIT. */
 export function relocateDownloads(move: (p: string) => string) {
-  for (const d of live.values()) if (move(d.folder) !== d.folder) { d.folder = move(d.folder); save(d); }
-  tick(true);
+  const changes = new Map<Download, string>();
+  for (const d of live.values()) {
+    const folder = move(d.folder);
+    if (folder !== d.folder) { save({ ...d, folder }); changes.set(d, folder); }
+  }
+  return () => {
+    for (const [d, folder] of changes) d.folder = folder;
+    tick(true);
+  };
 }
 const get = (id: string) => { const d = live.get(id); if (!d) throw notFound("That download"); return d; };
 export const pauseDownload = (id: string) => { get(id); active.get(id)?.abort(); };
 export const resumeDownload = (id: string) => { notMoving(); const d = get(id); if (!active.has(id)) void work(d); tick(true); };
 export async function removeDownload(id: string) {
+  notMoving();
   const d = get(id);
   live.delete(id);
   active.get(id)?.abort();

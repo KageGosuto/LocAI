@@ -36,6 +36,7 @@ android {
 tasks.named("preBuild") { doFirst { check(pages.resolve("index.html").exists()) { "Run npm run build:phone first. It makes the pages that the app shows." } } }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
