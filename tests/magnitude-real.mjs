@@ -50,7 +50,7 @@ try {
   const job = await api("POST", "store/move", { folder: spot }), moved = await until(async () => { const j = await api("GET", `jobs/${job.id}`), x = j.job || j; return x.status !== "running" && x; }, 5, "the move"); log("MOVED", JSON.stringify(moved));
   assert.equal(moved.status, "done", moved.error); assert.ok(!moved.state.phase.includes("in use"), moved.state.phase);
   const there = (await api("GET", "models")).find((m) => m.id === here.local); log("THERE", JSON.stringify(there)); assert.ok(there.path.startsWith(spot));
-  assert.match(text(await say(ref, "What is the capital of Italy? Answer in one word.", { thinking: false })), /Rome/);
+  assert.match(text(await say(ref, "What is the capital of Italy? Answer in one word.", { thinking: false, sampling: { temperature: 0 } })), /Rome/);
   log("LOADED", JSON.stringify((await api("GET", "status")).loaded.map(({ log, ...l }) => l)));
   fs.mkdirSync(path.join(root, "files")); fs.writeFileSync(path.join(root, "files", "code.txt"), "The secret number is 7351.");
   const used = await say(ref, `Read the file ${path.join(root, "files", "code.txt")} and tell me the secret number.`, {}, { access: "read", accessFolders: [path.join(root, "files")], accessAsk: "never" });
@@ -70,7 +70,7 @@ try {
   const key = Object.entries((await judge(SMALL)).files).filter(([k, f]) => f.fits && /Q4_K_M/.test(k))[0][0];
   await api("POST", "hub/download", { repo: SMALL, key, magnitude: true });
   const own = await until(async () => { const f = (await judge(SMALL)).files[key], m = (await api("GET", "magnitude")).models.find((x) => x.id === f.ref); if (m?.state === "failed") throw new Error(m.error); return m?.local && m; }, 12, "the file from Hugging Face"); log("OWN", JSON.stringify(own));
-  assert.match(text(await say(`local:${own.local}`, "What is the capital of France? Answer in one word.", { thinking: false })), /Paris/);
+  assert.match(text(await say(`local:${own.local}`, "What is the capital of France? Answer in one word.", { thinking: false, sampling: { temperature: 0 } })), /Paris/);
   await api("DELETE", `models/${own.local}`); assert.equal((await api("GET", "models")).length, 0);
 } catch (e) { failed = true; console.error(e); for (const f of ["data/magnitude/data", "spot/LocAI models/magnitude"].map((d) => path.join(root, d, "logs/service.log"))) if (fs.existsSync(f)) console.error(fs.readFileSync(f, "utf8").slice(-6000)); }
 await s.close(); relay.close(); await wait(3000);
