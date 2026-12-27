@@ -83,6 +83,10 @@ Clips are up to five seconds long, and only the LTX models add sound. LocAI can'
 
 For web searches you can choose DuckDuckGo, Brave Search, Tavily, Exa or your own SearXNG server. Keys stay on your computer.
 
+**Key storage.** Check **Settings → General → Keys and sign-ins**. The desktop app protects saved search keys, Hugging Face tokens, tool server credentials and phone keys with your operating system's key store. Without that service, including in headless mode, new keys, tool sign-ins and phone pairings last only until LocAI quits. Open the desktop app with the original system account to use previously protected keys and pairings.
+
+Older releases could store keys without encryption when the system key store was unavailable. The desktop app migrates those records after verifying it can read the protected copies. If migration cannot finish, Settings warns you. The remaining old records are still unprotected on disk and LocAI leaves them unused. Unlock your system key store and restart the desktop app to retry. Earlier backups may still contain unprotected keys.
+
 Tools work with models that weren't trained to use them too, but bigger models do better. The model list marks which ones were trained for it.
 
 ## What a model may do on your computer

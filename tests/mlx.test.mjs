@@ -49,10 +49,13 @@ test("without MLX its models say what they need, and nothing else tries to use t
   await assert.rejects(api("POST", `models/${w.id}/load`, {}), /GGUF/);
 });
 
-test("with MLX, models of a known type can be used", async () => {
+function installMockMlx() {
   // Any program will do as its Python here, because nothing is loaded.
   const py = path.join(root, "data/mlx/env", win ? "Scripts/python.exe" : "bin/python"); fs.mkdirSync(path.dirname(py), { recursive: true }); fs.writeFileSync(py, "");
   t.kvSet("mlx", { mlx: "0.33.0", lm: "0.32.2", variant: "cuda", types: ["llama"], sees: [] });
+}
+test("with MLX, models of a known type can be used", async () => {
+  installMockMlx();
   const m = await find("small"); assert.ok(m.mlx && m.info.tools && !m.problem);
   assert.match((await find("odd")).problem, /doesn't know this type/);
   assert.ok((await find("whole")).mlx, "original weights run as they are");
@@ -61,10 +64,21 @@ test("with MLX, models of a known type can be used", async () => {
   t.kvSet("mlx", { ...t.kvGet("mlx"), lm: "0.1.0" }); assert.ok((await api("GET", "mlx")).newer);
 });
 
+test("MLX estimates use NVIDIA memory for CUDA and unified memory for Metal", () => {
+  const hw = (vendor) => ({ ram: 32e9, gpus: vendor ? [{ vendor, total: 8e9 }] : [] });
+  assert.equal(t.mlxFit(1000, hw(), false), "too-big");
+  assert.equal(t.mlxFit(1000, hw("amd"), false), "too-big");
+  assert.equal(t.mlxFit(1000, hw("nvidia"), false), "gpu");
+  assert.equal(t.mlxFit(9e9, hw("nvidia"), false), "too-big");
+  assert.equal(t.mlxFit(1000, hw("apple"), true), "gpu");
+});
+
 test("models from Hugging Face say what they need before the download", async () => {
+  installMockMlx();
   assert.deepEqual((await api("GET", "hub/versions?repo=demo/gguf")).versions.map((v) => v.key), ["big-Q4_K_M.gguf"], "helper files are no versions");
   assert.equal((await api("GET", "hub/models?kind=mlx")).filter((m) => m.id !== "demo/gguf").length, 2);
-  const v = await api("GET", "hub/mlx?repo=demo/tiny-4bit"); assert.deepEqual([v.quant, v.size, v.why, v.fit], ["4-bit", 1000, "", "too-big"]);
+  const hw = (await api("GET", "status")).hardware;
+  const v = await api("GET", "hub/mlx?repo=demo/tiny-4bit"); assert.deepEqual([v.quant, v.size, v.why, v.fit], ["4-bit", 1000, "", t.mlxFit(1000, hw, false)]);
   assert.match((await api("GET", "hub/mlx?repo=demo/odd-4bit")).why, /brandnew/);
   await api("POST", "hub/download", { repo: "demo/tiny-4bit", weights: true });
   await until(async () => (await api("GET", "downloads"))[0]?.status === "done");

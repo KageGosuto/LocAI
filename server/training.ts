@@ -1,12 +1,13 @@
 // Starts training runs and follows their progress. The work itself happens in python/train.py.
 import fs from "node:fs";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import YAML from "yaml";
 import { AppError, announce, dir, errText } from "./core.ts";
 import { convert, getDataset, readRows } from "./datasets.ts";
 import { unloadAll } from "./engine.ts";
 import { hardware } from "./hardware.ts";
-import { addLog, addMetric, childOf, createJob, getJob, killTree, listJobs, patchJob, runLines } from "./jobs.ts";
+import { activeJob, addLog, addMetric, childOf, createJob, getJob, killTree, patchJob, runLines } from "./jobs.ts";
 import { notMoving } from "./store.ts";
 import { findModel, forgetModels } from "./models.ts";
 import { trainingPython, workerFile } from "./python.ts";
@@ -36,53 +37,68 @@ export function checkConfig(input: any): TrainConfig {
   return c;
 }
 
-async function writeExamples(id: string, to: string, start: number, end: number) {
+async function writeExamples(id: string, to: string, start: number, end: number, signal: AbortSignal) {
   const d = getDataset(id);
-  if (!d.info.mapping) throw new AppError(`Choose how to read "${d.name}" on the Datasets page first.`);
-  const out = fs.createWriteStream(to);
+  const mapping = d.info.mapping;
+  if (!mapping) throw new AppError(`Choose how to read "${d.name}" on the Datasets page first.`);
   let i = 0, used = 0, skipped = 0;
-  for await (const row of readRows(id)) {
-    if (i++ < start) continue;
-    if (end > 0 && i > end) break;
-    const x = convert(row, d.info.mapping);
-    if (!x) { skipped++; continue; }
-    used++;
-    if (!out.write(JSON.stringify(x) + "\n")) await new Promise((ok) => out.once("drain", ok));
-  }
-  await new Promise((ok) => out.end(ok));
+  await pipeline(async function* () {
+    for await (const row of readRows(id)) {
+      signal.throwIfAborted();
+      if (i++ < start) continue;
+      if (end > 0 && i > end) break;
+      const x = convert(row, mapping);
+      if (!x) { skipped++; continue; }
+      used++;
+      yield JSON.stringify(x) + "\n";
+    }
+  }, fs.createWriteStream(to), { signal });
   if (!used) throw new AppError(`No rows in "${d.name}" can be used with its current columns.`);
   return { used, skipped };
 }
 
 const runDir = (id: string) => path.join(dir("training"), id);
-export async function startTraining(input: any) {
+const runs = new Map<string, AbortController>();
+export async function startTraining(input: any, inspect = hardware, run = runLines) {
   notMoving();
   const c = checkConfig(input);
   if (!c.model) throw new AppError("Choose a model to train.");
   if (!c.dataset) throw new AppError("Choose a dataset.");
   const python = trainingPython();
-  if (listJobs("train").some((j) => j.status === "running" || j.status === "stopping")) throw new AppError("Another training run is going. Wait for it or stop it first.");
+  const hw = c.method === "qlora" ? await inspect() : null;
+  // The computer may have started a move or another run while checking the GPU.
+  // Keep all admission checks, model resolution and job creation synchronous.
+  notMoving();
+  if (activeJob(["train"])) throw new AppError("Another training run is going. Wait for it or stop it first.");
   const m = findModel(c.model);
   if (m.format !== "safetensors" || m.adapter) throw new AppError("GGUF models and adapters can't be trained. Download the original weights from the Models page.");
   if (m.onlyMlx) throw new AppError("This model was made smaller for MLX, so it can't be trained. Download the original weights from the Models page.");
-  const hw = await hardware();
-  if (c.method === "qlora" && !hw.gpus.some((g) => g.vendor === "nvidia")) throw new AppError("QLoRA needs an NVIDIA card. Choose LoRA instead.");
+  if (hw && !hw.gpus.some((g) => g.vendor === "nvidia")) throw new AppError("QLoRA needs an NVIDIA card. Choose LoRA instead.");
   const set = getDataset(c.dataset);
   const job = createJob("train", c.name.trim() || `${m.name.split("/").at(-1)} on ${set.name}`, { ...c, modelName: m.name, datasetName: set.name }, { phase: "Preparing data" });
   const folder = runDir(job.id);
+  const ctl = new AbortController(), { signal } = ctl;
+  runs.set(job.id, ctl);
   void (async () => {
     try {
       fs.mkdirSync(folder, { recursive: true });
-      const counts = await writeExamples(c.dataset, path.join(folder, "train.jsonl"), c.rowStart, c.rowEnd);
-      if (c.evalDataset) await writeExamples(c.evalDataset, path.join(folder, "eval.jsonl"), 0, 0);
+      const counts = await writeExamples(c.dataset, path.join(folder, "train.jsonl"), c.rowStart, c.rowEnd, signal);
+      signal.throwIfAborted();
+      if (c.evalDataset) {
+        await writeExamples(c.evalDataset, path.join(folder, "eval.jsonl"), 0, 0, signal);
+        signal.throwIfAborted();
+      }
       patchJob(job.id, { state: { rows: counts.used, skipped: counts.skipped, phase: "Freeing memory" } });
       await unloadAll();
+      signal.throwIfAborted();
       fs.writeFileSync(path.join(folder, "config.json"), JSON.stringify({ ...c, modelPath: m.path, folder }, null, 2));
       patchJob(job.id, { state: { phase: "Starting Python" } });
       let result = "";
-      await runLines(python, ["-u", workerFile("train.py"), path.join(folder, "config.json")], {
+      signal.throwIfAborted();
+      await run(python, ["-u", workerFile("train.py"), path.join(folder, "config.json")], {
         jobId: job.id, cwd: folder, env: { PYTHONUTF8: "1", TOKENIZERS_PARALLELISM: "false", HF_HUB_OFFLINE: "1", PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True" },
         onLine: (l) => {
+          if (signal.aborted) return;
           if (!l.startsWith("@@")) return addLog(job.id, l);
           const e = JSON.parse(l.slice(2));
           if (e.type === "metric") { addMetric(job.id, e.step, e.data); patchJob(job.id, { state: e.state }); }
@@ -91,13 +107,23 @@ export async function startTraining(input: any) {
           else if (e.type === "error") throw0(job.id, e.message);
         },
       });
+      signal.throwIfAborted(); // The worker can exit successfully while a discard request is in flight.
       patchJob(job.id, { status: result === "stopped" ? "stopped" : "done", state: { phase: "Finished", saved: true } });
       forgetModels();
     } catch (e) {
       const now = getJob(job.id);
-      if (now.state.cancelled) { patchJob(job.id, { status: "cancelled", state: { phase: "Cancelled" } }); fs.rmSync(folder, { recursive: true, force: true }); }
+      if (signal.aborted) {
+        try {
+          fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+          patchJob(job.id, { status: "cancelled", state: { phase: "Cancelled", saved: false } });
+        } catch (error) { patchJob(job.id, { status: "failed", error: `Couldn't discard this run. ${errText(error)}` }); }
+      }
       else patchJob(job.id, { status: "failed", error: now.state.reason || errText(e) });
-    } finally { for (const f of ["train.jsonl", "eval.jsonl"]) fs.rmSync(path.join(folder, f), { force: true }); announce("training"); }
+    } finally {
+      runs.delete(job.id);
+      for (const f of ["train.jsonl", "eval.jsonl"]) try { fs.rmSync(path.join(folder, f), { force: true }); } catch (e) { addLog(job.id, errText(e)); }
+      announce("training");
+    }
   })();
   return job;
 }
@@ -107,8 +133,9 @@ export function stopTraining(id: string, keep: boolean) {
   const j = getJob(id);
   const child = childOf.get(id);
   if (j.status !== "running" && !(j.status === "stopping" && !keep)) throw new AppError("This run has already ended.");
+  if (keep && !child) throw new AppError("Wait for training to start before saving a partial run.");
   if (keep && child) { child.stdin!.write("stop\n"); patchJob(id, { status: "stopping", state: { phase: "Saving" } }); }
-  else { patchJob(id, { status: "stopping", state: { cancelled: true, phase: "Cancelling" } }); if (child) killTree(child); }
+  else { patchJob(id, { status: "stopping", state: { cancelled: true, phase: "Cancelling" } }); runs.get(id)?.abort(); if (child) killTree(child); }
 }
 export function deleteRun(id: string) {
   const j = getJob(id);

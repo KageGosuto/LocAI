@@ -32,7 +32,7 @@ export function ComparePage() {
         es.onmessage = (m) => {
           const e = JSON.parse(m.data);
           if (e.type === "delta") edit((t) => (e.kind === "text" ? { ...t, content: t.content + e.text } : { ...t, think: (t.think || "") + e.text }));
-          else { es.close(); edit((t) => ({ ...t, meta: e.meta }), ""); }
+          else { es.close(); edit((t) => ({ ...t, ...(e.think ? { content: e.content, think: e.think } : {}), meta: e.meta }), ""); }
         };
         es.onerror = () => { es.close(); edit((t) => ({ ...t, meta: { error: "The connection dropped." } }), ""); };
       } catch (e) { edit((t) => ({ ...t, meta: { error: (e as Error).message } }), ""); }

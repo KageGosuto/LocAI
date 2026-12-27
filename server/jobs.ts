@@ -19,6 +19,14 @@ export function getJob(id: string) {
 export const listJobs = (kind?: string) =>
   (kind ? db.prepare("SELECT * FROM jobs WHERE kind=? ORDER BY created DESC").all(kind) : db.prepare("SELECT * FROM jobs ORDER BY created DESC LIMIT 200").all()).map(parse);
 
+/** Operational checks must see active work even when it is outside the history page. */
+export function activeJob(kinds?: string[]): Job | undefined {
+  if (kinds?.length === 0) return;
+  const filter = kinds ? ` AND kind IN (${kinds.map(() => "?").join(",")})` : "";
+  const row = db.prepare(`SELECT * FROM jobs WHERE status IN ('running','stopping','queued')${filter} LIMIT 1`).get(...(kinds ?? []));
+  return row ? parse(row) : undefined;
+}
+
 export function patchJob(id: string, patch: { status?: string; state?: any; error?: string }) {
   const j = getJob(id);
   const status = patch.status ?? j.status;
@@ -34,14 +42,32 @@ export function addMetric(id: string, step: number, data: unknown) {
 }
 export const metrics = (id: string) => (db.prepare("SELECT step, data FROM metrics WHERE job=? ORDER BY rowid").all(id) as any[]).map((m) => ({ step: m.step, ...JSON.parse(m.data) }));
 
-const logs = new Map<string, string[]>();
-export const jobLog = (id: string) => logs.get(id) || [];
+// Limit both the number of recent logs and their combined UTF-16 text size.
+const logs = new Map<string, { lines: string[]; bytes: number }>();
+let logBytes = 0;
+export const jobLog = (id: string) => logs.get(id)?.lines ?? [];
+function dropLog(id: string) {
+  logBytes -= logs.get(id)?.bytes ?? 0;
+  logs.delete(id);
+}
+export function clearJobLogs() { logs.clear(); logBytes = 0; }
+export function deleteJob(id: string) {
+  db.prepare("DELETE FROM jobs WHERE id=?").run(id);
+  dropLog(id);
+  announce("jobs");
+}
 export function addLog(id: string, line: string) {
-  const l = logs.get(id) || [];
-  l.push(line.slice(0, 2000));
-  if (l.length > 1500) l.splice(0, 500);
-  logs.set(id, l);
-  bus.emit(`job:${id}`, { type: "log", line: line.slice(0, 2000) });
+  const log = logs.get(id) ?? { lines: [], bytes: 0 };
+  dropLog(id);
+  // A substring may otherwise keep its entire backing buffer alive.
+  const text = Buffer.from(line.slice(0, 2000), "utf16le").toString("utf16le");
+  log.lines.push(text);
+  log.bytes += text.length * 2;
+  if (log.lines.length > 1500) for (const old of log.lines.splice(0, 500)) log.bytes -= old.length * 2;
+  logs.set(id, log);
+  logBytes += log.bytes;
+  while (logs.size > 100 || logBytes > 16 * 1024 * 1024) dropLog(logs.keys().next().value!);
+  bus.emit(`job:${id}`, { type: "log", line: text });
 }
 
 const children = new Set<ChildProcess>();

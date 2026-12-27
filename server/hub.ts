@@ -3,12 +3,11 @@ import path from "node:path";
 import { AppError, secretGet, settings } from "./core.ts";
 import { startDownload, type DownloadFile } from "./downloads.ts";
 import { isHelper, quantFromName } from "./gguf.ts";
-import { fit, hardware } from "./hardware.ts";
+import { fit, hardware, type Hardware } from "./hardware.ts";
 import { mlxInfo } from "./mlx.ts";
 import { modelsDir } from "./models.ts";
 
-export async function hf<T = any>(route: string): Promise<T> {
-  const token = secretGet("hf");
+export async function hf<T = any>(route: string, token = secretGet("hf")): Promise<T> {
   let res: Response;
   try {
     res = await fetch(settings().hfEndpoint + route, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(20000) });
@@ -84,13 +83,18 @@ export async function downloadWeights(repo: string) {
   return startDownload(repo, path.join(modelsDir(), ...repo.split("/")), files.filter((f) => !f.path.endsWith(".py")).map((f) => asFile(repo, f)));
 }
 
+/** On a PC, MLX keeps the whole model on NVIDIA cards. A Mac has unified memory. */
+export function mlxFit(size: number, hw: Hardware, metal: boolean) {
+  if (metal) return fit(size, hw);
+  return fit(size, { ...hw, gpus: hw.gpus.filter((g) => g.vendor === "nvidia") }) === "gpu" ? "gpu" : "too-big";
+}
+
 /** An MLX repository holds one version, so there is nothing to choose. This says what it needs before the download. */
 export async function mlxVersion(repo: string) {
   const [files, hw, config] = await Promise.all([tree(repo), hardware(), hf(`/${repoOk(repo)}/resolve/main/config.json`).catch((e) => { if (e.status === 404) return null; throw e; })]);
   const size = files.filter((f) => !f.path.includes("/") && /\.safetensors$/.test(f.path)).reduce((s, f) => s + (f.lfs?.size ?? f.size), 0), app = mlxInfo(), type = config?.model_type || "";
   const bits = config?.quantization?.bits;
-  // On a PC, MLX keeps the whole model on the NVIDIA card. A Mac has one memory for everything.
-  const room = app?.variant === "metal" ? fit(size, hw) : fit(size, { ...hw, gpus: hw.gpus.filter((g) => g.vendor === "nvidia") }) === "gpu" ? "gpu" : "too-big";
+  const room = mlxFit(size, hw, app?.variant === "metal");
   const why = !size || !config ? "This repository has no model that MLX can run." : app && !app.types.includes(type) ? `MLX doesn't know this type of model yet${type ? ` (${type})` : ""}.` : "";
   return { repo, size, quant: bits ? `${bits}-bit` : "Full size", fit: room, why };
 }

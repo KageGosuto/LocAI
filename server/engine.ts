@@ -132,7 +132,7 @@ export function findUp(root: string, name: string): string | null {
 
 export interface LoadOptions { contextSize?: number; gpuLayers?: number }
 export interface Loaded {
-  id: string; name: string; status: "loading" | "ready"; port: number; key: string; context: number; vision: boolean; tools?: boolean; since: number; lastUsed: number; busy: number;
+  id: string; name: string; status: "loading" | "ready"; port: number; key: string; context: number; vision: boolean; tools?: boolean; thinking?: boolean; since: number; lastUsed: number; busy: number;
   options: LoadOptions; log: string[]; ready: Promise<void>;
   /** Where requests go. */
   base: string;
@@ -242,7 +242,7 @@ async function start(m: LocalModel, options: LoadOptions): Promise<Loaded> {
 /** Starts the program that holds a model, and waits until it answers. Both engines are asked the same questions. */
 async function run(m: LocalModel, server: string, args: string[], where: { cwd: string; env: NodeJS.ProcessEnv }, { port, key, context, options }: Pick<Loaded, "port" | "key" | "context" | "options">): Promise<Loaded> {
   const child = track(spawn(server, args, { ...where, windowsHide: true, detached: !isWin, stdio: ["ignore", "pipe", "pipe"] }));
-  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, tools: m.info?.tools, mlx: m.mlx, since: Date.now(), lastUsed: Date.now(), busy: 0, options, base: `http://127.0.0.1:${port}/v1`, child, log: [], ready: Promise.resolve() };
+  const l: Loaded = { id: m.id, name: m.name, status: "loading", port, key, context, vision: !!m.projector, tools: m.info?.tools, thinking: m.info?.thinking, mlx: m.mlx, since: Date.now(), lastUsed: Date.now(), busy: 0, options, base: `http://127.0.0.1:${port}/v1`, child, log: [], ready: Promise.resolve() };
   const onData = (d: Buffer) => { l.log.push(...d.toString().split(/\r?\n/).filter(Boolean)); if (l.log.length > 400) l.log.splice(0, 200); };
   child.stdout!.on("data", onData);
   child.stderr!.on("data", onData);
@@ -280,7 +280,7 @@ async function run(m: LocalModel, server: string, args: string[], where: { cwd: 
 }
 
 async function startBest(m: LocalModel, ref: string): Promise<Loaded> {
-  const l: Loaded = { id: m.id, name: m.name, status: "loading", port: 0, key: "", context: 0, vision: !!m.projector, tools: m.info?.tools, since: Date.now(), lastUsed: Date.now(), busy: 0, options: {}, base: "", magnitude: ref, log: [], ready: Promise.resolve() };
+  const l: Loaded = { id: m.id, name: m.name, status: "loading", port: 0, key: "", context: 0, vision: !!m.projector, tools: m.info?.tools, thinking: m.info?.thinking, since: Date.now(), lastUsed: Date.now(), busy: 0, options: {}, base: "", magnitude: ref, log: [], ready: Promise.resolve() };
   loaded.set(m.id, l);
   announce("engine");
   l.ready = (async () => {

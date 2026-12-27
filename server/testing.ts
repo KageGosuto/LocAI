@@ -58,3 +58,7 @@ export { programAccess } from "./access.ts";
 export { farPorts } from "./far.ts";
 export { newer, pace, readLatest } from "./updates.ts";
 export { partsId } from "./parts.ts";
+export { startTraining, stopTraining } from "./training.ts";
+export { scheduleDue } from "./agents.ts";
+export { addLog, jobLog, activeJob } from "./jobs.ts";
+export { mlxFit } from "./hub.ts";

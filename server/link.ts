@@ -14,7 +14,7 @@ import type { TLSSocket } from "node:tls";
 import { createGzip } from "node:zlib";
 import { WebSocketServer, type WebSocket } from "ws";
 import { fingerprint, makeCert, pemPrint, readable } from "./cert.ts";
-import { AppError, announce, errText, kvGet, kvSet, notFound, secretGet, secretSet, VERSION } from "./core.ts";
+import { AppError, announce, errText, hasStoredSecret, kvGet, kvSet, notFound, secretGet, secretSet, VERSION } from "./core.ts";
 import { space } from "./drives.ts";
 import { closeFar, farAddress, farReady, farState, isFarId, openFar, sortFar } from "./far.ts";
 import { listen, readBody, sendJson } from "./http.ts";
@@ -189,7 +189,17 @@ async function start() {
   problem = "";
   let key = "", cert = "";
   try { ({ key, cert } = JSON.parse(secretGet("link"))); } catch { /* None yet, or it was locked by another Windows account. */ }
-  if (!readable(key, cert)) { ({ key, cert } = makeCert()); secretSet("link", JSON.stringify({ key, cert })); if (saved().phones.length) save({ phones: [] }); }
+  if (!readable(key, cert)) {
+    // Never replace a locked identity or revoke its existing pairings.
+    if (hasStoredSecret("link")) {
+      problem = "LocAI can't read the saved phone key. Open the desktop app with the original system account and unlock its key store.";
+      return announce("phone");
+    }
+    ({ key, cert } = makeCert());
+    try { secretSet("link", JSON.stringify({ key, cert })); }
+    catch (e) { problem = errText(e); return announce("phone"); }
+    if (saved().phones.length) save({ phones: [] });
+  }
   print = pemPrint(cert);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   const s = https.createServer({ key, cert, requestCert: true, rejectUnauthorized: false, minVersion: "TLSv1.3", secureOptions: constants.SSL_OP_NO_TICKET, handshakeTimeout: 10_000 }, (req, res) => void handle(req, res).catch((e) => sendJson(res, e instanceof AppError ? e.status : 400, { error: errText(e) })));

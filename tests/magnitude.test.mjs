@@ -129,6 +129,7 @@ test("Magnitude comes by itself, and what was downloaded already is used again",
   let files = 0; releases.on("request", (q) => { files += q.url === "/file"; });
   const { kvGet, kvSet } = t;
   s = await t.startServer({ dataDir: path.join(root, "fresh"), port: 0, token: "tok", magnitude: true }); base = `http://127.0.0.1:${s.port}`;
+  await api("PATCH", "settings", { searchOtherApps: false });
   assert.equal((await api("GET", "magnitude")).soon, true); assert.equal(kvGet("magnitude", null), null);
   const m = await until(async () => { const x = await api("GET", "magnitude"); if (x.job?.status === "failed") throw new Error(x.job.error); return x.installed && x.models.length && x; });
   assert.equal(m.soon, false); assert.equal(files, 1); assert.equal((await api("GET", "models")).length, 0, "no model comes without asking");

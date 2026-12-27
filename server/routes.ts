@@ -7,7 +7,7 @@ import * as chat from "./chat.ts";
 import * as create from "./create.ts";
 import { lookStore, startMove, stopMove, storeState } from "./move.ts";
 import { chosenStore, storeMissing } from "./store.ts";
-import { AppError, bus, dataDir, db, newId, secretGet, secretSet, settings, VERSION } from "./core.ts";
+import { AppError, bus, dataDir, db, newId, secretGet, secretSet, secretStorage, settings, VERSION } from "./core.ts";
 import * as data from "./datasets.ts";
 import * as dl from "./downloads.ts";
 import { engineInfo, installEngine, loadModel, publicLoaded, together, unloadModel } from "./engine.ts";
@@ -15,7 +15,7 @@ import { cancelJob, quants, startExport } from "./exporter.ts";
 import { hardware } from "./hardware.ts";
 import { hf, downloadModel, downloadWeights, mlxVersion, modelVersions, searchModels } from "./hub.ts";
 import { Router, sendFile, sse } from "./http.ts";
-import { getJob, jobLog, listJobs, metrics } from "./jobs.ts";
+import { deleteJob, getJob, jobLog, listJobs, metrics } from "./jobs.ts";
 import * as cards from "./cards.ts";
 import { screenReady } from "./screen-tools.ts";
 import * as docs from "./knowledge.ts";
@@ -68,6 +68,7 @@ const follow = (c: any, emitter: { on: any; off: any }, topic: string, first?: u
 router
   .on("GET /api/events", (c) => void follow(c, bus, "event", [{ topic: "downloads", data: dl.listDownloads() }]))
   .on("GET /api/status", async () => { const hw = await hardware(); return {
+    secretStorage: secretStorage(),
     version: VERSION, engine: engineInfo(), magnitude: magnitudeInfo(), best: !!hostName(), loaded: publicLoaded(), hardware: hw, check: checked(hw), python: pythonReady(), settings: settings(),
     hasHfToken: !!secretGet("hf"), dataDir, storeMissing: storeMissing() ? chosenStore() : "", hears: !!create.usual("listen"), screenReady: screenReady(), programs: [...(blender.blenderReady() ? ["blender"] : []), ...(godot.godotReady() ? ["godot"] : [])],
   }; })
@@ -82,10 +83,12 @@ router
     return s;
   })
   .on("PUT /api/hf-token", async (c) => {
-    const { token } = await c.json();
-    const old = secretGet("hf");
-    secretSet("hf", String(token || "").trim());
-    if (token) try { return { name: (await hf("/api/whoami-v2")).name }; } catch (e) { secretSet("hf", old); throw (e as any).status === 502 ? e : new AppError("Hugging Face didn't accept this token."); }
+    const token = String((await c.json()).token || "").trim();
+    if (!token) return secretSet("hf", "");
+    let name: string;
+    try { name = (await hf("/api/whoami-v2", token)).name; } catch (e) { throw (e as any).status === 502 ? e : new AppError("Hugging Face didn't accept this token."); }
+    secretSet("hf", token);
+    return { name };
   })
   .on("GET /api/store", () => storeState())
   .on("POST /api/store/look", async (c) => lookStore((await c.json()).folder))
@@ -353,6 +356,5 @@ router
     const j = getJob(c.params.id);
     if (["running", "stopping"].includes(j.status)) throw new AppError("Stop this first.");
     if (j.kind === "train") train.deleteRun(j.id);
-    db.prepare("DELETE FROM jobs WHERE id=?").run(j.id);
-    bus.emit("event", { topic: "jobs", data: null });
+    deleteJob(j.id);
   });

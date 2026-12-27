@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import type * as Iroh from "@number0/iroh";
-import { errText, secretGet, secretSet } from "./core.ts";
+import { errText, hasStoredSecret, secretGet, secretSet } from "./core.ts";
 
 const NAME = new TextEncoder().encode("locai/1"), isId = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
 export { isId as isFarId };
@@ -65,7 +65,10 @@ export async function openFar(port: number, may: (id: string) => boolean, tell: 
   try {
     const lib = library(), b = lib.Endpoint.builder(), relay = process.env.LOCAI_RELAY;
     let key = secretGet("far");
-    if (!isId(key)) secretSet("far", (key = Buffer.from(lib.SecretKey.generate().toBytes()).toString("hex")));
+    if (!isId(key)) {
+      if (hasStoredSecret("far")) throw new Error("LocAI can't read the saved key for this connection. Unlock your system key store and restart the desktop app.");
+      secretSet("far", (key = Buffer.from(lib.SecretKey.generate().toBytes()).toString("hex")));
+    }
     // Tests use a relay of their own, or none.
     if (relay) { b.applyMinimal(); b.relayMode(relay === "none" ? lib.RelayMode.disabled() : lib.RelayMode.customFromUrls([relay])); } else b.applyN0();
     b.secretKey(Buffer.from(key, "hex")); b.alpns([NAME]);

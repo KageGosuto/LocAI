@@ -11,7 +11,7 @@ export function ModelStore() {
   const go = () => act(async () => { const job = await post("store/move", { folder: plan.folder }); setPlan(null); setFolder(""); await reload(); return job; }, plan?.size ? undefined : "Folder changed");
   const j = data?.job, moving = j?.status === "running", full = plan && !plan.quick && plan.size > 0 && plan.free < plan.size + 1e9;
   return <section className="card"><h2>Where models are saved</h2>
-    <Problem text={error || (data?.missing ? "This folder can't be found. Connect its drive to use the models in it, or choose another folder." : "")} />
+    <Problem text={error || data?.recovery || (data?.missing ? "This folder can't be found. Connect its drive to use the models in it, or choose another folder." : "")} />
     {data && <p><code>{data.folder}</code></p>}
     <p className="help">{data && !data.missing && `Your models take ${size(data.size)}, and ${size(data.free)} is free there. `}Chat models and the ones for pictures, video and sound go here. Chats and settings stay where they are.</p>
     {moving ? <><p className="wait" role="status"><span className="spin" />{j.state.phase}{j.state.total ? `, ${size(j.state.received || 1)} of ${size(j.state.total)}` : ""}</p>{j.state.total > 0 && <Bar value={j.state.received} total={j.state.total} />}<Button busy={busy} onClick={() => act(() => post("store/stop"), "Stopped. Your models are where they were.")}>Stop moving</Button></>

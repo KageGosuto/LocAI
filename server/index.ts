@@ -8,10 +8,10 @@ import { bringMagnitude, leaveMagnitude, stopMagnitude } from "./magnitude.ts";
 import { startAgents, stopAgents, type Desk, type Notice } from "./agents.ts";
 import { closeBrowser, openBrowser, type Driver } from "./browser.ts";
 import { stopAllRuns } from "./chat.ts";
-import { bus, type Cipher, db, openCore } from "./core.ts";
+import { bus, type Cipher, closeSecrets, db, openCore } from "./core.ts";
 import { restoreDownloads } from "./downloads.ts";
 import { dispatch, listen, sendJson, serveStatic } from "./http.ts";
-import { killAll, childPids } from "./jobs.ts";
+import { killAll, childPids, clearJobLogs } from "./jobs.ts";
 import { closeLink, cutLink, linkState, openLink, type ScreenSource } from "./link.ts";
 import { closeMcp } from "./mcp.ts";
 import { setTrash } from "./files.ts";
@@ -94,6 +94,8 @@ export async function startServer(o: { dataDir: string; port?: number; cipher?: 
       server.closeAllConnections();
       server.close();
       await new Promise((r) => setTimeout(r, 200));
+      closeSecrets();
+      clearJobLogs();
       db.close();
     },
   };

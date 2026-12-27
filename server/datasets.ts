@@ -107,7 +107,10 @@ export const uploadDataset = async (name: string, data: Buffer) => saveRows(name
 
 export async function* readRows(id: string) {
   getDataset(id);
-  for await (const l of readline.createInterface({ input: fs.createReadStream(file(id)), crlfDelay: Infinity })) if (l) yield JSON.parse(l);
+  const input = fs.createReadStream(file(id));
+  try {
+    for await (const l of readline.createInterface({ input, crlfDelay: Infinity })) if (l) yield JSON.parse(l);
+  } finally { input.destroy(); } // A preview or a cancelled training run may stop before EOF.
 }
 export async function previewDataset(id: string, offset: number, limit: number) {
   const d = getDataset(id);
