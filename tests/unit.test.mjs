@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import * as t from "../dist-test/testing.mjs";
+import { tinyGguf } from "./mock-llm.mjs";
 
 test("CSV keeps quotes, commas and line breaks inside fields", () => {
   assert.deepEqual(t.parseCsv('q,a\r\n"one, ""two""","line\nbreak"\r\nx,\r\n'), [{ q: 'one, "two"', a: "line\nbreak" }, { q: "x", a: "" }]);
@@ -18,6 +22,24 @@ test("rows become messages, and unusable rows are dropped", () => {
 });
 test("quantization names are read from file names", () => {
   for (const [f, q] of [["Qwen3-8B-UD-Q4_K_XL.gguf", "UD-Q4_K_XL"], ["m-Q8_0.gguf", "Q8_0"], ["a.IQ2_XXS.gguf", "IQ2_XXS"], ["a-BF16.gguf", "BF16"], ["a-Q4_K_M-00001-of-00003.gguf", "Q4_K_M"], ["plain.gguf", undefined]]) assert.equal(t.quantFromName(f), q, f);
+});
+test("files that only go with another model are told apart", () => {
+  for (const f of ["DeepSeek-V4.1-Flash-1214-DSpark.gguf", "lora/DeepSeek-V4.1-Flash-1214-Uncensored-LoRA.gguf", "mmproj-x-BF16.gguf", "LFM2.5-2.6B-DSpark-Q8_0.gguf", "mtp-Qwen4.gguf", "dflash2-x.gguf", "x-LiLiCorr.gguf", "x-draft-F16.gguf", "adapters/x.gguf"]) assert.ok(t.isHelper(f), f);
+  for (const f of ["DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M.gguf", "Q2_K-Fast/DeepSeek-V4.1-Q2_K-Fast.gguf", "GLM-5-MTP-Q4_K_M.gguf", "Explorar-7B-Q4_K_M.gguf", "Story-LoRA-merged-Q4_K_M.gguf", "Sparkle-Q8_0.gguf"]) assert.ok(!t.isHelper(f), f);
+});
+test("a file that can't chat by itself says so, whatever its name", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "locai-helper-"));
+  try {
+    const kind = (...a) => { const f = path.join(root, "m.gguf"); fs.writeFileSync(f, tinyGguf("", 4096, ...a)); return t.readGguf(f).helper; };
+    assert.deepEqual([kind(), kind("dflash"), kind("deepseek41", "adapter")], [undefined, "draft", "adapter"]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+test("a failed load shows the reason, not the last line", () => {
+  const end = ["0.05.1 E llama_model_load_from_file_impl: failed to load model", "0.05.2 E srv server_run_i: exiting due to model loading error"];
+  assert.match(t.explain(["llama_model_load: error loading model: missing tensor 'token_embd.weight'", ...end], 1), /isn't a complete model.*token_embd/);
+  assert.match(t.explain(["llama_model_load: error loading model: tensor data is out of bounds", ...end], 1), /code 1\)\. tensor data is out of bounds$/);
+  assert.match(t.explain(["E gguf_init: failed to read magic", ...end], 1), /read magic/);
+  assert.match(t.explain(end, 1), /exiting due to/);
 });
 const names = ["cudart-llama-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-13.5-x64.zip", "llama-b1-bin-win-cuda-12.4-x64.zip", "llama-b1-bin-win-cuda-13.5-x64.zip", "llama-b1-bin-win-cpu-x64.zip", "llama-b1-bin-win-cpu-arm64.zip", "llama-b1-bin-win-vulkan-x64.zip", "llama-b1-bin-ubuntu-x64.tar.gz", "llama-b1-bin-ubuntu-vulkan-x64.tar.gz"].map((name) => ({ name }));
 const hw = (o) => ({ platform: "win32", arch: "x64", cuda: 0, gpus: [], ram: 32e9, ...o });

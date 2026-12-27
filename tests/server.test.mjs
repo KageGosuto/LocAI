@@ -294,6 +294,13 @@ test("answers can be stopped, retried and edited into branches", async () => {
   assert.match((await api("GET", `/api/chats/${c.id}/export?format=md`)).text, /quick comparison/);
   assert.ok((await api("GET", "/api/chats?q=quick%20comparison")).some((x) => x.id === c.id));
 });
+test("a file that only speeds up another model is not loaded", async () => {
+  fs.mkdirSync(path.join(root, "mine/fast")); const file = path.join(root, "mine/fast/fast-Q8_0.gguf"); fs.writeFileSync(file, tinyGguf("", 4096, "dflash"));
+  await api("POST", "/api/models/file", { path: file });
+  const m = (await api("GET", "/api/models?fresh")).find((x) => x.name.includes("fast")); assert.match(m.problem, /can't chat by itself/);
+  await assert.rejects(api("POST", `/api/models/${m.id}/load`, {}), /only speeds up another model/);
+  await api("DELETE", `/api/models/${m.id}`).catch(() => {}); fs.rmSync(path.dirname(file), { recursive: true });
+});
 test("several models answer in one chat and know who said what", async () => {
   fs.writeFileSync(path.join(root, "mine/second.gguf"), Buffer.concat([tinyGguf(), Buffer.alloc(32)]));
   await api("POST", "/api/models/file", { path: path.join(root, "mine/second.gguf") });

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.9.4
+
+- **Files that can't chat no longer look like versions of a model.** Some Hugging Face pages also hold a small file that only speeds up the real model, or an adapter that only changes it. LocAI could suggest one because it was the only file that fit, and it then failed to load. They are left out now, also in the GitHub tab.
+- If you already have such a file, LocAI says what it is on the Models page instead of trying to load it.
+- When a model fails to load, the message shows the engine's reason instead of only "exiting due to model loading error".
+
 ## 0.9.3
 
 - **The Hugging Face list counts Magnitude too.** When you open a model's versions, LocAI asks Magnitude how each one would run on your computer, and shows the speed to expect. Magnitude can read part of a large model from your disk, so many versions that said "Too large for this computer" can run after all. Only the ones that neither engine can run stay red.

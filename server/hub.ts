@@ -2,7 +2,7 @@
 import path from "node:path";
 import { AppError, secretGet, settings } from "./core.ts";
 import { startDownload, type DownloadFile } from "./downloads.ts";
-import { quantFromName } from "./gguf.ts";
+import { isHelper, quantFromName } from "./gguf.ts";
 import { fit, hardware } from "./hardware.ts";
 import { mlxInfo } from "./mlx.ts";
 import { modelsDir } from "./models.ts";
@@ -50,8 +50,8 @@ export async function modelVersions(repo: string) {
   const projector = ggufs.filter((f) => /mmproj/i.test(path.basename(f.path))).sort((a, b) => Number(/f16/i.test(b.path)) - Number(/f16/i.test(a.path)) || a.size - b.size)[0];
   const groups = new Map<string, TreeEntry[]>();
   for (const f of ggufs) {
-    // Helper files that speed up another model can't chat by themselves.
-    if (/mmproj|imatrix|^(mtp|dflash\d?|eagle\d?|draft(er)?)[-_.]/i.test(path.basename(f.path))) continue;
+    // Files that only go with another model can't chat by themselves.
+    if (isHelper(f.path)) continue;
     const key = f.path.replace(/-\d{5}-of-\d{5}\.gguf$/i, ".gguf");
     groups.set(key, [...(groups.get(key) || []), f]);
   }
