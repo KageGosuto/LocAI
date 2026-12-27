@@ -176,7 +176,9 @@ export function lightOf(fit: any): Suits & { speed: number } {
   const speed = p?._tag === "Estimated" ? p.samples.reduce((a: any, b: any) => (Math.abs(b.contextTokens - at) < Math.abs(a.contextTokens - at) ? b : a)).estimatedTokensPerSecond : 0;
   // Without a graphics card the processor counts as the device, and a Mac has one memory for both.
   const main = fit.memory?.requiredSystemMemoryBytes >= (place.deviceBytes || 0) + (place.hostBytes || 0) ? (place.deviceBytes || 0) + (place.hostBytes || 0) : place.hostBytes, card = main === place.hostBytes ? place.deviceBytes : 0;
-  const where = [card && `${gb(card)} on the graphics card`, main && `${gb(main)} in main memory`, place.diskBytes && `${gb(place.diskBytes)} read from the disk as needed`].filter(Boolean).join(", ");
+  // Parts of a model that answers use a little at a time, and tables that only get looked things up in.
+  const disk = (place.diskBytes || 0) + (place.lookupDiskBytes || 0);
+  const where = [card && `${gb(card)} on the graphics card`, main && `${gb(main)} in main memory`, disk && `${gb(disk)} read from the disk as needed`].filter(Boolean).join(", ");
   const uses = where ? ` It takes ${where}.` : "", words = `about ${speed < 10 ? speed.toFixed(1) : Math.round(speed)} tokens a second in a long chat`;
   if (!speed) return { level: "fair", word: "Fits", text: `It fits on this computer. How fast it will be isn't known${p?._tag === "Pending" ? " yet, because Magnitude is still measuring" : ""}.${uses}`, speed };
   if (speed < 1) return { level: "poor", word: "Too slow", text: `It fits, but Magnitude expects less than one word a second on this computer.${uses}`, speed };
