@@ -50,7 +50,8 @@ export async function modelVersions(repo: string) {
   const projector = ggufs.filter((f) => /mmproj/i.test(path.basename(f.path))).sort((a, b) => Number(/f16/i.test(b.path)) - Number(/f16/i.test(a.path)) || a.size - b.size)[0];
   const groups = new Map<string, TreeEntry[]>();
   for (const f of ggufs) {
-    if (/mmproj|imatrix/i.test(path.basename(f.path))) continue;
+    // Helper files that speed up another model can't chat by themselves.
+    if (/mmproj|imatrix|^(mtp|dflash\d?|eagle\d?|draft(er)?)[-_.]/i.test(path.basename(f.path))) continue;
     const key = f.path.replace(/-\d{5}-of-\d{5}\.gguf$/i, ".gguf");
     groups.set(key, [...(groups.get(key) || []), f]);
   }

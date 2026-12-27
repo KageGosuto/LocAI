@@ -1,5 +1,12 @@
 # Changes
 
+## 0.9.3
+
+- **The Hugging Face list counts Magnitude too.** When you open a model's versions, LocAI asks Magnitude how each one would run on your computer, and shows the speed to expect. Magnitude can read part of a large model from your disk, so many versions that said "Too large for this computer" can run after all. Only the ones that neither engine can run stay red.
+- What you download from there runs with Magnitude when that is the engine that suits it. Kinds of models that Magnitude doesn't know still run with llama.cpp, as before.
+- A version that only fits with short chats says so, and so does one that is too large for the free space on your drive.
+- Small helper files that only speed up another model no longer show as versions of it.
+
 ## 0.9.2
 
 - **Choose where your models are saved.** Settings has **Where models are saved**. Pick a folder, such as one on a larger drive, and LocAI moves the models you have there and saves new ones there too. That covers chat models, the ones from Best for this PC, and the ones for pictures, video and sound. Chats and settings stay where they are.

@@ -98,7 +98,7 @@ export function bringMagnitude() {
   };
   later();
 }
-export function leaveMagnitude() { stopped = true; clearTimeout(next); }
+export function leaveMagnitude() { stopped = true; clearTimeout(next); looks.clear(); }
 
 // The running program
 interface Service { child: ChildProcess; port: number; env: NodeJS.ProcessEnv; log: string[]; end(): void }
@@ -176,7 +176,9 @@ export function lightOf(fit: any): Suits & { speed: number } {
   const speed = p?._tag === "Estimated" ? p.samples.reduce((a: any, b: any) => (Math.abs(b.contextTokens - at) < Math.abs(a.contextTokens - at) ? b : a)).estimatedTokensPerSecond : 0;
   // Without a graphics card the processor counts as the device, and a Mac has one memory for both.
   const main = fit.memory?.requiredSystemMemoryBytes >= (place.deviceBytes || 0) + (place.hostBytes || 0) ? (place.deviceBytes || 0) + (place.hostBytes || 0) : place.hostBytes, card = main === place.hostBytes ? place.deviceBytes : 0;
-  const where = [card && `${gb(card)} on the graphics card`, main && `${gb(main)} in main memory`, place.diskBytes && `${gb(place.diskBytes)} read from the disk as needed`].filter(Boolean).join(", ");
+  // Parts of a model that answers use a little at a time, and tables that only get looked things up in.
+  const disk = (place.diskBytes || 0) + (place.lookupDiskBytes || 0);
+  const where = [card && `${gb(card)} on the graphics card`, main && `${gb(main)} in main memory`, disk && `${gb(disk)} read from the disk as needed`].filter(Boolean).join(", ");
   const uses = where ? ` It takes ${where}.` : "", words = `about ${speed < 10 ? speed.toFixed(1) : Math.round(speed)} tokens a second in a long chat`;
   if (!speed) return { level: "fair", word: "Fits", text: `It fits on this computer. How fast it will be isn't known${p?._tag === "Pending" ? " yet, because Magnitude is still measuring" : ""}.${uses}`, speed };
   if (speed < 1) return { level: "poor", word: "Too slow", text: `It fits, but Magnitude expects less than one word a second on this computer.${uses}`, speed };
@@ -248,7 +250,7 @@ function watch() {
 }
 
 /** A model that fits in memory can still be too large for the disk. */
-export function withSpace(m: Best, free: number): Best {
+export function withSpace<T extends Pick<Best, "state" | "size" | "suits" | "fits">>(m: T, free: number): T {
   // Magnitude wants some room beside the model itself.
   if (m.state || free >= m.size * 1.05 + 1e9) return m;
   return { ...m, fits: false, suits: { level: "poor", word: "Disk too full", text: `It needs ${gb(m.size)} on the drive where LocAI keeps its models, and only ${gb(free)} is free there. Make some room first.` } };
@@ -274,6 +276,59 @@ const listed = (id: unknown) => { const m = all.find((x) => x.id === id); if (!m
 export async function getBest(id: string) { listed(id); await ask("pull", id); await read(); watch(); }
 export async function cancelBest(id: string) { listed(id); await ask("cancel", id); await read(); }
 export async function removeBest(ref: string) { await ask("rm", ref); await read(); forgetModels(); }
+
+// Any file on Hugging Face, not only the models on its own list
+export interface HubFile { ref: string; size: number; suits: Suits; speed: number; fits: boolean; short: number; state: Best["state"] }
+interface HubLook { at: number; since: number; busy: boolean; problem: string; best: string; files: Record<string, HubFile> | null; more: boolean }
+const looks = new Map<string, HubLook>();
+/** What Magnitude says about each version in a repository, under the name that the Hugging Face page has for it. */
+export function readHub(said: any): Pick<HubLook, "best" | "files" | "more"> {
+  const files: Record<string, HubFile> = {};
+  let best = "", more = false;
+  for (const v of said.inspection?.versions || []) {
+    const a = v.assessment, key = String(v.files?.[0] || "").replace(/-\d{5}-of-\d{5}\.gguf$/i, ".gguf");
+    // Without a verdict, or for a kind of model that Magnitude doesn't run, the page keeps LocAI's own words.
+    if (!key || (a?._tag !== "Fits" && a?._tag !== "DoesNotFit")) continue;
+    more ||= (a.residency?.performance ?? a.performance)?._tag === "Pending";
+    const short = a._tag === "DoesNotFit" ? a.tightFitContext?.tokens || 0 : 0;
+    let { speed, ...suits } = lightOf(a);
+    if (short) {
+      speed = a.tightFitContext.estimatedTokensPerSecond || 0;
+      suits = speed && speed < 1 ? { level: "poor", word: "Too slow", text: "It only fits with short chats, and Magnitude expects less than one word a second on this computer." } : { level: "fair", word: "Short chats only", text: `It fits when a chat stays under ${short.toLocaleString("en")} tokens, which is about ${(Math.round((short * 0.75) / 100) * 100).toLocaleString("en")} words.` };
+    }
+    files[key] = { ref: v.modelId, size: v.downloadBytes || v.sizeBytes, suits, speed, fits: a._tag === "Fits" || !!short, short, state: "" };
+    if (v.recommended && files[key].fits) best = key;
+  }
+  return { best, files, more };
+}
+async function askHub(repo: string, l: HubLook) {
+  l.busy = true;
+  try { Object.assign(l, readHub(await ask("show", repo)), { problem: "" }); } catch (e) { l.problem = errText(e); }
+  l.busy = false; l.at = Date.now();
+  announce("magnitude");
+}
+/** Asks Magnitude how the files of a repository would run here. The answer takes a while, so this says what is known so far. */
+export function lookHub(repo: string) {
+  if (!/^\w[\w.-]*\/[\w.-]+$/.test(repo) || repo.includes("..")) throw new AppError("Repository names look like owner/name.");
+  if (!hostName()) return { offered: false, installed: false, coming: false, busy: false, problem: "", best: "", files: null };
+  if (!magnitudeInfo() || installing) return { offered: true, installed: false, coming: !!installing || (times === 0 && !!next), busy: false, problem: "", best: "", files: null };
+  let l = looks.get(repo);
+  if (!l) looks.set(repo, (l = { at: 0, since: Date.now(), busy: false, problem: "", best: "", files: null, more: false }));
+  // Right after its install Magnitude is still measuring, so the speeds come in later.
+  const stale = Date.now() - l.at > (l.problem ? 60000 : l.more && Date.now() - l.since < 10 * 60000 ? 10000 : 10 * 60000);
+  if (!l.busy && stale) void askHub(repo, l);
+  const free = space()?.free ?? Infinity, here = new Set(kvGet<MagnitudeModel[]>("magnitudeModels", []).map((m) => m.ref));
+  const files = l.files && Object.fromEntries(Object.entries(l.files).map(([k, f]) => [k, withSpace({ ...f, state: all.find((m) => m.id === f.ref)?.state || (here.has(f.ref) ? "ready" as const : "" as const) }, free)]));
+  return { offered: true, installed: true, coming: false, busy: l.busy && !l.files, problem: l.files ? "" : l.problem, best: l.best, files };
+}
+/** Downloads one of those files with Magnitude, which then also runs it. */
+export async function getHub(repo: string, key: string) {
+  notMoving(); needStore();
+  const f = looks.get(repo)?.files?.[key];
+  if (!f?.fits) throw new AppError("Magnitude can't run that version here. Open the list again and choose another.");
+  await ask("pull", f.ref, ...(f.short ? ["--context", String(f.short)] : []));
+  await read(); watch();
+}
 
 /** Loads a model and answers with how long a chat it was given room for. */
 export async function loadBest(ref: string, wanted: () => boolean): Promise<number> {
