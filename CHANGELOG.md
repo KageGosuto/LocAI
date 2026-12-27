@@ -7,6 +7,7 @@
 - **gpt-oss models without a chat format work.** Some files of gpt-oss came without the format that the model talks in, so it was asked in the wrong one and answered with a mix of odd text and thinking. LocAI brings the right format for them.
 - When a model stops after thinking and writes no answer, the chat says so.
 - A model whose name holds two sizes, such as "bf16-Q4_K_M", shows the right one.
+- Turning the phone link off now also ends a connection that a phone was just setting up. Before, that phone could stay connected although the link was off.
 
 ## 0.9.4
 
