@@ -27,7 +27,7 @@ export { readLinux, readMac, readWindows } from "./drives.ts";
 export { HERMES } from "./hermes.ts";
 export { startMove, stopMove } from "./move.ts";
 export { deleteModel } from "./models.ts";
-export { ask as askMagnitude, loadBest, hostName, licenseOf, lightOf, pickRelease, readBest, withSpace } from "./magnitude.ts";
+export { ask as askMagnitude, getHub, loadBest, hostName, licenseOf, lightOf, pickRelease, readBest, readHub, withSpace } from "./magnitude.ts";
 export { mlxParts } from "./mlx.ts";
 export { licenses } from "./licenses.ts";
 export { commandFor, cutSound, frame, pictureInfo, progress, tellApart, whyFailed } from "./create.ts";

@@ -36,9 +36,12 @@ if (cmd === "serve") {
   const file = path.join(process.env.MAGNITUDE_DEV_DATA_DIR, "mock.json"), saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [];
   const state = Object.fromEntries(models.map((m) => [m.modelId, { _tag: "NotInstalled" }])), born = Date.now();
   const here = (id) => ({ _tag: "Installed", installation: { _tag: "Resolved", installedBytes: 2 * GB, primaryPath: `/made/up/${id}`, ownership: "Magnitude" }, residencyState: { _tag: "Unloaded" } });
-  for (const id of saved) state[id] = here(id);
+  for (const id of saved) { if (!state[id]) models.push(model(id, "Big", { size: 40 * GB })); state[id] = here(id); }
   const save = () => fs.writeFileSync(file, JSON.stringify(Object.keys(state).filter((id) => state[id].installation)));
   if (process.platform === "win32") setInterval(() => { try { process.kill(process.ppid, 0); } catch { process.exit(); } }, 300);
+  // Versions of a repository on Hugging Face. Pulling one makes it known, like in the real program.
+  const fit = (o) => model("x", "x", o).servingState.assessment, ver = (f, o = {}) => ({ label: f.match(/Q\d\w*/)[0], modelId: `hf:test/big/${f}`, files: [f], sizeBytes: 40 * GB, downloadBytes: 40 * GB, recommended: false, assessment: fit({ speed: 4, disk: 30 * GB }), ...o });
+  const hub = { inspection: { source: { _tag: "HuggingFace", repository: "test/big", commit: "0".repeat(40) }, displayName: "Big", versions: [ver("Big-Q2_K.gguf", { sizeBytes: 9, downloadBytes: 9, assessment: fit({ speed: 0.2 }) }), ver("Big-Q4_K_M.gguf", { recommended: true }), ver("Big-Q5_K_M.gguf", { assessment: { _tag: "DoesNotFit", tightFitContext: { tokens: 8192, estimatedTokensPerSecond: 2 } } }), ver("Q8/Big-Q8_0-00001-of-00002.gguf", { files: ["Q8/Big-Q8_0-00001-of-00002.gguf", "Q8/Big-Q8_0-00002-of-00002.gguf"], assessment: { _tag: "DoesNotFit" } }), ver("Big-Q6_K.gguf", { assessment: { _tag: "Unsupported", reasons: [] } })] }, drafters: [] };
   const act = { pull(id) {
     let n = 0; if (state[id]._tag === "Installing") return;
     const step = () => { if (state[id]._tag !== "Installing" && n) return; if (id === "broken:q4" && n === 2) return void (state[id] = { _tag: "InstallFailed", failure: { _tag: "InsufficientDiskSpace", requiredBytes: 9 * GB, availableBytes: GB } }); if (++n > 8) { state[id] = here(id); return save(); } state[id] = { _tag: "Installing", progress: { stage: "downloading", completedBytes: n * 0.2 * GB, totalBytes: 2 * GB } }; setTimeout(step, 300); }; step();
@@ -48,9 +51,11 @@ if (cmd === "serve") {
     if (q.url === "/health") return r.end("{}");
     let b = ""; for await (const c of q) b += c;
     if (q.url === "/mock") {
-      const [name, id] = JSON.parse(b), initializing = Date.now() - born < 600, full = models.map((m) => ({ ...m, acquisitionState: state[m.modelId] }));
-      if (name === "recommend") return r.end(JSON.stringify({ initializing, models: initializing ? [] : full.map((m, i) => ({ base: i === 0, rungs: 1, meetsTarget: true, model: { ...m, acquisitionState: undefined } })) }));
+      const [name, id, ...more] = JSON.parse(b), initializing = Date.now() - born < 600, full = models.map((m) => ({ ...m, acquisitionState: state[m.modelId] }));
+      if (name === "recommend") return r.end(JSON.stringify({ initializing, models: initializing ? [] : full.filter((m) => !m.modelId.startsWith("hf:")).map((m, i) => ({ base: i === 0, rungs: 1, meetsTarget: true, model: { ...m, acquisitionState: undefined } })) }));
       if (name === "list") return r.end(JSON.stringify({ initializing, models: initializing ? [] : full.filter((m) => m.acquisitionState._tag !== "NotInstalled"), preparation: { assessment: { complete: true }, measurement: { _tag: "Measured" } }, unsupported: [], hidden: [], warnings: [] }));
+      if (name === "show" && id === "test/big") return setTimeout(() => r.end(JSON.stringify(hub)), 500);
+      if (name === "pull" && id.startsWith("hf:test/big/") && !state[id]) { models.push(model(id, `Big ${more.join(" ")}`.trim(), { size: 40 * GB })); state[id] = { _tag: "NotInstalled" }; }
       if (!state[id]) { r.statusCode = 400; return r.end(JSON.stringify({ error: { message: `No model ${id}` } })); }
       act[name](id); return r.end("{}");
     }
@@ -62,6 +67,6 @@ if (cmd === "serve") {
     r.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
   }).listen(port, "127.0.0.1");
 } else if (cmd === "models") {
-  const r = await fetch(`http://127.0.0.1:${port}/mock`, { method: "POST", body: JSON.stringify([sub, rest[0]]) }), t = await r.text();
+  const r = await fetch(`http://127.0.0.1:${port}/mock`, { method: "POST", body: JSON.stringify([sub, ...rest.filter((x) => x !== "--json")]) }), t = await r.text();
   if (r.ok) console.log(t); else { console.error(t); process.exitCode = 1; }
 }

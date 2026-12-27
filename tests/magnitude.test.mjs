@@ -82,6 +82,28 @@ test("a model is downloaded, chats, makes room and is deleted", async () => {
   assert.ok(!(await api("GET", "models")).length && !(await api("GET", "status")).loaded.length && (await best("smart:q4")).state === "");
 });
 
+test("files on Hugging Face are judged by Magnitude too, and it runs the ones that fit", async () => {
+  const look = (repo) => api("GET", `hub/magnitude?repo=${encodeURIComponent(repo)}`);
+  await assert.rejects(look("--all/x"), /owner\/name/);
+  assert.equal((await look("test/big")).busy, true, "it answers at once and checks meanwhile");
+  const h = await until(async () => { const x = await look("test/big"); return x.files && x; });
+  assert.deepEqual(Object.keys(h.files), ["Big-Q2_K.gguf", "Big-Q4_K_M.gguf", "Big-Q5_K_M.gguf", "Q8/Big-Q8_0.gguf"], "parts count as one, and what Magnitude can't run is left out");
+  assert.ok(h.best === "Big-Q4_K_M.gguf");
+  // Without the free space of the computer that runs this test.
+  const said = (key, a) => t.readHub({ inspection: { versions: [{ files: [key], modelId: "x", sizeBytes: 1, assessment: a }] } }).files[key];
+  assert.equal(said("a.gguf", { _tag: "DoesNotFit" }).fits, false); assert.equal(said("a.gguf", { _tag: "DoesNotFit" }).suits.word, "Too large"); assert.equal(said("a.gguf", undefined), undefined);
+  const short = said("a.gguf", { _tag: "DoesNotFit", tightFitContext: { tokens: 8192, estimatedTokensPerSecond: 2 } }); assert.ok(short.fits && short.speed === 2 && /8,192 tokens/.test(short.suits.text));
+  assert.equal(h.files["Big-Q2_K.gguf"].suits.word, "Too slow"); assert.equal(h.files["Q8/Big-Q8_0.gguf"].fits, false);
+  const other = await until(async () => { const x = await look("test/other"); return x.problem && x; }); assert.match(other.problem, /No model/); assert.equal(other.files, null);
+  await assert.rejects(api("POST", "hub/download", { repo: "test/other", key: "a.gguf", magnitude: true }), /can't run/);
+  await assert.rejects(t.getHub("test/big", "Q8/Big-Q8_0.gguf"), /can't run/);
+  await api("POST", "hub/download", { repo: "test/big", key: "Big-Q5_K_M.gguf", magnitude: true });
+  const id = "hf:test/big/Big-Q5_K_M.gguf", got = await until(async () => { const m = await best(id); return m?.state === "ready" && m; });
+  assert.equal(got.name, "Big --context 8192", "a file that only fits with short chats is told so"); assert.equal((await look("test/big")).files["Big-Q5_K_M.gguf"].state, "ready");
+  assert.match(JSON.stringify((await say(`local:${got.local}`, "Hi")).parts), /Hello from Magnitude/); assert.equal(mag.seen().at(-1).model, id);
+  await api("DELETE", `models/${got.local}`); assert.equal((await look("test/big")).files["Big-Q5_K_M.gguf"].state, "");
+});
+
 test("the light goes by speed, memory and free disk space", () => {
   const fits = (n, place = {}) => ({ _tag: "Fits", served: { contextLength: 32768 }, placement: place, residency: { performance: n ? { _tag: "Estimated", samples: [{ contextTokens: 32768, estimatedTokensPerSecond: n }] } : { _tag: "Pending" } } });
   assert.equal(t.lightOf(fits(25)).level, "good"); assert.equal(t.lightOf(fits(4)).level, "fair"); assert.match(t.lightOf(fits(4, { deviceBytes: 8e9, diskBytes: 3e10 })).text, /8.0 GB on the graphics card, 30 GB read from the disk/);

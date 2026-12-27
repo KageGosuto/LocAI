@@ -23,6 +23,7 @@ async function say(model, text, options, access) {
   let rest = "", last; for await (const x of r.body) { const l = (rest + Buffer.from(x)).split("\n"); rest = l.pop(); for (const y of l) if (y.startsWith("data:")) last = JSON.parse(y.slice(5)); }
   log("ANSWER", `${((Date.now() - at) / 1000).toFixed(1)}s`, JSON.stringify(last.message.parts).slice(0, 1500), JSON.stringify(last.message.meta)); return last.message;
 }
+const LARGE = "unsloth/Qwen4-35B-A3B-GGUF", SMALL = "unsloth/Qwen3.5-0.8B-GGUF";
 let failed = false;
 try {
   const c = await api("POST", "check"); log("DRIVES", JSON.stringify(c.drives)); assert.ok(c.drives.some((d) => d.here && d.free > 0));
@@ -59,6 +60,18 @@ try {
   const long = await say(ref, "word ".repeat(400000)); log("TOO LONG", JSON.stringify(long).slice(-400));
   await api("POST", `models/${here.local}/unload`); assert.equal((await api("GET", "status")).loaded.length, 0);
   await api("DELETE", `models/${here.local}`); assert.equal((await api("GET", "models")).length, 0);
+  // Any repository on Hugging Face: a large one is judged, and a small file that isn't on Magnitude's own list is downloaded and chats.
+  const judge = (repo) => until(async () => { const h = await api("GET", `hub/magnitude?repo=${encodeURIComponent(repo)}`); if (h.problem) throw new Error(`${repo}: ${h.problem}`); return h.files && Object.values(h.files).every((f) => f.speed || !f.fits) && h; }, 5, `the answer about ${repo}`);
+  const names = async (repo) => (await api("GET", `hub/versions?repo=${encodeURIComponent(repo)}`)).versions.map((v) => v.key);
+  for (const repo of [LARGE, SMALL]) {
+    const [h, keys] = [await judge(repo), await names(repo)]; for (const [k, f] of Object.entries(h.files)) log("JUDGED", k, JSON.stringify(f));
+    assert.ok(Object.keys(h.files).length > 3 && Object.keys(h.files).every((k) => keys.includes(k)), `the names match LocAI's own: ${keys.join()}`);
+  }
+  const key = Object.entries((await judge(SMALL)).files).filter(([k, f]) => f.fits && /Q4_K_M/.test(k))[0][0];
+  await api("POST", "hub/download", { repo: SMALL, key, magnitude: true });
+  const own = await until(async () => { const f = (await judge(SMALL)).files[key], m = (await api("GET", "magnitude")).models.find((x) => x.id === f.ref); if (m?.state === "failed") throw new Error(m.error); return m?.local && m; }, 12, "the file from Hugging Face"); log("OWN", JSON.stringify(own));
+  assert.match(text(await say(`local:${own.local}`, "What is the capital of France? Answer in one word.", { thinking: false })), /Paris/);
+  await api("DELETE", `models/${own.local}`); assert.equal((await api("GET", "models")).length, 0);
 } catch (e) { failed = true; console.error(e); for (const f of ["data/magnitude/data", "spot/LocAI models/magnitude"].map((d) => path.join(root, d, "logs/service.log"))) if (fs.existsSync(f)) console.error(fs.readFileSync(f, "utf8").slice(-6000)); }
 await s.close(); relay.close(); await wait(3000);
 const left = mine(); log("LEFT", left); if (left.length) failed = true;

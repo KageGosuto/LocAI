@@ -1,7 +1,7 @@
 import { Download, FolderOpen, Pause, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, count, del, onPhone, patch, post, size, useData } from "./api";
-import { BestModels, EngineSetup } from "./best";
+import { BestModels, EngineSetup, useMagnitude } from "./best";
 import { MlxFirst, MlxVersion, useMlx } from "./mlx";
 import { Bar, Button, Confirm, Dialog, Empty, Field, Icon, Page, Problem, Tabs, toast, useAction, useApp } from "./ui";
 
@@ -17,13 +17,36 @@ export function Downloads({ only }: { only?: string[] }) {
     <Icon label={d.status === "done" ? "Clear" : "Cancel download"} onClick={() => act(() => del(`downloads/${d.id}`))}><X size={16} /></Icon></div>)}</section>;
 }
 
+const pace = (n: number) => (n > 0 ? `, ${n < 1 ? "less than 1 token" : `about ${n < 10 ? n.toFixed(1) : Math.round(n)} tokens`} a second` : "");
+/** What Magnitude is fetching, for the tabs that don't have its list. */
+function MagnitudeDownloads() {
+  const { data, reload } = useMagnitude(), [busy, act] = useAction(), list = data?.models.filter((m: any) => m.state === "getting" || m.state === "failed");
+  if (!list?.length) return null;
+  return <section className="downloads" aria-label="Downloads with Magnitude">{list.map((m: any) => <div className="line" key={m.id}><div className="grow"><div className="row between"><b>{m.name} {m.variant}</b><small>{m.state === "failed" ? "" : m.total ? `${size(m.received || 1)} of ${size(m.total)}` : "Starting the download"}</small></div>{m.state === "getting" && <Bar value={m.received} total={m.total} />}<Problem text={m.error} /></div>
+    {m.state === "getting" ? <Icon label={`Stop getting ${m.name}`} disabled={busy} onClick={() => act(async () => { await post("magnitude/cancel", { id: m.id }); await reload(); })}><X size={16} /></Icon> : <Button disabled={busy} onClick={() => act(async () => { await post("magnitude/get", { id: m.id }); await reload(); })}>Try again</Button>}</div>)}</section>;
+}
+
 function Versions({ repo, close }: { repo: string; close: () => void }) {
   const { data, error } = useData<any>(`hub/versions?repo=${encodeURIComponent(repo)}`);
+  // An older LocAI on the computer doesn't know this question. Then the page shows only what it always did.
+  const mag = useData<any>(`hub/magnitude?repo=${encodeURIComponent(repo)}`, ["magnitude"]), m = mag.data, checking = (!m && !mag.error) || !!m?.busy;
   const [busy, act] = useAction();
+  /** Magnitude's answer, where that is the engine to use. A file that it finds too slow stays with llama.cpp when it fits there. */
+  const own = (v: any) => { const f = m?.files?.[v.key]; return f && (v.fit === "too-big" || f.state || (f.fits && f.suits.level !== "poor")) ? f : null; };
+  const best = data?.versions.find((v: any) => v.key === m?.best && own(v)?.fits)?.key || data?.recommended;
+  const get = (v: any, f: any) => act(async () => { await post("hub/download", { repo, key: v.key, ...(f?.fits ? { magnitude: true } : {}) }); close(); }, "Download started");
   return <Dialog title={repo} close={close}>
     <Problem text={error} />{!data && !error && <p className="wait"><span className="spin" />Reading the versions</p>}
     {data && !data.versions.length && <p>This repository has no GGUF files.</p>}
-    {data?.versions.length > 0 && <><p>Smaller versions use less memory and lose some quality.{data.projector ? " This model can see images." : ""}</p><ul className="rows">{data.versions.map((v: any) => <li key={v.key}><div className="grow"><b>{v.quant}</b>{v.key === data.recommended && <span className="tag">Suggested</span>}<small className={fits[v.fit][1]}>{fits[v.fit][0]}</small></div><span>{size(v.size)}</span><Button kind={v.key === data.recommended ? "main" : ""} disabled={busy} onClick={() => act(async () => { await post("hub/download", { repo, key: v.key }); close(); }, "Download started")}>Download</Button></li>)}</ul></>}
+    {data?.versions.length > 0 && <><p>Smaller versions use less memory and lose some quality.{data.projector ? " This model can see images." : ""}</p>
+      {checking ? <p className="wait" role="status"><span className="spin" />Asking Magnitude how each version would run on this computer</p>
+        : m?.offered && !m.installed ? <p className="help">{m.coming ? "Magnitude is still being set up. After that," : "With Magnitude, which you can set up under Best for this PC,"} larger versions may run here too, because it can read part of a model from your disk.</p>
+        : m?.problem ? <p className="help">Magnitude couldn't check this model, so these labels only count your memory. {m.problem}</p>
+        : m?.files && !Object.keys(m.files).length ? <p className="help">Magnitude doesn't run this kind of model, so these labels only count your memory.</p>
+        : m?.files && <p className="help">Versions with a speed run with Magnitude, which can also read part of a large model from your disk. The speeds are its estimates for long chats.</p>}
+      <ul className="rows">{data.versions.map((v: any) => { const f = own(v), wait = checking && v.fit === "too-big"; return <li key={v.key}><div className="grow"><b>{v.quant}</b>{v.key === best && <span className="tag">Suggested</span>}
+        {f ? <small className="tip" tabIndex={0}><span className={f.suits.level}>{f.suits.word}{f.suits.word === "Too large" ? " for this computer" : pace(f.speed)}</span><span role="tooltip">{f.suits.text}</span></small> : wait ? <small>Checking</small> : <small className={fits[v.fit][1]}>{fits[v.fit][0]}</small>}</div><span>{size(v.size)}</span>
+        {f?.state === "ready" || f?.state === "preparing" ? <small>On this computer</small> : f?.state === "getting" ? <small>Downloading</small> : <Button kind={v.key === best ? "main" : ""} disabled={busy || wait || f?.suits.word === "Disk too full"} onClick={() => get(v, f)}>Download</Button>}</li>; })}</ul></>}
   </Dialog>;
 }
 
@@ -97,7 +120,7 @@ export function ModelsPage() {
   return <Page title="Models" about="Keep the models on this computer in one place, and see which ones run best here, and get new ones from Hugging Face, GitHub, Ollama or a link.">
     {onPhone && status && !status.engine && <section className="card"><h2>Set up the model engine</h2><p>The computer needs this once to run most chat models. The ones under Best for this PC work without it.</p><EngineSetup /></section>}
     {!onPhone && status?.storeMissing && <Problem text={<>The folder with your models, {status.storeMissing}, can't be found. Connect its drive, or choose another folder in <a href="#/settings">Settings</a>.</>} />}
-    <Downloads />
+    <Downloads />{tab !== "best" && status?.best !== false && <MagnitudeDownloads />}
     <Tabs value={tab} set={setTab} items={[["mine", `On this computer${mine.data?.length ? ` (${mine.data.length})` : ""}`], ...(status?.best === false ? [] : [["best", "Best for this PC"] as [string, string]]), ["gguf", "Hugging Face"], ["github", "GitHub"], ["ollama", "Ollama"], ["link", onPhone ? "Link" : "Link or file"], ...(mlx.data?.offered && (!onPhone || mlx.data.installed) ? [["mlx", "MLX"] as [string, string]] : []), ["train", "To train"]]} />
     {tab === "mine" ? <>
       {mine.data?.length === 0 && <Empty title="No models yet"><p>{onPhone ? "Download one from the other tabs." : "Download one, or use a file you already have."}</p></Empty>}

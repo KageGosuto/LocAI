@@ -29,7 +29,7 @@ import * as scenes from "./scenes.ts";
 import { starters } from "./starters.ts";
 import { catalog, searchRegistry } from "./catalog.ts";
 import { forgetSkill, hermesState, installHermes, shareSkill } from "./hermes.ts";
-import { cancelBest, getBest, hostName, installMagnitude, lookMagnitude, magnitudeInfo, magnitudeState, removeBest } from "./magnitude.ts";
+import { cancelBest, getBest, getHub, hostName, installMagnitude, lookHub, lookMagnitude, magnitudeInfo, magnitudeState, removeBest } from "./magnitude.ts";
 import { deleteModel, findModel, forgetModels, localModels } from "./models.ts";
 import * as godot from "./godot.ts";
 import * as blender from "./blender.ts";
@@ -115,8 +115,9 @@ router
   .on("POST /api/hermes/install", () => installHermes())
   .on("GET /api/hub/models", (c) => searchModels(c.query.get("q") || "", c.query.get("kind") === "train" ? "train" : c.query.get("kind") === "mlx" ? "mlx" : "gguf", c.query.get("sort") || ""))
   .on("GET /api/hub/versions", async (c) => { const { groups, ...v } = await modelVersions(c.query.get("repo") || ""); return v; })
+  .on("GET /api/hub/magnitude", (c) => lookHub(c.query.get("repo") || ""))
   .on("GET /api/hub/mlx", (c) => mlxVersion(c.query.get("repo") || ""))
-  .on("POST /api/hub/download", async (c) => { const b = await c.json(); return b.weights ? downloadWeights(b.repo) : downloadModel(b.repo, b.key); })
+  .on("POST /api/hub/download", async (c) => { const b = await c.json(); return b.weights ? downloadWeights(b.repo) : b.magnitude ? getHub(b.repo, b.key) : downloadModel(b.repo, b.key); })
   .on("GET /api/github/search", (c) => sources.searchGithub(c.query.get("q") || ""))
   .on("GET /api/github/files", async (c) => { const { groups, ...v } = await sources.githubFiles(c.query.get("repo") || ""); return v; })
   .on("POST /api/github/download", async (c) => { const b = await c.json(); return sources.downloadGithub(b.repo, b.key); })
