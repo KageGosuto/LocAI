@@ -16,7 +16,7 @@ LocAI keeps itself up to date: it fetches new versions from this page's releases
 
 Closing the window keeps LocAI running near the clock so training and agents carry on. Quit it from that icon. Chats, models and settings are in `%LOCALAPPDATA%\LocAI\data`.
 
-Training sets up its own Python the first time, which is a download of several gigabytes. QLoRA needs an NVIDIA card.
+Training sets up its own Python the first time, which is a download of several gigabytes. QLoRA needs an NVIDIA card. In Train, under Schedule, choose 2K (the default), 4K, 8K, 16K, 32K or 64K (65,536 tokens), or type a custom context length. This limits each training example. Check the model’s supported length and available memory before training on long examples.
 
 ## Install on a Mac
 

@@ -31,6 +31,7 @@ export function checkConfig(input: any): TrainConfig {
   if (!["qlora", "lora", "full"].includes(c.method)) throw new AppError("Choose a training method.");
   if (!["linear", "cosine", "constant", "constant_with_warmup"].includes(c.scheduler)) throw new AppError("Choose a learning rate schedule.");
   if (!["auto", "adamw_torch", "adamw_8bit", "sgd"].includes(c.optimizer)) throw new AppError("Choose an optimizer.");
+  if (!Number.isInteger(c.contextLength)) throw new AppError("Context length must be a whole number of tokens.");
   range("contextLength", 64, 131072, "Context length"); range("learningRate", 1e-8, 1, "Learning rate"); range("batchSize", 1, 256, "Batch size"); range("gradAccum", 1, 1024, "Gradient accumulation");
   range("rank", 1, 1024, "Rank"); range("alpha", 1, 4096, "Alpha"); range("dropout", 0, 0.9, "Dropout"); range("evalPercent", 0, 50, "Test share"); range("epochs", 0.01, 1000, "Passes over the data"); range("maxSteps", 0, 1e7, "Step limit");
   if (c.evalSteps > 0 && !c.evalPercent && !c.evalDataset) throw new AppError("Testing during training needs a test share or a test dataset.");

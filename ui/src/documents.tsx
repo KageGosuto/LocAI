@@ -9,7 +9,13 @@ function Collection({ c }: { c: any }) {
   const [gone, setGone] = useState(false);
   const [q, setQ] = useState(""), later = useLater(q);
   const hits = useData<any[]>(later.trim() ? `collections/${c.id}/search?q=${encodeURIComponent(later)}` : null);
-  const add = (list: FileList | null) => act(async () => { for (const f of list || []) try { await call("POST", `collections/${c.id}/documents?name=${encodeURIComponent(f.name)}`, f); } catch (e) { toast((e as Error).message, true); } });
+  const add = (list: FileList | null) => {
+    // Keep every file before the picker resets or the drop event ends.
+    const files = Array.from(list || []);
+    return act(async () => {
+      for (const f of files) try { await call("POST", `collections/${c.id}/documents?name=${encodeURIComponent(f.name)}`, f); } catch (e) { toast((e as Error).message, true); }
+    });
+  };
   return <section className="card" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void add(e.dataTransfer.files); }}>
     <header className="row between"><h2>{c.name}</h2><div className="row"><label className={`btn ${busy ? "off" : ""}`}>{busy ? <span className="spin" /> : <Upload size={15} />}Add files<input type="file" multiple hidden disabled={busy} accept=".pdf,.docx,.txt,.md,.html,.csv,.json,.py,.js,.ts,.java,.c,.cpp,.cs,.go,.rs" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} /></label><Icon label="Delete collection" onClick={() => setGone(true)}><Trash2 size={16} /></Icon></div></header>
     {c.documents.length ? <><ul className="rows tight">{c.documents.map((d: any) => <li key={d.id}><FileText size={16} /><span className="grow">{d.name}</span><small>{count(d.chars)} characters</small><Icon label={`Remove ${d.name}`} onClick={() => act(() => del(`documents/${d.id}`))}><Trash2 size={14} /></Icon></li>)}</ul>
