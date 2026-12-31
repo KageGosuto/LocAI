@@ -321,7 +321,10 @@ router
   .on("DELETE /api/cards/:id", (c) => cards.deleteCard(c.params.id))
   // Datasets and recipes
   .on("GET /api/datasets", () => data.datasets())
-  .on("POST /api/datasets", async (c) => data.uploadDataset(c.query.get("name") || "data.jsonl", await c.raw(500e6)))
+  .on("POST /api/datasets", async (c) => {
+    const name = c.query.get("name") || "data.jsonl";
+    return /\.(jsonl|ndjson)$/i.test(name) ? data.uploadLines(name, c.req) : data.uploadDataset(name, await c.raw(500e6));
+  })
   .on("GET /api/datasets/:id", (c) => data.previewDataset(c.params.id, Math.max(0, Number(c.query.get("offset")) || 0), 20))
   .on("PUT /api/datasets/:id/mapping", async (c) => data.setMapping(c.params.id, await c.json()))
   .on("DELETE /api/datasets/:id", (c) => data.deleteDataset(c.params.id))
