@@ -121,6 +121,11 @@ def load_model(cfg, cuda):
 def main():
     with open(sys.argv[1], encoding="utf-8") as f:
         cfg = json.load(f)
+    from pathlib import Path
+    import checkpoints
+
+    resume = cfg.get("resumeCheckpoint")
+    inputs = None
     phase("Loading libraries")
     import torch
 
@@ -199,8 +204,9 @@ def main():
 
     class Report(TrainerCallback):
         def on_train_begin(self, args, state, control, **kw):
-            self.t0 = time.time()
-            send("state", data={"phase": "Training", "step": 0, "steps": state.max_steps})
+            self.t0 = time.monotonic()
+            self.initial = state.global_step
+            send("state", data={"phase": "Training", "step": state.global_step, "steps": state.max_steps})
 
         def on_log(self, args, state, control, logs=None, **kw):
             logs = logs or {}
@@ -208,8 +214,8 @@ def main():
             out = {to: float(logs[k]) for k, to in keep.items() if isinstance(logs.get(k), (int, float)) and math.isfinite(logs[k])}
             if not out:
                 return
-            took = time.time() - self.t0
-            rate = state.global_step / took if took > 0 else 0
+            took = time.monotonic() - self.t0
+            rate = (state.global_step - self.initial) / took if took > 0 else 0
             now = {"step": state.global_step, "steps": state.max_steps, "epoch": round(state.epoch or 0, 3), "elapsed": round(took), "rate": round(rate, 3), "left": round((state.max_steps - state.global_step) / rate) if rate else None}
             if "loss" in logs and not math.isfinite(logs["loss"]):
                 now["warning"] = "The loss is no longer a number. Lower the learning rate and start again."
@@ -218,12 +224,23 @@ def main():
         def on_step_end(self, args, state, control, **kw):
             if stop.is_set():
                 control.should_training_stop = True
+                control.should_save = True
+            return control
+
+        def on_save(self, args, state, control, **kw):
+            folder = Path(args.output_dir) / f"checkpoint-{state.global_step}"
+            checkpoints.mark(folder, state.global_step, signature)
+            send("state", data={"checkpointStep": state.global_step})
             return control
 
     optim = cfg["optimizer"]
     if optim == "auto":
         optim = "adamw_8bit" if cuda and has("bitsandbytes") else "adamw_torch"
     bf16 = cuda and torch.cuda.is_bf16_supported()
+    precision = "bf16" if bf16 else "fp16" if cuda else "cpu"
+    signature = checkpoints.fingerprint(cfg, backend, transformers.__version__, torch.__version__, precision, optim, inputs)
+    if resume:
+        checkpoints.verify(resume, signature)
     args = TrainingArguments(
         output_dir=os.path.join(cfg["folder"], "checkpoints"), per_device_train_batch_size=cfg["batchSize"], per_device_eval_batch_size=cfg["batchSize"],
         gradient_accumulation_steps=cfg["gradAccum"], num_train_epochs=cfg["epochs"], max_steps=int(cfg["maxSteps"]) or -1, learning_rate=cfg["learningRate"],
@@ -235,7 +252,7 @@ def main():
     )
     trainer = Trainer(model=model, args=args, train_dataset=data, eval_dataset=held or None, data_collator=collate, callbacks=[Report()])
     trainer.remove_callback(transformers.PrinterCallback)
-    trainer.train()
+    trainer.train(resume_from_checkpoint=resume)
     phase("Saving")
     out = os.path.join(cfg["folder"], "output")
     model.save_pretrained(out)

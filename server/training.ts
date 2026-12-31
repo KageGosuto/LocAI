@@ -1,3 +1,4 @@
+import { selectCheckpoint, checkpointSteps } from "./checkpoints.ts";
 // Starts training runs and follows their progress. The work itself happens in python/train.py.
 import fs from "node:fs";
 import path from "node:path";
@@ -60,7 +61,19 @@ async function writeExamples(id: string, to: string, start: number, end: number,
 
 const runDir = (id: string) => path.join(dir("training"), id);
 const runs = new Map<string, AbortController>();
-export async function startTraining(input: any, inspect = hardware, run = runLines) {
+
+export function trainingJob(id: string) {
+  const job = getJob(id);
+  return job.kind === "train" ? { ...job, checkpoints: checkpointSteps(job) } : job;
+}
+
+export function resumeTraining(id: string, step?: number) {
+  const job = getJob(id);
+  const resume = selectCheckpoint(job, step);
+  return startTraining(job.config, hardware, runLines, resume);
+}
+
+export async function startTraining(input: any, inspect = hardware, run = runLines, resume?: ReturnType<typeof selectCheckpoint>) {
   notMoving();
   const c = checkConfig(input);
   if (!c.model) throw new AppError("Choose a model to train.");
@@ -71,12 +84,14 @@ export async function startTraining(input: any, inspect = hardware, run = runLin
   // Keep all admission checks, model resolution and job creation synchronous.
   notMoving();
   if (activeJob(["train"])) throw new AppError("Another training run is going. Wait for it or stop it first.");
+  // Admission may have waited for a device probe. The source must still exist.
+  if (resume) resume = selectCheckpoint(getJob(resume.id), resume.step);
   const m = findModel(c.model);
   if (m.format !== "safetensors" || m.adapter) throw new AppError("GGUF models and adapters can't be trained. Download the original weights from the Models page.");
   if (m.onlyMlx) throw new AppError("This model was made smaller for MLX, so it can't be trained. Download the original weights from the Models page.");
   if (hw && !hw.gpus.some((g) => g.vendor === "nvidia")) throw new AppError("QLoRA needs an NVIDIA card. Choose LoRA instead.");
   const set = getDataset(c.dataset);
-  const job = createJob("train", c.name.trim() || `${m.name.split("/").at(-1)} on ${set.name}`, { ...c, modelName: m.name, datasetName: set.name }, { phase: "Preparing data" });
+  const job = createJob("train", c.name.trim() || `${m.name.split("/").at(-1)} on ${set.name}`, { ...c, modelName: m.name, datasetName: set.name }, { phase: "Preparing data", ...(resume ? { resumedFrom: resume.id, resumedStep: resume.step } : {}) });
   const folder = runDir(job.id);
   const ctl = new AbortController(), { signal } = ctl;
   runs.set(job.id, ctl);
@@ -92,7 +107,7 @@ export async function startTraining(input: any, inspect = hardware, run = runLin
       patchJob(job.id, { state: { rows: counts.used, skipped: counts.skipped, phase: "Freeing memory" } });
       await unloadAll();
       signal.throwIfAborted();
-      fs.writeFileSync(path.join(folder, "config.json"), JSON.stringify({ ...c, modelPath: m.path, folder }, null, 2));
+      fs.writeFileSync(path.join(folder, "config.json"), JSON.stringify({ ...c, modelPath: m.path, folder, resumeCheckpoint: resume?.checkpoint }, null, 2));
       patchJob(job.id, { state: { phase: "Starting Python" } });
       let result = "";
       signal.throwIfAborted();
@@ -109,6 +124,7 @@ export async function startTraining(input: any, inspect = hardware, run = runLin
         },
       });
       signal.throwIfAborted(); // The worker can exit successfully while a discard request is in flight.
+      if (!["done", "stopped"].includes(result)) throw new AppError("Training exited without confirming a saved result.");
       patchJob(job.id, { status: result === "stopped" ? "stopped" : "done", state: { phase: "Finished", saved: true } });
       forgetModels();
     } catch (e) {
@@ -141,6 +157,7 @@ export function stopTraining(id: string, keep: boolean) {
 export function deleteRun(id: string) {
   const j = getJob(id);
   if (["running", "stopping"].includes(j.status)) throw new AppError("Stop this run first.");
+  if (activeJob(["train"])?.state.resumedFrom === id) throw new AppError("Another run is using this checkpoint.");
   return fs.rmSync(runDir(id), { recursive: true, force: true });
 }
 export const runOutput = (id: string) => path.join(runDir(id), "output");
