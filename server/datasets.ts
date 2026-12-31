@@ -1,6 +1,9 @@
 // Datasets are stored as JSON lines, one row per line, whatever format they arrived in.
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
+import type { IncomingMessage } from "node:http";
+import { pipeline } from "node:stream/promises";
+import { jsonLines, linesLimit, tooLarge } from "./json-lines.ts";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -93,16 +96,53 @@ export function convert(row: any, m: Mapping): { messages: { role: string; conte
   return { messages: [...(system.trim() ? [{ role: "system", content: system }] : []), { role: "user", content: user }, { role: "assistant", content: assistant }] };
 }
 
-export async function saveRows(name: string, rows: any[], source: string) {
-  const id = newId();
-  const out = fs.createWriteStream(file(id));
-  for (const r of rows) if (!out.write(JSON.stringify(r) + "\n")) await new Promise((ok) => out.once("drain", ok));
-  await new Promise((ok) => out.end(ok));
-  const info: DatasetInfo = { rows: rows.length, columns: columnsOf(rows), source, mapping: detect(rows), bytes: fs.statSync(file(id)).size };
-  db.prepare("INSERT INTO datasets VALUES(?,?,?,?)").run(id, name, JSON.stringify(info), Date.now());
+/** Stream through a private staging file and publish only after parsing and writing succeed. */
+export async function saveRows(name: string, rows: Iterable<any> | AsyncIterable<any>, source: string) {
+  const id = newId(), target = file(id), temporary = target + ".part";
+  const sample: any[] = [];
+  let count = 0, sampledBytes = 0, renamed = false;
+  async function* formatted() {
+    let batch = "";
+    for await (const row of rows) {
+      const text = JSON.stringify(row) + "\n";
+      // Bound detection memory even if the first 200 rows are unusually large.
+      if (count < 200 && sampledBytes < 4e6) {
+        sample.push(row);
+        sampledBytes += Buffer.byteLength(text);
+      }
+      count++;
+      batch += text;
+      if (batch.length >= 65536) { yield batch; batch = ""; }
+    }
+    if (batch) yield batch;
+  }
+  try {
+    await pipeline(formatted(), fs.createWriteStream(temporary, { flags: "wx" }));
+    if (!count) throw new AppError(`${name} has no rows.`);
+    const info: DatasetInfo = { rows: count, columns: columnsOf(sample), source, mapping: detect(sample), bytes: fs.statSync(temporary).size };
+    fs.renameSync(temporary, target);
+    renamed = true;
+    db.prepare("INSERT INTO datasets VALUES(?,?,?,?)").run(id, name, JSON.stringify(info), Date.now());
+  } catch (error) {
+    fs.rmSync(renamed ? target : temporary, { force: true });
+    if ((error as NodeJS.ErrnoException)?.code === "ENOSPC") throw new AppError("Not enough disk space to import this dataset.", 507);
+    throw error;
+  }
   announce("datasets");
   return getDataset(id);
 }
+
+export async function uploadLines(name: string, req: IncomingMessage) {
+  try {
+    if (Number(req.headers["content-length"]) > linesLimit) throw tooLarge();
+    // Leave the connection open for the error response if parsing stops early.
+    const rows = jsonLines(name, req.iterator({ destroyOnReturn: false }));
+    return await saveRows(name.replace(/\.[^.]+$/, ""), rows, name);
+  } finally {
+    if (!req.complete) req.resume();
+  }
+}
+
 export const uploadDataset = async (name: string, data: Buffer) => saveRows(name.replace(/\.[^.]+$/, ""), await parseRows(name, data), name);
 
 export async function* readRows(id: string) {

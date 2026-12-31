@@ -62,3 +62,5 @@ export { startTraining, stopTraining } from "./training.ts";
 export { scheduleDue } from "./agents.ts";
 export { addLog, jobLog, activeJob } from "./jobs.ts";
 export { mlxFit } from "./hub.ts";
+
+export { jsonLines, linesLimit, rowLimit } from "./json-lines.ts";
