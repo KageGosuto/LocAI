@@ -16,6 +16,10 @@ LocAI keeps itself up to date: it fetches new versions from this page's releases
 
 Closing the window keeps LocAI running near the clock so training and agents carry on. Quit it from that icon. Chats, models and settings are in `%LOCALAPPDATA%\LocAI\data`.
 
+**Resume a training run**
+
+In Fine-tuning → Train, open a stopped, interrupted or failed run and choose **Resume checkpoint**. If several complete checkpoints are available, select a step. LocAI starts a new run with the saved optimizer and schedule and preserves the original run. Keep the original model, dataset, mapping and training environment available. Use **Stop and save** for a manual checkpoint or set **Checkpoint every (steps)** under More settings to keep up to two automatic saves. A finished run, a discarded run or exported weights alone cannot be resumed.
+
 Training sets up its own Python the first time, which is a download of several gigabytes. QLoRA needs an NVIDIA card. In Train, under Schedule, choose 2K (the default), 4K, 8K, 16K, 32K or 64K (65,536 tokens), or type a custom context length. This limits each training example. Check the model’s supported length and available memory before training on long examples.
 
 ## Install on a Mac

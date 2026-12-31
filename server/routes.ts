@@ -337,12 +337,13 @@ router
   .on("POST /api/python/setup", () => setupPython())
   .on("GET /api/train/defaults", () => train.trainDefaults)
   .on("POST /api/train", async (c) => train.startTraining(await c.json()))
+  .on("POST /api/train/resume/:id", async (c) => train.resumeTraining(c.params.id, (await c.json())?.step))
   .on("POST /api/train/yaml", async (c) => { const b = await c.json(); return b.text ? train.fromYaml(b.text) : { text: train.toYaml(b.config) }; })
   .on("GET /api/export/sizes", () => quants)
   .on("POST /api/export", async (c) => startExport(await c.json()))
   // Tasks
   .on("GET /api/jobs", (c) => listJobs(c.query.get("kind") || undefined))
-  .on("GET /api/jobs/:id", (c) => ({ ...getJob(c.params.id), metrics: metrics(c.params.id), log: jobLog(c.params.id) }))
+  .on("GET /api/jobs/:id", (c) => ({ ...train.trainingJob(c.params.id), metrics: metrics(c.params.id), log: jobLog(c.params.id) }))
   .on("GET /api/jobs/:id/events", (c) => void follow(c, bus, `job:${c.params.id}`))
   .on("POST /api/jobs/:id/stop", async (c) => {
     const j = getJob(c.params.id), b = await c.json();

@@ -101,6 +101,42 @@ test("discard wins even if the worker exits successfully, and the next run can s
   assert.deepEqual(fs.readdirSync(path.join(dataDir, "training", next.id)), ["config.json"]);
 });
 
+
+test("resume lists only complete saves from unfinished training runs and rejects an arbitrary step", async () => {
+  const job = await startTraining({ ...config, method: "full" }, undefined, async (_, args, o) => {
+    const cfg = JSON.parse(fs.readFileSync(args.at(-1), "utf8"));
+    assert.equal(cfg.resumeCheckpoint, undefined);
+    for (const step of [2, 4, 6, 8]) {
+      const folder = path.join(o.cwd, "checkpoints", "checkpoint-" + step);
+      fs.mkdirSync(folder, { recursive: true });
+      for (const part of ["optimizer.pt", "scheduler.pt", "rng_state.pth", "model.safetensors"]) {
+        if (step !== 6 || part !== "optimizer.pt") fs.writeFileSync(path.join(folder, part), "test");
+      }
+      fs.writeFileSync(path.join(folder, "locai-ready.json"), JSON.stringify({ version: 1, step, config: cfg }));
+      fs.writeFileSync(path.join(folder, "trainer_state.json"), JSON.stringify({ global_step: step, max_steps: 8 }));
+    }
+    o.onLine('@@{"type":"result","outcome":"stopped"}');
+  });
+  await finished(job.id);
+  const get = async () => {
+    const resp = await fetch("http://127.0.0.1:" + s.port + "/api/jobs/" + job.id, { headers: { cookie: "locai=tok" } });
+    return (await resp.json()).checkpoints;
+  };
+  for (const status of ["stopped", "failed", "interrupted", "cancelled", "done"]) {
+    db.prepare("UPDATE jobs SET status=? WHERE id=?").run(status, job.id);
+    assert.deepEqual(await get(), ["done", "cancelled"].includes(status) ? [] : [4, 2]);
+  }
+  db.prepare("UPDATE jobs SET status='interrupted' WHERE id=?").run(job.id);
+  const resume = await fetch("http://127.0.0.1:" + s.port + "/api/train/resume/" + job.id, {
+    method: "POST", headers: { cookie: "locai=tok", "content-type": "application/json" },
+    body: JSON.stringify({ step: "../checkpoint-2" }),
+  });
+  assert(!resume.ok);
+  assert.match((await resume.json()).error, /complete checkpoint/);
+  fs.writeFileSync(path.join(dataDir, "training", job.id, "checkpoints/checkpoint-4/locai-ready.json"), "{");
+  assert.deepEqual(await get(), [2]);
+});
+
 test("a failed schedule claim survives restart, and a committed claim never runs twice", async () => {
   // Hold the background worker so we can inspect persisted work between scheduling and execution.
   kvSet("agentsPaused", true);

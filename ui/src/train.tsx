@@ -20,29 +20,53 @@ export function PythonSetup() {
 function Run({ id }: { id: string }) {
   const { go, status } = useApp();
   const [j, setJ] = useState<any>(null), [error, setError] = useState("");
+  const [selectedStep, setSelectedStep] = useState<number>();
   const [soft, setSoft] = useState(0.6), [log, setLog] = useState(false), [ask, setAsk] = useState(false);
   const [busy, act] = useAction();
   useEffect(() => {
+    setSelectedStep(undefined);
+    setJ(null);
+    setError("");
     let live = true;
     const load = () => get(`jobs/${id}`).then((x) => live && setJ(x)).catch((e) => live && setError(e.message));
     void load();
     const es = new EventSource(`/api/jobs/${id}/events`);
     es.onopen = load;
-    es.onmessage = (m) => { const e = JSON.parse(m.data); setJ((x: any) => !x ? x : e.type === "metric" ? { ...x, metrics: [...x.metrics, { step: e.step, ...e.data }] } : e.type === "state" ? { ...x, status: e.status, state: e.state, error: e.error } : x); };
+    es.onmessage = (m) => { const e = JSON.parse(m.data);
+      if (e.type === "state" && ["stopped", "failed", "interrupted"].includes(e.status)) void load();
+      setJ((x: any) => !x ? x : e.type === "metric" ? { ...x, metrics: [...x.metrics, { step: e.step, ...e.data }] } : e.type === "state" ? { ...x, status: e.status, state: e.state, error: e.error } : x); };
     return () => { live = false; es.close(); };
   }, [id]);
   const pts = useMemo(() => { const f = (k: string) => (j?.metrics || []).filter((m: any) => m[k] !== undefined).map((m: any) => [m.step, m[k]] as [number, number]); return { loss: f("loss"), eval: f("eval"), lr: f("lr"), grad: f("grad") }; }, [j]);
   if (error) return <Page title="Training run"><Problem text={error} /></Page>;
   if (!j) return null;
   const s = j.state, going = ["running", "stopping"].includes(j.status), g = status?.hardware.gpus[0];
+  const steps: number[] = j.checkpoints || [];
+  const step = selectedStep && steps.includes(selectedStep) ? selectedStep : steps[0];
   return <Page wide title={j.name} about={`${words[j.status]}. ${j.config.modelName} learning from ${j.config.datasetName}.`} actions={<><Button onClick={() => go("train")}>All runs</Button>{going ? <Button kind="danger" disabled={j.status === "stopping"} onClick={() => setAsk(true)}>Stop training</Button> : <><Button onClick={() => go("train", `again:${id}`)}>Use these settings again</Button>{s.saved && <Button kind="main" onClick={() => go("export", id)}>Export to chat with it</Button>}</>}</>}>
     <Problem text={j.error || s.warning} />
+    {s.resumedFrom && <p>Continued from step {s.resumedStep} of <Button onClick={() => go("train", s.resumedFrom)}>Original run</Button></p>}
+    {!going && steps.length > 0 && <section className="card">
+      <h2>Resume training</h2>
+      <p>Continue at step {step} with the saved optimizer and schedule. The original run stays intact.</p>
+      <div className="row">
+        {steps.length > 1 && <Field label="Checkpoint"><select value={step} onChange={e => setSelectedStep(Number(e.target.value))}>
+          {steps.map(n => <option value={n} key={n}>Step {n}</option>)}
+        </select></Field>}
+        <Button kind="main" busy={busy} onClick={() => act(async () => {
+          const next = await post("train/resume/" + id, { step });
+          go("train", next.id);
+        })}>Resume checkpoint</Button>
+      </div>
+    </section>}
+    {!steps.length && ["stopped", "interrupted", "failed"].includes(j.status) && !s.cancelled &&
+      <p className="help">No complete checkpoint is available before the final step. For future runs use Stop and save or set a checkpoint interval.</p>}
     <section className="card"><div className="row between"><b>{going ? s.phase : words[j.status]}</b><span>{s.steps ? `Step ${s.step} of ${s.steps}` : ""}</span></div>{s.steps > 0 && <Bar value={s.step} total={s.steps} />}
       <dl className="facts">{([["Latest loss", pts.loss.at(-1)?.[1].toFixed(4)], ["Test loss", pts.eval.at(-1)?.[1].toFixed(4)], ["Time so far", s.elapsed !== undefined && span(s.elapsed)], ["Time left", going && s.left != null && span(s.left)], ["Passes over the data", s.epoch?.toFixed(2)], ["Examples", s.examples && `${s.examples}${s.held ? `, ${s.held} for testing` : ""}`], ["Skipped", (s.skipped || 0) + (s.dropped || 0) || null], ["Context length", j.config.contextLength && `${j.config.contextLength.toLocaleString()} tokens`], ["Longest example", s.longest && `${s.longest} tokens`], ["Running on", s.device], ["Graphics memory", going && g?.used && `${(g.used / 1e9).toFixed(1)} of ${(g.total / 1e9).toFixed(1)} GB`]] as [string, any][]).filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section>
     <div className="row filters"><label className="row">Smoothing <input type="range" min={0} max={0.95} step={0.05} value={soft} onChange={(e) => setSoft(Number(e.target.value))} /></label><label className="check"><input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} />Logarithmic loss scale</label></div>
     <div className="charts"><LineChart title="Loss" log={log} series={[{ name: "Training", color: "var(--s1)", points: smooth(pts.loss, soft) }, { name: "Test", color: "var(--s2)", points: pts.eval, dots: pts.eval.length < 30 }]} /><LineChart title="Learning rate" series={[{ name: "Learning rate", color: "var(--s1)", points: pts.lr }]} /><LineChart title="Gradient size" series={[{ name: "Gradient size", color: "var(--s1)", points: smooth(pts.grad, soft) }]} /></div>
     <JobLog id={id} />
-    {ask && <Dialog title="Stop training?" close={() => setAsk(false)} foot={<><Button onClick={() => setAsk(false)}>Keep training</Button><Button kind="danger" busy={busy} onClick={() => act(async () => { await post(`jobs/${id}/stop`, { keep: false }); setAsk(false); })}>Stop and discard</Button><Button kind="main" busy={busy} disabled={s.phase !== "Training"} onClick={() => act(async () => { await post(`jobs/${id}/stop`, { keep: true }); setAsk(false); })}>Stop and save</Button></>}><p>Save what the model has learned so far, or discard this run completely.</p></Dialog>}
+    {ask && <Dialog title="Stop training?" close={() => setAsk(false)} foot={<><Button onClick={() => setAsk(false)}>Keep training</Button><Button kind="danger" busy={busy} onClick={() => act(async () => { await post(`jobs/${id}/stop`, { keep: false }); setAsk(false); })}>Stop and discard</Button><Button kind="main" busy={busy} disabled={s.phase !== "Training"} onClick={() => act(async () => { await post(`jobs/${id}/stop`, { keep: true }); setAsk(false); })}>Stop and save</Button></>}><p>Stop and save writes a checkpoint at the next training step. Discard removes this run and its checkpoints.</p></Dialog>}
   </Page>;
 }
 
@@ -88,7 +112,7 @@ export function TrainPage() {
         {!validContext ? <Problem text="Enter a whole number from 64 to 131,072 tokens." /> : modelLimit > 0 && c.contextLength > modelLimit && <p className="fair" role="status">This model reports a limit of {modelLimit.toLocaleString()} tokens. Training with longer examples may fail.</p>}
       </section>
       {lora && <section className="card"><h2>LoRA</h2><div className="grid3">{num("rank", "Rank", { min: 1 }, "Higher learns more and uses more memory.")}{num("alpha", "Alpha", { min: 1 })}{num("dropout", "Dropout", { step: 0.01, min: 0, max: 0.9 })}</div><Switch label="Rank-stabilized scaling" help="Helps at rank 64 and above." on={c.rslora} set={set("rslora")} /><Switch label="DoRA" help="Often more accurate, slower to train." on={c.dora} set={set("dora")} /><Field label="Layers to train" help={'"all", or names separated by commas, such as q_proj, v_proj.'}><input value={c.targets} onChange={(e) => set("targets")(e.target.value)} /></Field></section>}
-      <details className="card"><summary><h2>More settings</h2></summary><div className="grid3"><Field label="Learning rate schedule"><select value={c.scheduler} onChange={(e) => set("scheduler")(e.target.value)}><option value="linear">Falls steadily</option><option value="cosine">Falls along a curve</option><option value="constant">Stays the same</option><option value="constant_with_warmup">Warms up, then stays</option></select></Field><Field label="Optimizer"><select value={c.optimizer} onChange={(e) => set("optimizer")(e.target.value)}><option value="auto">Best available</option><option value="adamw_8bit">AdamW, 8-bit</option><option value="adamw_torch">AdamW</option><option value="sgd">SGD</option></select></Field>{num("warmupSteps", "Warmup steps", { min: 0 })}{num("weightDecay", "Weight decay", { step: 0.01, min: 0 })}{num("seed", "Seed", { min: 0 })}{num("evalSteps", "Test every (steps)", { min: 0 }, "0 tests after each pass.")}{num("saveSteps", "Checkpoint every (steps)", { min: 0 })}{num("logSteps", "Report every (steps)", { min: 1 })}</div><Switch label="Trade speed for memory" help="Recalculates some values instead of storing them." on={c.gradientCheckpointing} set={set("gradientCheckpointing")} /></details>
+      <details className="card"><summary><h2>More settings</h2></summary><div className="grid3"><Field label="Learning rate schedule"><select value={c.scheduler} onChange={(e) => set("scheduler")(e.target.value)}><option value="linear">Falls steadily</option><option value="cosine">Falls along a curve</option><option value="constant">Stays the same</option><option value="constant_with_warmup">Warms up, then stays</option></select></Field><Field label="Optimizer"><select value={c.optimizer} onChange={(e) => set("optimizer")(e.target.value)}><option value="auto">Best available</option><option value="adamw_8bit">AdamW, 8-bit</option><option value="adamw_torch">AdamW</option><option value="sgd">SGD</option></select></Field>{num("warmupSteps", "Warmup steps", { min: 0 })}{num("weightDecay", "Weight decay", { step: 0.01, min: 0 })}{num("seed", "Seed", { min: 0 })}{num("evalSteps", "Test every (steps)", { min: 0 }, "0 tests after each pass.")}{num("saveSteps", "Checkpoint every (steps)", { min: 0 }, "0 saves only on Stop and save. Keep up to two checkpoints.")}{num("logSteps", "Report every (steps)", { min: 1 })}</div><Switch label="Trade speed for memory" help="Recalculates some values instead of storing them." on={c.gradientCheckpointing} set={set("gradientCheckpointing")} /></details>
     </div><div className="stick">
       <section className="card"><h2>Ready to start</h2><Field label="Run name" help="Leave empty to name it after the model and data."><input value={c.name} onChange={(e) => set("name")(e.target.value)} /></Field>{rows > 0 && <p>{rows} examples, about {Math.max(1, Math.round(steps))} steps.</p>}<Button kind="main" className="full" busy={busy} disabled={!status?.python || !c.model || !c.dataset || !validContext} onClick={() => act(async () => { const j = await post("train", c); await runs.reload(); go("train", j.id); })}>Start training</Button>{!status?.python && <p className="help">Set up training first.</p>}<p className="help">Loaded chat models are unloaded to free memory.</p></section>
       <section className="card"><h2>Runs</h2>{runs.data?.length ? <ul className="rows tight">{runs.data.map((r) => <li key={r.id}><div className="grow"><a href={`#/train/${r.id}`}>{r.name}</a><small>{words[r.status]}, {when(r.created)}</small></div>{!["running", "stopping"].includes(r.status) && <Icon label={`Delete ${r.name}`} onClick={() => setGone(r)}><Trash2 size={14} /></Icon>}</li>)}</ul> : <Empty title="No runs yet" />}</section>
